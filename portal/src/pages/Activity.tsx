@@ -197,6 +197,11 @@ export default function Activity() {
                           <pre className="secret small" style={{ margin: 0, whiteSpace: "pre-wrap" }}>
                             {JSON.stringify(e.detail, null, 2)}
                           </pre>
+                          {e.trace_id && (
+                            <div className="muted small row" style={{ marginTop: 8 }}>
+                              Trace ID <code>{e.trace_id}</code>
+                            </div>
+                          )}
                         </td>
                       </tr>
                     )}

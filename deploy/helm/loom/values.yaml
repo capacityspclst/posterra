@@ -113,6 +113,10 @@ keycloak:
     limits: { memory: 1536Mi }
 
 oauth2Proxy:
+  # Match the Platform API's deadline for invoking a published Studio flow.
+  studioUpstreamTimeout: 600s
+  # The console model test waits up to 180s for the gateway.
+  consoleUpstreamTimeout: 190s
   image:
     repository: quay.io/oauth2-proxy/oauth2-proxy
     tag: v7.12.0

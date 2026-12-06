@@ -34,6 +34,7 @@
 {{- end }}
 {{- end }}
 {{- $groupsMapper := dict "name" "groups" "protocol" "openid-connect" "protocolMapper" "oidc-group-membership-mapper" "config" (dict "full.path" "false" "claim.name" "groups" "id.token.claim" "true" "access.token.claim" "true" "userinfo.token.claim" "true") }}
+{{- $groupPathsMapper := dict "name" "workspace group paths" "protocol" "openid-connect" "protocolMapper" "oidc-group-membership-mapper" "config" (dict "full.path" "true" "claim.name" "loom_group_paths" "id.token.claim" "false" "access.token.claim" "true" "userinfo.token.claim" "false") }}
 {{- $rolesMapper := dict "name" "realm-roles" "protocol" "openid-connect" "protocolMapper" "oidc-usermodel-realm-role-mapper" "config" (dict "multivalued" "true" "claim.name" "roles" "id.token.claim" "true" "access.token.claim" "true" "userinfo.token.claim" "true" "jsonType.label" "String") }}
 {{- $audMapper := dict "name" "audience" "protocol" "openid-connect" "protocolMapper" "oidc-audience-mapper" "config" (dict "included.client.audience" "loom-oauth2-proxy" "id.token.claim" "false" "access.token.claim" "true") }}
 {{- $clients := list
@@ -52,7 +53,7 @@
     "webOrigins" $proxyUrls
     "attributes" (dict "pkce.code.challenge.method" "S256" "post.logout.redirect.uris" "+")
     "defaultClientScopes" (list "basic" "profile" "email" "roles" "web-origins")
-    "protocolMappers" (list $groupsMapper $rolesMapper $audMapper))
+    "protocolMappers" (list $groupsMapper $groupPathsMapper $rolesMapper $audMapper))
   (dict
     "clientId" "loom-langfuse"
     "name" "Posterra traces (Langfuse)"

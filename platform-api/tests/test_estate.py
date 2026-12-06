@@ -21,7 +21,7 @@ from test_providers_keys import FakeIdentity, FakeLiteLLM  # noqa: E402
 
 from loom_platform import config, db, deps, mock_saas  # noqa: E402
 from loom_platform.adapters.litellm import LiteLLM  # noqa: E402
-from loom_platform.connectors import hub  # noqa: E402
+from loom_platform.connectors import hub, msgraph  # noqa: E402
 from loom_platform.estate import catalog, logs  # noqa: E402
 
 BUILDER = {"Authorization": f"Bearer {token('bo', roles=('loom-builder',))}"}
@@ -239,3 +239,89 @@ async def test_block_turns_off_sign_in_in_entra(api):
     assert detail["risk"]["score"] < 50
     actions = [h["action"] for h in detail["history"]]
     assert actions.count("estate.block") == 2
+
+
+async def test_entra_rescan_detects_removed_consent(api):
+    await entra(api)
+    path = "/api/estate/apps/entra-a-notetaker"
+    data = {"connection_id": "entra-id", "days": 7}
+    initial = await api.post("/api/estate/scan", json=data, headers=ADMIN)
+    assert initial.status_code == 200 and initial.json()["outcome"] == "ok"
+    before = await api.get(path, headers=ADMIN)
+    assert before.status_code == 200 and before.json()["org_consent"] and before.json()["scopes"]
+
+    mock_saas.DB["grants"].clear()
+    rescanned = await api.post("/api/estate/scan", json=data, headers=ADMIN)
+    assert rescanned.status_code == 200 and rescanned.json()["outcome"] == "ok"
+    after = await api.get(path, headers=ADMIN)
+    assert after.status_code == 200
+    assert not after.json()["org_consent"]
+    assert after.json()["scopes"] == []
+
+
+async def test_entra_rescan_keeps_consent_when_read_is_incomplete(api, monkeypatch):
+    await entra(api)
+    data = {"connection_id": "entra-id", "days": 7}
+    scan = await api.post("/api/estate/scan", json=data, headers=ADMIN)
+    assert scan.status_code == 200 and scan.json()["outcome"] == "ok"
+    path = "/api/estate/apps/entra-a-notetaker"
+    before = (await api.get(path, headers=ADMIN)).json()
+
+    mock_saas.DB["grants"].clear()
+    with monkeypatch.context() as patch:
+        patch.setattr(msgraph, "MAX_PAGES", 1)
+        scan = await api.post("/api/estate/scan", json=data, headers=ADMIN)
+    assert scan.status_code == 200 and scan.json()["outcome"] == "failed"
+    assert "incomplete" in scan.json()["steps"][0]["message"]
+    after = (await api.get(path, headers=ADMIN)).json()
+    assert after["scopes"] == before["scopes"] and after["org_consent"]
+
+    # Sign-in availability is independent of the completeness of consent data.
+    mock_saas.DB["deny_sign_ins"] = True
+    scan = await api.post("/api/estate/scan", json=data, headers=ADMIN)
+    assert scan.status_code == 200 and scan.json()["outcome"] == "partial"
+    after = (await api.get(path, headers=ADMIN)).json()
+    assert after["scopes"] == [] and not after["org_consent"]
+
+
+async def test_entra_consent_is_reconciled_per_tenant(api):
+    await entra(api)
+    second = await api.post(
+        "/api/connections",
+        json={"type": "microsoft-graph", "name": "Second tenant", "settings": {**GRAPH, "tenant_id": "second"}},
+        headers=ADMIN,
+    )
+    assert second.status_code == 201
+    first_id, second_id = "entra-id", second.json()["id"]
+    path = "/api/estate/apps/entra-a-notetaker"
+
+    async with db.sessions()() as session:
+        session.add(
+            db.EstateApp(id="entra-a-notetaker", name="Acme Notetaker AI", scopes=["Files.Read"], org_consent=True)
+        )
+        await session.commit()
+
+    # A fresh scan of one tenant must not erase legacy evidence that might belong to the other.
+    grants = list(mock_saas.DB["grants"])
+    mock_saas.DB["grants"].clear()
+    scan = await api.post("/api/estate/scan", json={"connection_id": first_id}, headers=ADMIN)
+    assert scan.status_code == 200 and scan.json()["outcome"] == "ok"
+    after = (await api.get(path, headers=ADMIN)).json()
+    assert after["scopes"] == ["Files.Read"] and after["org_consent"]
+
+    mock_saas.DB["grants"] = grants
+    scan = await api.post("/api/estate/scan", json={"connection_id": second_id}, headers=ADMIN)
+    assert scan.status_code == 200 and scan.json()["outcome"] == "ok"
+    current = (await api.get(path, headers=ADMIN)).json()
+    assert current["org_consent"] and "Mail.Read" in current["scopes"]
+
+    mock_saas.DB["grants"].clear()
+    scan = await api.post("/api/estate/scan", json={"connection_id": first_id}, headers=ADMIN)
+    assert scan.status_code == 200 and scan.json()["outcome"] == "ok"
+    after = (await api.get(path, headers=ADMIN)).json()
+    assert after["scopes"] == current["scopes"] and after["org_consent"]
+
+    scan = await api.post("/api/estate/scan", json={"connection_id": second_id}, headers=ADMIN)
+    assert scan.status_code == 200 and scan.json()["outcome"] == "ok"
+    after = (await api.get(path, headers=ADMIN)).json()
+    assert after["scopes"] == [] and not after["org_consent"]

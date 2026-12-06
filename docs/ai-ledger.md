@@ -12,7 +12,7 @@ The **AI ledger** page in the Posterra Admin Console puts a month of AI cost fro
 | **Seats** | Per-seat subscriptions such as ChatGPT Enterprise or Microsoft 365 Copilot: seats times the price a seat, prorated over the days the plan ran in the month. |
 | **Cards and expenses** | AI vendors paid on corporate cards or claimed on expense reports, from the [card and expense sources](ai-usage.md#ai-on-corporate-cards-and-expense-reports) (Concur, Ramp, Brex, statement imports). One line per source, person and vendor, such as "Cursor paid on Ramp: 31 charges". Only US dollar charges are counted; the AI usage page lists the rest by currency. |
 
-When an AI usage source is an organisation that also holds Posterra's gateway key, Posterra's own spend with that provider is taken out of the organisation's cost first, so it's on the bill once.
+For each provider, the ledger deducts up to one month's Posterra gateway spend across enabled organisation sources marked as holding the gateway key. It applies the deduction in source ID order, caps it at each source’s positive billed cost, and preserves credits.
 
 If the company card pays an OpenAI or Anthropic organisation's own bill and that organisation is also an AI usage source, leave the card out of the card source (or filter those lines from the import), or the bill counts that spend twice.
 

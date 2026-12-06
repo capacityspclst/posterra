@@ -112,12 +112,13 @@ async def api(tmp_path):
     config.get_settings.cache_clear()
 
 
-async def loom_calls(provider: str, cost: float, tokens: int, n: int = 1):
+async def loom_calls(provider: str, cost: float, tokens: int, n: int = 1, at: datetime = TODAY):
     async with db.sessions()() as s:
         for i in range(n):
             s.add(
                 db.PromptRecord(
                     record_id=f"{provider}-{i}-{cost}",
+                    received_at=at,
                     provider=provider,
                     model="m",
                     prompt_tokens=tokens,
@@ -349,3 +350,114 @@ async def test_ingest_rejects_gzip_bomb(api):
         headers={"Authorization": f"Bearer {src['ingest_token']}", "Content-Encoding": "gzip"},
     )
     assert r.status_code == 413
+
+
+async def test_disabled_overlap_source_does_not_reduce_unrelated_usage(api):
+    overlap = await api.post(
+        "/api/usage/sources",
+        json={"kind": "anthropic", "name": "Disabled shared org", "admin_key": "sk-ant-admin", "includes_loom": True},
+        headers=ADMIN,
+    )
+    assert overlap.status_code == 201
+    overlap_id = overlap.json()["id"]
+    response = await api.patch(f"/api/usage/sources/{overlap_id}", json={"enabled": False}, headers=ADMIN)
+    assert response.status_code == 200
+
+    outside = await api.post(
+        "/api/usage/sources", json={"kind": "csv", "name": "Separate billing export"}, headers=ADMIN
+    )
+    assert outside.status_code == 201
+    outside_id = outside.json()["id"]
+    response = await api.post(
+        f"/api/usage/sources/{outside_id}/import",
+        json={"content": f"date,provider,model,input_tokens,output_tokens,cost_usd\n{D0},anthropic,claude,400,100,3\n"},
+        headers=ADMIN,
+    )
+    assert response.status_code == 200
+    await loom_calls("anthropic", 1.0, 100)
+    report = await api.get("/api/usage?days=7", headers=ADMIN)
+    assert report.status_code == 200
+    data = report.json()
+    assert data["totals"]["loom"] == {"requests": 1, "tokens": 100, "cost_usd": 1.0}
+    source = next(row for row in data["by_source"] if row["id"] == outside_id)
+    assert (source["tokens"], source["cost_usd"]) == (500, 3.0)
+
+    excluded = data["totals"]["outside"]
+    assert (excluded["tokens"], excluded["cost_usd"]) == (500, 3.0)
+    assert data["overlap_providers"] == []
+
+
+async def test_overlap_is_bounded_by_source_and_day_and_applied_once(api):
+    shared_ids = []
+    for name in ("Shared org A", "Shared org B"):
+        response = await api.post(
+            "/api/usage/sources",
+            json={"kind": "anthropic", "name": name, "admin_key": "sk-ant-admin", "includes_loom": True},
+            headers=ADMIN,
+        )
+        assert response.status_code == 201
+        source_id = response.json()["id"]
+        shared_ids.append(source_id)
+        synced = await api.post(f"/api/usage/sources/{source_id}/sync", json={}, headers=ADMIN)
+        assert synced.status_code == 200
+
+    unrelated = await api.post("/api/usage/sources", json={"kind": "csv", "name": "Separate export"}, headers=ADMIN)
+    assert unrelated.status_code == 201
+    unrelated_id = unrelated.json()["id"]
+    imported = await api.post(
+        f"/api/usage/sources/{unrelated_id}/import",
+        json={"content": f"date,provider,model,input_tokens,output_tokens,cost_usd\n{D0},anthropic,claude,400,100,3\n"},
+        headers=ADMIN,
+    )
+    assert imported.status_code == 200
+    await loom_calls("anthropic", 80, 5000, at=TODAY - timedelta(days=1))
+    await loom_calls("anthropic", 4, 250)
+
+    response = await api.get("/api/usage?days=7", headers=ADMIN)
+    assert response.status_code == 200
+    report = response.json()
+    assert report["overlap_providers"] == ["anthropic"]
+    sources = {source["id"]: source for source in report["by_source"]}
+    first, second = (sources[source_id] for source_id in shared_ids)
+    assert first["loom_removed"] == {"tokens": 200, "cost_usd": 3.0}
+    assert second["loom_removed"] == {"tokens": 50, "cost_usd": 1.0}
+    assert (sources[unrelated_id]["tokens"], sources[unrelated_id]["cost_usd"]) == (500, 3.0)
+    assert report["totals"]["outside"]["tokens"] == 650
+    assert report["totals"]["outside"]["cost_usd"] == 5.0
+    assert report["by_provider"][0]["outside_tokens"] == 650
+    assert report["by_provider"][0]["outside_cost_usd"] == 5.0
+    daily = {row["day"]: row for row in report["daily"]}
+    assert (daily[D0]["outside_tokens"], daily[D0]["outside_cost_usd"]) == (650, 5.0)
+    assert (daily[D1]["outside_tokens"], daily[D1]["outside_cost_usd"]) == (0, 0.0)
+    assert (daily[D1]["loom_tokens"], daily[D1]["loom_cost_usd"]) == (5000, 80.0)
+
+
+async def test_enabled_overlap_source_without_rows_does_not_reduce_unrelated_usage(api):
+    response = await api.post(
+        "/api/usage/sources",
+        json={
+            "kind": "anthropic",
+            "name": "Shared org awaiting sync",
+            "admin_key": "sk-ant-admin",
+            "includes_loom": True,
+        },
+        headers=ADMIN,
+    )
+    assert response.status_code == 201
+    await loom_calls("anthropic", 1, 100)
+    source = await api.post("/api/usage/sources", json={"kind": "csv", "name": "Independent export"}, headers=ADMIN)
+    assert source.status_code == 201
+    source_id = source.json()["id"]
+    response = await api.post(
+        f"/api/usage/sources/{source_id}/import",
+        json={"content": f"date,provider,model,input_tokens,cost_usd\n{D0},anthropic,claude,500,3\n"},
+        headers=ADMIN,
+    )
+    assert response.status_code == 200
+
+    response = await api.get("/api/usage?days=7", headers=ADMIN)
+    assert response.status_code == 200
+    report = response.json()
+    assert report["overlap_providers"] == []
+    assert report["totals"]["outside"]["tokens"] == 500
+    assert report["totals"]["outside"]["cost_usd"] == 3.0

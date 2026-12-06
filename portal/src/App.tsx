@@ -174,6 +174,17 @@ export const SECTIONS: { label: string; pages: PageId[] }[] = [
   { label: "Operations", pages: ["aiops", "health", "observability", "activity", "users", "releases"] },
 ];
 
+// See docs/feature-validation.md for the evidence and exit checks for each workflow.
+const betaPages = new Set<PageId>([
+  "estate", "usage", "ledger", "savings",
+  "models",
+  "connections",
+]);
+
+function BetaBadge() {
+  return <span className="feature-beta">Beta</span>;
+}
+
 const sectionOf = (id: PageId) => SECTIONS.find((s) => s.pages.includes(id))?.label ?? "";
 
 // Platform admins see everything except legal discovery; compliance officers
@@ -248,7 +259,7 @@ function Palette({ pages, onGo, onClose, tools }: { pages: PageId[]; onGo: (id: 
     const pageItems = pages
       .map((id) => P[id])
       .filter((p) => !s || `${p.label} ${sectionOf(p.id)} ${p.keywords ?? ""}`.toLowerCase().includes(s))
-      .map((p) => ({ key: p.id, label: p.label, hint: sectionOf(p.id), icon: p.icon, run: () => onGo(p.id) }));
+      .map((p) => ({ key: p.id, label: p.label, hint: betaPages.has(p.id) ? `${sectionOf(p.id)} · Beta` : sectionOf(p.id), icon: p.icon, run: () => onGo(p.id) }));
     const toolItems = (tools ?? [])
       .filter((t) => !s || `${t.name} ${t.description} tools`.toLowerCase().includes(s))
       .map((t) => ({
@@ -418,15 +429,27 @@ export default function App() {
   if (me && !me.is_admin && !me.is_compliance && !me.is_reviewer) {
     return (
       <main>
-        <h1>My AI</h1>
-        <p className="lead">
-          Your own AI use through Posterra, signed in as {me.username}. To build agents, open <a href={me.studio_url}>Posterra Studio</a>.
-        </p>
-        <div className="stack">
-          <MyAiPanel />
-          <CodingTools />
-          <MyAgents />
-        </div>
+        <nav className="row" aria-label="Posterra pages">
+          <a href="/my-ai" aria-current={page !== "releases" ? "page" : undefined}>My AI</a>
+          <a href="/releases" aria-current={page === "releases" ? "page" : undefined}>
+            Releases {betaPages.has("releases") && <BetaBadge />}
+          </a>
+        </nav>
+        {page === "releases" ? (
+          <Releases />
+        ) : (
+          <>
+            <h1>My AI {betaPages.has("my-ai") && <BetaBadge />}</h1>
+            <p className="lead">
+              Your own AI use through Posterra, signed in as {me.username}. To build agents, open <a href={me.studio_url}>Posterra Studio</a>.
+            </p>
+            <div className="stack">
+              <MyAiPanel />
+              <CodingTools />
+              <MyAgents />
+            </div>
+          </>
+        )}
       </main>
     );
   }
@@ -456,10 +479,12 @@ export default function App() {
                     className={`nav-item ${page === id ? "active" : ""}`}
                     onClick={() => go(id)}
                     aria-current={page === id ? "page" : undefined}
-                    title={collapsed ? p.label : undefined}
+                    title={collapsed ? `${p.label}${betaPages.has(id) ? " (Beta)" : ""}` : undefined}
+                    aria-label={collapsed ? `${p.label}${betaPages.has(id) ? " (Beta)" : ""}` : undefined}
                   >
                     {p.icon}
                     <span className="nav-label">{p.label}</span>
+                    {betaPages.has(id) && <BetaBadge />}
                     {count > 0 && (
                       <span className="nav-count" aria-label={`${count} need attention`}>
                         {count}
@@ -484,6 +509,7 @@ export default function App() {
           <div className="crumbs">
             <span className="crumbs-group">{sectionOf(page)} / </span>
             <strong>{P[page]?.label}</strong>
+            {betaPages.has(page) && <BetaBadge />}
           </div>
           <button className="search-btn" onClick={() => setPalette(true)} aria-label="Go to a page (Ctrl K)">
             {ICONS.search}

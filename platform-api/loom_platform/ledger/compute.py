@@ -175,7 +175,7 @@ async def build(session: AsyncSession, month: Month, now: datetime | None = None
         )
     )
     gateway = (await session.execute(q)).all()
-    loom_cloud_cost: dict[str, float] = defaultdict(float)
+    remaining_gateway_cost: dict[str, float] = defaultdict(float)
     local: list[tuple[dict[str, Any], dict[str, str]]] = []
     for ws, user, key, agent, provider, model, n, toks, cost in gateway:
         prov = _provider(provider)
@@ -200,7 +200,7 @@ async def build(session: AsyncSession, month: Month, now: datetime | None = None
             line["service"] = "Local models"
             local.append((line, attrs))
         else:
-            loom_cloud_cost[prov] += float(cost)
+            remaining_gateway_cost[prov] += float(cost)
             charge(line, attrs)
 
     # ---------------------------------------------------------------- GPU
@@ -272,7 +272,7 @@ async def build(session: AsyncSession, month: Month, now: datetime | None = None
     for r in rows:
         if r.source_id in sources:
             by_source[r.source_id].append(r)
-    for sid, rs in by_source.items():
+    for sid, rs in sorted(by_source.items()):
         src = sources[sid]
         usage: dict[tuple[str, str, str], dict[str, float]] = defaultdict(
             lambda: {"tokens": 0, "requests": 0, "cost": 0.0}
@@ -287,9 +287,12 @@ async def build(session: AsyncSession, month: Month, now: datetime | None = None
         if billed:
             total = sum(r.cost_usd for r in billed)
             prov = _provider(billed[0].provider)
-            if (src.config or {}).get("includes_loom"):
-                # Posterra's own calls are already on the gateway lines.
-                total -= min(total, loom_cloud_cost.get(prov, 0.0))
+            if src.kind == prov and prov in ("openai", "anthropic") and (src.config or {}).get("includes_loom"):
+                # Apply each provider's monthly gateway cost at most once.
+                # Credits are preserved and do not consume the deduction.
+                deduction = min(max(total, 0.0), max(remaining_gateway_cost[prov], 0.0))
+                total -= deduction
+                remaining_gateway_cost[prov] -= deduction
             all_tokens = sum(u["tokens"] for u in usage.values())
             for u in usage.values():
                 u["cost"] = total * u["tokens"] / all_tokens if all_tokens else 0.0

@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
+import json
 from collections import defaultdict
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..db import EstateApp, EstateUse, now
+from ..db import Connection, EstateApp, EstateUse, Setting, now
 from . import catalog
 
 STATUSES = ("discovered", "sanctioned", "onboarded", "blocked", "ignored")
@@ -31,8 +32,16 @@ def _parse(value: Any) -> datetime | None:
         return None
 
 
-async def ingest(session: AsyncSession, observations: list[dict[str, Any]]) -> tuple[int, int]:
-    """Merge observations into the estate. Returns (apps seen, apps new)."""
+async def ingest(
+    session: AsyncSession,
+    observations: list[dict[str, Any]],
+    *,
+    consent_scan: tuple[Connection, datetime] | None = None,
+) -> tuple[int, int]:
+    """Merge historical observations and, when complete, replace the tenant's current consent."""
+    if session.bind is not None and session.bind.dialect.name == "postgresql":
+        # Serialize estate writes, including concurrent imports that discover the same app.
+        await session.execute(text("SELECT pg_advisory_xact_lock(7420012)"))
     apps: dict[str, EstateApp] = {a.id: a for a in (await session.scalars(select(EstateApp))).all()}
     uses: dict[tuple[str, str, str], EstateUse] = {
         (u.app_id, u.user, u.source): u for u in (await session.scalars(select(EstateUse))).all()
@@ -74,10 +83,6 @@ async def ingest(session: AsyncSession, observations: list[dict[str, Any]]) -> t
                 "enabled": bool(o.get("enabled", True)),
             }
             app.entra_apps = [e for e in (app.entra_apps or []) if e.get("id") != sp] + [entry]
-        if o.get("scopes"):
-            app.scopes = sorted(set(app.scopes or []) | set(o["scopes"]))
-        if o.get("org_wide"):
-            app.org_consent = True
         if o.get("source") == "entra-app":
             continue  # the app exists in the tenant; no person to record
         key = (app_id, str(o.get("user") or "")[:300], str(o.get("source") or "")[:120])
@@ -93,7 +98,78 @@ async def ingest(session: AsyncSession, observations: list[dict[str, Any]]) -> t
         use.last_seen = max(_aware(use.last_seen) or last, last)
         use.events = max(use.events or 0, int(o.get("events") or 0))
         use.bytes = max(use.bytes or 0, int(o.get("bytes") or 0))
+    if consent_scan is not None:
+        connection, started_at = consent_scan
+        await _reconcile_consent(session, apps, observations, connection, started_at)
     return len(seen), new
+
+
+def _tenant_key(connection: Connection) -> str:
+    cfg = connection.config
+    return json.dumps(
+        [
+            str(cfg.get("graph_url") or "https://graph.microsoft.com").rstrip("/").lower(),
+            str(cfg.get("login_url") or "https://login.microsoftonline.com").rstrip("/").lower(),
+            str(cfg.get("tenant_id") or connection.id).strip().lower(),
+        ]
+    )
+
+
+async def _reconcile_consent(
+    session: AsyncSession,
+    apps: dict[str, EstateApp],
+    observations: list[dict[str, Any]],
+    connection: Connection,
+    started_at: datetime,
+) -> None:
+    setting = await session.get(Setting, "estate.entra_consent_snapshots")
+    if setting is None:
+        setting = Setting(key="estate.entra_consent_snapshots")
+        session.add(setting)
+        # Older rows have a combined view with no tenant provenance. Preserve it until
+        # each configured Graph tenant has supplied its first complete consent snapshot.
+        legacy = {
+            app.id: {"scopes": app.scopes or [], "org_consent": bool(app.org_consent)}
+            for app in apps.values()
+            if app.scopes or app.org_consent
+        }
+        connections = await session.scalars(select(Connection).where(Connection.type == "microsoft-graph"))
+        state = {"tenants": {}, "legacy": legacy, "pending": sorted({_tenant_key(c) for c in connections})}
+    else:
+        state = json.loads(setting.value)
+
+    tenants = state["tenants"]
+    tenant = _tenant_key(connection)
+    stamp = started_at.isoformat()
+    old = tenants.get(tenant)
+    if old and old["started_at"] >= stamp:
+        return
+
+    grants: dict[str, dict[str, Any]] = {}
+    for observation in observations:
+        app_id = str(observation.get("app_id") or "")[:100]
+        if observation.get("source") != "entra-consent" or app_id not in apps:
+            continue
+        entry = grants.setdefault(app_id, {"scopes": [], "org_consent": False})
+        entry["scopes"] = sorted(set(entry["scopes"]) | set(observation.get("scopes") or []))
+        entry["org_consent"] |= bool(observation.get("org_wide"))
+    tenants[tenant] = {"started_at": stamp, "grants": grants}
+
+    state["pending"] = [key for key in state["pending"] if key != tenant]
+    if not state["pending"]:
+        state["legacy"] = {}
+    setting.value = json.dumps(state)
+
+    scopes: dict[str, set[str]] = defaultdict(set)
+    org_consent = set()
+    for snapshot in [state["legacy"], *(entry["grants"] for entry in tenants.values())]:
+        for app_id, grant in snapshot.items():
+            scopes[app_id].update(grant["scopes"])
+            if grant["org_consent"]:
+                org_consent.add(app_id)
+    for app in apps.values():
+        app.scopes = sorted(scopes.get(app.id, ()))
+        app.org_consent = app.id in org_consent
 
 
 def risk(app: EstateApp, people: int) -> dict[str, Any]:

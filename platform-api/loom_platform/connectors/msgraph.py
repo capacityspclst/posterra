@@ -158,14 +158,17 @@ async def _pages(ctx: ActionContext, path: str, params: dict[str, Any]) -> list[
         return await _headers(ctx)
 
     body = await ctx.request("GET", _graph(ctx) + path, headers=headers, params=params, retry_auth=again)
-    items = list(body.get("value") or [])
-    for _ in range(MAX_PAGES - 1):
+    items = []
+    for page in range(MAX_PAGES):
+        if not isinstance(body, dict) or not isinstance(body.get("value"), list):
+            raise ConnectorError("Graph returned an invalid list response.", 502)
+        items.extend(body["value"])
         nxt = body.get("@odata.nextLink")
         if not nxt:
-            break
-        body = await ctx.request("GET", nxt, headers=headers, retry_auth=again)
-        items += body.get("value") or []
-    return items
+            return items
+        if page + 1 < MAX_PAGES:
+            body = await ctx.request("GET", nxt, headers=headers, retry_auth=again)
+    raise ConnectorError(f"Graph returned more than {MAX_PAGES} pages. This read was incomplete.", 502)
 
 
 def _iso(value: Any) -> str:

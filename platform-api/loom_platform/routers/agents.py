@@ -12,12 +12,14 @@ without review, and nobody can review their own agent.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import audit
@@ -40,6 +42,22 @@ async def approval_required(session: AsyncSession, settings: Settings) -> bool:
     """On or off as an admin last set it on the Approvals page, else as installed."""
     row = await session.get(Setting, APPROVAL_KEY)
     return row.flag if row else settings.agent_approval_required
+
+
+async def _lock_review(session: AsyncSession, flow_id: str) -> None:
+    """Serialize publication, reviewer decisions and withdrawal for one flow."""
+    if session.bind is not None and session.bind.dialect.name == "postgresql":
+        await session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:name, 0))"),
+            {"name": f"agent-review:{flow_id}"},
+        )
+
+
+def _flow_revision(flow: dict[str, Any], owner_sub: str, workspace: str) -> str:
+    # Hash the saved graph, including node parameters and edges, without
+    # retaining another copy of the graph or disclosing it to the reviewer.
+    saved = [owner_sub, workspace, flow.get("name"), flow.get("description"), flow.get("data")]
+    return hashlib.sha256(json.dumps(saved, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
 def _flow_summary(flow: dict[str, Any]) -> dict[str, Any]:
@@ -120,6 +138,7 @@ async def publish(
     body = body or PublishIn()
     if not UUID_RE.match(flow_id):
         raise HTTPException(400, "That does not look like an agent id.")
+    await _lock_review(session, flow_id)
     try:
         flow = await adapters().builder.flow(who.token, flow_id)
     except BuilderError as exc:
@@ -131,13 +150,11 @@ async def publish(
     gw = adapters().gateway
     agent = await session.get(Agent, flow_id)
     first_time = agent is None or agent.status != "published" or not agent.key_token
-    if (
-        first_time
-        and not who.has(settings.admin_role)
-        and (agent is None or agent.status != "approved")
-        and await approval_required(session, settings)
-    ):
-        return await _request_review(session, settings, who, agent, flow, flow_id, name, workspace)
+    if first_time and not who.has(settings.admin_role) and await approval_required(session, settings):
+        revision = _flow_revision(flow, who.sub, workspace)
+        approved = agent and agent.status == "approved" and (agent.review or {}).get("revision") == revision
+        if not approved:
+            return await _request_review(session, settings, who, agent, flow, flow_id, name, workspace, revision)
     if agent is None:
         agent = Agent(flow_id=flow_id, name=name, owner=who.username, owner_sub=who.sub)
         session.add(agent)
@@ -225,21 +242,28 @@ async def _request_review(
     flow_id: str,
     name: str,
     workspace: str,
+    revision: str,
 ) -> dict[str, Any]:
     if agent is None:
         agent = Agent(flow_id=flow_id, name=name, owner=who.username, owner_sub=who.sub)
         session.add(agent)
     again = agent.status == "pending"
+    updated = not again or (agent.review or {}).get("revision") != revision
     # Whoever asks is accountable for it, and so can't approve it themselves
     agent.owner, agent.owner_sub = who.username, who.sub
     agent.name, agent.workspace, agent.status = name, workspace, "pending"
-    agent.review = _flow_summary(flow)
-    if not again:
+    agent.review = {**_flow_summary(flow), "revision": revision}
+    if updated:
         agent.requested_at = now()
     agent.reviewed_by, agent.reviewed_at, agent.review_note = "", None, ""
     await session.commit()
-    if not again:
-        await audit.record(who.username, "agents.review_requested", name, {"flow_id": flow_id, "workspace": workspace})
+    if updated:
+        await audit.record(
+            who.username,
+            "agents.review_requested",
+            name,
+            {"flow_id": flow_id, "workspace": workspace, "revision": revision},
+        )
     return {
         **_agent_out(agent, settings),
         "message": (
@@ -255,6 +279,7 @@ async def _request_review(
 # ---------------------------------------------------------------- review
 class DecisionIn(BaseModel):
     note: str = Field(default="", max_length=2000)
+    revision: str = Field(default="", max_length=64)
 
 
 class ApprovalSettingIn(BaseModel):
@@ -265,6 +290,7 @@ def _review_out(a: Agent, settings: Settings, models: list[str]) -> dict[str, An
     review = a.review or {}
     return {
         **_agent_out(a, settings),
+        "revision": review.get("revision", ""),
         "description": review.get("description", ""),
         "components": review.get("components", []),
         "component_count": review.get("component_count", 0),
@@ -306,23 +332,30 @@ async def reviews(
 
 
 async def _decide(
-    flow_id: str, approve: bool, note: str, session: AsyncSession, settings: Settings, who: Principal
+    flow_id: str, approve: bool, body: DecisionIn, session: AsyncSession, settings: Settings, who: Principal
 ) -> dict[str, Any]:
+    await _lock_review(session, flow_id)
     agent = await session.get(Agent, flow_id)
     if agent is None or agent.status != "pending":
         raise HTTPException(404, "This agent isn't waiting for a review.")
     if agent.owner_sub == who.sub:
         raise HTTPException(403, "You can't review your own agent. Ask another reviewer.")
-    if not approve and not note.strip():
+    note = body.note.strip()
+    if not approve and not note:
         raise HTTPException(400, "Say why, so the builder knows what to change.")
+    revision = (agent.review or {}).get("revision")
+    if not revision:
+        raise HTTPException(409, "Ask the builder to send the current draft again before reviewing it.")
+    if body.revision != revision:
+        raise HTTPException(409, "The review request changed. Reload it before making a decision.")
     agent.status = "approved" if approve else "rejected"
-    agent.reviewed_by, agent.reviewed_at, agent.review_note = who.username, now(), note.strip()
+    agent.reviewed_by, agent.reviewed_at, agent.review_note = who.username, now(), note
     await session.commit()
     await audit.record(
         who.username,
         "agents.approve" if approve else "agents.reject",
         agent.name,
-        {"flow_id": flow_id, "owner": agent.owner, "note": agent.review_note},
+        {"flow_id": flow_id, "owner": agent.owner, "note": agent.review_note, "revision": revision},
     )
     return _review_out(agent, settings, await _default_models(session, settings))
 
@@ -335,7 +368,7 @@ async def approve(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(require_reviewer),
 ) -> dict[str, Any]:
-    return await _decide(flow_id, True, (body or DecisionIn()).note, session, settings, who)
+    return await _decide(flow_id, True, body or DecisionIn(), session, settings, who)
 
 
 @router.post("/api/agents/{flow_id}/reject")
@@ -346,7 +379,7 @@ async def reject(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(require_reviewer),
 ) -> dict[str, Any]:
-    return await _decide(flow_id, False, body.note, session, settings, who)
+    return await _decide(flow_id, False, body, session, settings, who)
 
 
 @router.put("/api/agents/approval")
@@ -372,6 +405,7 @@ async def retire(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(current_principal),
 ) -> dict[str, Any]:
+    await _lock_review(session, flow_id)
     agent = await session.get(Agent, flow_id)
     if agent is None or agent.status not in ("published", *IN_REVIEW):
         raise HTTPException(404, "This agent is not published.")

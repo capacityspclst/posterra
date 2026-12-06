@@ -227,6 +227,7 @@ export interface AuditEntry {
   target: string;
   outcome: string;
   detail: Record<string, unknown>;
+  trace_id: string;
 }
 
 // ---- connections (Connector Hub)
@@ -1109,6 +1110,7 @@ export interface MyAi {
 // Approval before publishing
 export interface AgentReview {
   flow_id: string;
+  revision: string;
   name: string;
   owner: string;
   workspace: string;

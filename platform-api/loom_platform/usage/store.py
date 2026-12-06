@@ -99,40 +99,32 @@ def _provider(name: str) -> str:
     return n or "unknown"
 
 
-async def _loom(
-    session: AsyncSession, since: datetime
-) -> tuple[dict[str, dict[str, float]], dict[str, dict[str, float]]]:
-    """Posterra gateway use from the prompt record: by provider, and by day."""
-    by_provider: dict[str, dict[str, float]] = defaultdict(lambda: {"requests": 0, "tokens": 0, "cost_usd": 0.0})
-    q = (
+async def _loom(session: AsyncSession, since: datetime) -> dict[tuple[str, str], dict[str, float]]:
+    """Gateway usage by normalised provider and UTC day."""
+    timestamp = PromptRecord.received_at
+    if session.bind is not None and session.bind.dialect.name == "postgresql":
+        timestamp = func.timezone("UTC", timestamp)
+    day = func.date(timestamp)
+    query = (
         select(
             PromptRecord.provider,
+            day,
             func.count(),
             func.coalesce(func.sum(PromptRecord.prompt_tokens + PromptRecord.completion_tokens), 0),
             func.coalesce(func.sum(PromptRecord.cost), 0.0),
         )
         .where(PromptRecord.received_at >= since)
-        .group_by(PromptRecord.provider)
+        .group_by(PromptRecord.provider, day)
     )
-    for provider, n, tokens, cost in (await session.execute(q)).all():
-        p = by_provider[_provider(provider)]
-        p["requests"] += n
-        p["tokens"] += int(tokens)
-        p["cost_usd"] += float(cost)
-    by_day: dict[str, dict[str, float]] = defaultdict(lambda: {"tokens": 0, "cost_usd": 0.0})
-    day = func.date(PromptRecord.received_at)
-    q2 = (
-        select(
-            day,
-            func.coalesce(func.sum(PromptRecord.prompt_tokens + PromptRecord.completion_tokens), 0),
-            func.coalesce(func.sum(PromptRecord.cost), 0.0),
-        )
-        .where(PromptRecord.received_at >= since)
-        .group_by(day)
+    amounts: dict[tuple[str, str], dict[str, float]] = defaultdict(
+        lambda: {"requests": 0, "tokens": 0, "cost_usd": 0.0}
     )
-    for d, tokens, cost in (await session.execute(q2)).all():
-        by_day[str(d)[:10]] = {"tokens": int(tokens), "cost_usd": float(cost)}
-    return by_provider, by_day
+    for provider, date, requests, tokens, cost in (await session.execute(query)).all():
+        entry = amounts[_provider(provider), str(date)[:10]]
+        entry["requests"] += requests
+        entry["tokens"] += int(tokens)
+        entry["cost_usd"] += float(cost)
+    return amounts
 
 
 def _share(loom: float, outside: float) -> float | None:
@@ -143,17 +135,13 @@ def _share(loom: float, outside: float) -> float | None:
 async def overview(session: AsyncSession, days: int) -> dict[str, Any]:
     start = first_day(days)
     since = datetime.fromisoformat(start).replace(tzinfo=UTC)
-    loom_by_provider, loom_by_day = await _loom(session, since)
+    gateway = await _loom(session, since)
     sources = {s.id: s for s in (await session.scalars(select(UsageSource))).all()}
     rows = (await session.scalars(select(UsageRow).where(UsageRow.day >= start))).all()
 
-    # A provider organisation that also holds Posterra's own gateway key reports
-    # Posterra's traffic too: take Posterra's share for that provider back out.
-    overlap = {
-        _provider(s.kind): s.id
-        for s in sources.values()
-        if (s.config or {}).get("includes_loom") and s.kind in ("openai", "anthropic")
-    }
+    # Only the marked organisation's own rows can contain duplicate gateway usage.
+    overlap: dict[tuple[str, str], dict[str, dict[str, float]]] = defaultdict(dict)
+    removed_providers: set[str] = set()
 
     by_source: dict[str, dict[str, Any]] = {}
     by_provider: dict[str, dict[str, float]] = defaultdict(
@@ -190,6 +178,10 @@ async def overview(session: AsyncSession, days: int) -> dict[str, Any]:
         by_provider[prov]["outside_cost_usd"] += r.cost_usd
         by_day[r.day]["outside_tokens"] += tokens
         by_day[r.day]["outside_cost_usd"] += r.cost_usd
+        if src.kind in ("openai", "anthropic") and prov == src.kind and (src.config or {}).get("includes_loom"):
+            shared = overlap[prov, r.day].setdefault(src.id, {"tokens": 0, "cost_usd": 0.0})
+            shared["tokens"] += tokens
+            shared["cost_usd"] += r.cost_usd
         if r.kind == "usage":
             m = models[(prov, r.model)]
             m["tokens"] += tokens
@@ -211,27 +203,33 @@ async def overview(session: AsyncSession, days: int) -> dict[str, Any]:
                 w["requests"] += r.requests
                 w["cost_usd"] += r.cost_usd
 
-    for prov, v in loom_by_provider.items():
-        by_provider[prov]["loom_tokens"] += v["tokens"]
-        by_provider[prov]["loom_cost_usd"] += v["cost_usd"]
-        if prov in overlap:
-            # Never below zero: the provider may bill a day later than Posterra records.
-            src = by_source.get(overlap[prov])
-            t = min(v["tokens"], by_provider[prov]["outside_tokens"])
-            c = min(v["cost_usd"], by_provider[prov]["outside_cost_usd"])
-            by_provider[prov]["outside_tokens"] -= t
-            by_provider[prov]["outside_cost_usd"] -= c
-            if src:
-                src["tokens"] -= min(t, src["tokens"])
-                src["cost_usd"] -= min(c, src["cost_usd"])
-                src["loom_removed"] = {"tokens": t, "cost_usd": c}
-    for d, v in loom_by_day.items():
-        by_day[d]["loom_tokens"] += v["tokens"]
-        by_day[d]["loom_cost_usd"] += v["cost_usd"]
+    for (provider, day), amount in gateway.items():
+        provider_total = by_provider[provider]
+        daily_total = by_day[day]
+        for totals in (provider_total, daily_total):
+            totals["loom_tokens"] += amount["tokens"]
+            totals["loom_cost_usd"] += amount["cost_usd"]
 
-    loom_tokens = sum(v["tokens"] for v in loom_by_provider.values())
-    loom_cost = sum(v["cost_usd"] for v in loom_by_provider.values())
-    loom_requests = sum(v["requests"] for v in loom_by_provider.values())
+        # Spend the gateway deduction once per provider and UTC day, even if
+        # more than one organisation is configured to include Posterra's key.
+        remaining = amount.copy()
+        for source_id, shared in sorted(overlap.get((provider, day), {}).items()):
+            source = by_source[source_id]
+            for field in ("tokens", "cost_usd"):
+                deduction = min(max(remaining[field], 0), max(shared[field], 0))
+                if not deduction:
+                    continue
+                remaining[field] -= deduction
+                source[field] -= deduction
+                provider_total[f"outside_{field}"] -= deduction
+                daily_total[f"outside_{field}"] -= deduction
+                removed = source.setdefault("loom_removed", {"tokens": 0, "cost_usd": 0.0})
+                removed[field] += deduction
+                removed_providers.add(provider)
+
+    loom_tokens = sum(v["tokens"] for v in gateway.values())
+    loom_cost = sum(v["cost_usd"] for v in gateway.values())
+    loom_requests = sum(v["requests"] for v in gateway.values())
     out_tokens = sum(v["outside_tokens"] for v in by_provider.values())
     out_cost = sum(v["outside_cost_usd"] for v in by_provider.values())
     out_requests = sum(s["requests"] for s in by_source.values())
@@ -257,5 +255,5 @@ async def overview(session: AsyncSession, days: int) -> dict[str, Any]:
             ({"provider": p, "model": m, **v} for (p, m), v in models.items()), key=lambda x: -x["tokens"]
         )[:15],
         "top_principals": sorted(who.values(), key=lambda x: (-x["cost_usd"], -x["tokens"]))[:20],
-        "overlap_providers": sorted(overlap),
+        "overlap_providers": sorted(removed_providers),
     }

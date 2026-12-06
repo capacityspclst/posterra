@@ -964,6 +964,21 @@ input[type="checkbox"] {
 .nav-item.active {
   font-weight: 600;
 }
+.feature-beta {
+  display: inline-block;
+  margin-inline-start: 0.35em;
+  padding: 0 0.45em;
+  border: 1px solid hsl(var(--border));
+  border-radius: 999px;
+  color: hsl(var(--foreground));
+  font-size: 0.68rem;
+  font-weight: 600;
+  line-height: 1.45;
+  vertical-align: middle;
+}
+.nav-item .feature-beta {
+  margin-inline-start: 0;
+}
 .nav-count {
   margin-left: auto;
   font-size: 0.7rem;
@@ -976,6 +991,7 @@ input[type="checkbox"] {
 .shell.collapsed .nav-section-label,
 .shell.collapsed .nav-label,
 .shell.collapsed .nav-count,
+.shell.collapsed .nav-item .feature-beta,
 .shell.collapsed .wordmark,
 .shell.collapsed .brand-sub {
   display: none;

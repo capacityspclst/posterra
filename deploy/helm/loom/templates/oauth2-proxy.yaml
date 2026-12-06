@@ -97,6 +97,11 @@ spec:
             {{- range $app.upstreams }}
             - --upstream={{ . }}
             {{- end }}
+            {{- if eq $app.host "studio" }}
+            - --upstream-timeout={{ $.Values.oauth2Proxy.studioUpstreamTimeout }}
+            {{- else if eq $app.host "console" }}
+            - --upstream-timeout={{ $.Values.oauth2Proxy.consoleUpstreamTimeout }}
+            {{- end }}
             - --http-address=0.0.0.0:4180
             - --email-domain=*
             - --scope=openid email profile
