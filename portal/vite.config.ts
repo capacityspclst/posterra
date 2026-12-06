@@ -5,6 +5,8 @@ import { defineConfig } from "vite";
 // token (see portal/README.md). The built console is served by the Platform API.
 export default defineConfig({
   plugins: [react()],
+  // Static preview serves the packaged demo theme from dist-demo.
+  preview: { proxy: {} },
   server: {
     proxy: {
       "/api": "http://localhost:8090",

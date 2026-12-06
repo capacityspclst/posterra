@@ -220,6 +220,10 @@ Posterra's own code and libraries use permissive licences only (MIT, BSD, Apache
 
 Full notes in [CHANGELOG.md](CHANGELOG.md), also on the console's **Releases** page.
 
+## Contribute
+
+Start with the [contributor guide](CONTRIBUTING.md) for a lightweight setup with synthetic demo data, platform tests and the pull request workflow.
+
 ## 📚 Documentation
 
 | | |

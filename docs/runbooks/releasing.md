@@ -31,7 +31,7 @@ Write the line for an admin, not a developer: what they can now do, and where. E
 
    `platform-api/tests/test_releases.py` fails in CI if any of these differ from the newest release in the changelog, or if the changelog is out of order.
 4. **Merge** the release pull request.
-5. **Tag and publish** from `main`:
+5. **Get founder approval.** Review Linux CI and the read-only release preview, confirm the authorized tag publisher and resolve release-blocking security findings. Tag the approved commit from `main`:
 
    ```bash
    git tag -a v0.4.0 -m "Posterra 0.4.0"
@@ -40,7 +40,7 @@ Write the line for an admin, not a developer: what they can now do, and where. E
 
    Then create a GitHub release from the tag and paste that version's section of the changelog as its notes.
 
-6. **Check the publish.** The tag starts the **release** workflow (`.github/workflows/release.yml`). It checks that the tag matches the chart version, then publishes:
+6. **Check the publish.** The tag starts the **release** workflow (`.github/workflows/release.yml`). It checks that the tagged commit is in main and that the tag matches the chart version, then publishes:
 
    - the image `ghcr.io/capacityspclst/posterra/platform-api:<version>` for amd64 and arm64, with an SBOM and build provenance, signed with Sigstore;
    - the chart `oci://ghcr.io/capacityspclst/posterra/charts/loom`, also signed, and attached to the GitHub release.
@@ -49,7 +49,7 @@ Write the line for an admin, not a developer: what they can now do, and where. E
 
    The first time, open the two packages under the repository's **Packages** and check that their visibility is **Public**, so customers can pull them without signing in.
 
-   To check that everything builds without publishing, run the workflow by hand from any branch (**Actions → release → Run workflow**). Only a version tag pushes anything.
+   To rehearse the multi-architecture build and Helm packaging, use **Actions → release preview → Run workflow** from the candidate branch. The preview uses a read-only token and has no package publishing or signing grant. The API image syncs runtime dependencies from the checked-in Python lockfile.
 
 ## Checking it
 

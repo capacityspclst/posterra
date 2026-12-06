@@ -5,13 +5,11 @@ name: release
 #   - the Platform API and console image, for amd64 and arm64, to GHCR,
 #     with an SBOM and build provenance, signed with Sigstore (keyless);
 #   - the Helm chart, as an OCI artifact in GHCR, also signed.
-# Run it by hand from a branch to check that everything builds: only a
-# version tag pushes anything.
+# Use release-preview.yml for the read-only build rehearsal.
 
 on:
   push:
     tags: ["v*"]
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -26,12 +24,19 @@ jobs:
   publish:
     name: Image and chart
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     permissions:
       contents: write # attach the chart to the GitHub release
       packages: write # push to GHCR
       id-token: write # keyless signing
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Verify the tag commit belongs to main
+        run: git merge-base --is-ancestor HEAD refs/remotes/origin/main
 
       - name: Version from the tag and the chart
         id: v
@@ -40,21 +45,15 @@ jobs:
           app="$(sed -n 's/^appVersion: *//p' deploy/helm/loom/Chart.yaml | tr -d '"')"
           tag="$(sed -n 's/^ *tag: *"\{0,1\}\([0-9][^"]*\)"\{0,1\}$/\1/p' deploy/helm/loom/values.yaml | head -1)"
           [ "$chart" = "$app" ] || { echo "::error::Chart version $chart and appVersion $app differ"; exit 1; }
-          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
-            [ "${GITHUB_REF_NAME#v}" = "$chart" ] || { echo "::error::Tag ${GITHUB_REF_NAME} does not match chart version $chart"; exit 1; }
-            echo "publish=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "publish=false" >> "$GITHUB_OUTPUT"
-          fi
+          [ "${GITHUB_REF_NAME#v}" = "$chart" ] || { echo "::error::Tag does not match chart version $chart"; exit 1; }
           echo "version=$chart" >> "$GITHUB_OUTPUT"
           echo "Chart $chart, platform.image.tag ${tag:-unset}"
 
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
       - name: Sign in to GHCR
-        if: steps.v.outputs.publish == 'true'
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -62,12 +61,12 @@ jobs:
 
       - name: Build the image (amd64 and arm64)
         id: build
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           file: platform-api/Dockerfile
           platforms: linux/amd64,linux/arm64
-          push: ${{ steps.v.outputs.publish == 'true' }}
+          push: true
           tags: ${{ env.IMAGE }}:${{ steps.v.outputs.version }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
@@ -75,12 +74,12 @@ jobs:
             org.opencontainers.image.version=${{ steps.v.outputs.version }}
             org.opencontainers.image.licenses=Apache-2.0
             org.opencontainers.image.vendor=The Bayes Group
-          sbom: ${{ steps.v.outputs.publish == 'true' }}
-          provenance: ${{ steps.v.outputs.publish == 'true' && 'mode=max' || 'false' }}
+          sbom: true
+          provenance: mode=max
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - uses: azure/setup-helm@v4
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4
         with:
           version: ${{ env.HELM_VERSION }}
 
@@ -89,26 +88,25 @@ jobs:
           helm lint deploy/helm/loom -f deploy/helm/loom/values-enterprise.yaml
           helm package deploy/helm/loom -d dist
 
-      - uses: sigstore/cosign-installer@v3
-        if: steps.v.outputs.publish == 'true'
+      - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3
 
       - name: Sign the image
-        if: steps.v.outputs.publish == 'true'
         run: cosign sign --yes "${IMAGE}@${DIGEST}"
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
 
       - name: Push and sign the chart
-        if: steps.v.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login "$REGISTRY" -u "${{ github.actor }}" --password-stdin
+          printf "%s" "$GH_TOKEN" | helm registry login "$REGISTRY" -u "$GITHUB_ACTOR" --password-stdin
           out="$(helm push "dist/loom-${{ steps.v.outputs.version }}.tgz" "$CHARTS" 2>&1)"
           echo "$out"
           digest="$(sed -n 's/^Digest: *//p' <<<"$out")"
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]] || { echo "::error::Missing or invalid chart digest"; exit 1; }
           cosign sign --yes "${CHARTS#oci://}/loom@${digest}"
 
       - name: Attach the chart to the GitHub release
-        if: steps.v.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -122,10 +120,6 @@ jobs:
         run: |
           {
             echo "### Posterra ${{ steps.v.outputs.version }}"
-            if [ "${{ steps.v.outputs.publish }}" = "true" ]; then
-              echo "- Image: \`${IMAGE}:${{ steps.v.outputs.version }}\` (\`${{ steps.build.outputs.digest }}\`)"
-              echo "- Chart: \`helm install posterra ${CHARTS}/loom --version ${{ steps.v.outputs.version }}\`"
-            else
-              echo "Built only (not a version tag): nothing was pushed."
-            fi
+            echo "- Image: \`${IMAGE}:${{ steps.v.outputs.version }}\` (\`${{ steps.build.outputs.digest }}\`)"
+            echo "- Chart: \`helm install posterra ${CHARTS}/loom --version ${{ steps.v.outputs.version }}\`"
           } >> "$GITHUB_STEP_SUMMARY"
