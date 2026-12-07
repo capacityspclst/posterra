@@ -35,7 +35,9 @@ export default function Savings({ go }: { go: (id: PageId) => void }) {
   const ways = useLoad(() => api.get<SavingSuggestions>(`/api/finops/suggestions${showDismissed ? "?include_dismissed=true" : ""}`), [showDismissed]);
   const [creating, setCreating] = useState<false | string>(false);
   const [open, setOpen] = useState<string | null>(null);
+  const [readyOnly, setReadyOnly] = useState(false);
   const d = data.data;
+  const shownTests = d?.tests.filter((t) => !readyOnly || (!t.applied_at && t.results.recommendation === "switch")) ?? [];
 
   if (open) return <TestDetail id={open} onBack={() => (setOpen(null), data.reload())} />;
 
@@ -43,7 +45,7 @@ export default function Savings({ go }: { go: (id: PageId) => void }) {
     <div className="stack">
       <PageHeader
         title="Savings"
-        lead="Try a cheaper or local model on a sample of real calls before switching. Posterra replays each sampled call in the background, a judge model compares the two answers, and when quality holds you switch the route in one click."
+        lead="Find ways to cut AI costs and compare cheaper models on sampled calls before switching."
         actions={
           <Button variant="primary" onClick={() => setCreating("")} disabled={!d}>
             New shadow test
@@ -51,6 +53,7 @@ export default function Savings({ go }: { go: (id: PageId) => void }) {
         }
       />
       <Alert>{data.error}</Alert>
+      {data.loading && <p role="status" className="muted">Loading shadow tests…</p>}
       {d && (
         <div className="grid grid-4">
           <Card className="kpi">
@@ -118,7 +121,7 @@ export default function Savings({ go }: { go: (id: PageId) => void }) {
                   <div className="row spread small" style={{ marginBottom: 6 }}>
                     <strong>{t.name}</strong>
                     <span className="muted">
-                      quality {t.results.quality == null ? "n/a" : pct(t.results.quality)} · bar {pct(t.quality_bar)}
+                      quality {t.results.quality == null ? "n/a" : pct(t.results.quality)} · target {pct(t.quality_bar)}
                     </span>
                   </div>
                   <SegmentBar
@@ -151,9 +154,16 @@ export default function Savings({ go }: { go: (id: PageId) => void }) {
         </div>
       )}
       {d && (
-        <Card className="flush" title="Shadow tests">
+        <Card className="flush" title="Shadow tests" actions={d.tests.length > 0 && (
+          <select aria-label="Shadow test status" value={readyOnly ? "ready" : "all"} onChange={(e) => setReadyOnly(e.target.value === "ready")}>
+            <option value="all">All tests</option>
+            <option value="ready">Ready to switch</option>
+          </select>
+        )}>
           {d.tests.length === 0 ? (
             <Empty>No shadow tests yet. Start one on your busiest cloud alias, with a local or cheaper alias as the candidate.</Empty>
+          ) : shownTests.length === 0 ? (
+            <Empty>No tests are ready to switch.</Empty>
           ) : (
             <div className="table-wrap">
               <table>
@@ -163,13 +173,13 @@ export default function Savings({ go }: { go: (id: PageId) => void }) {
                     <th>Samples</th>
                     <th>Quality</th>
                     <th>Cost per call</th>
-                    <th>Per month</th>
+                    <th>Projected monthly savings</th>
                     <th>Status</th>
-                    <th />
+                    <th scope="col">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {d.tests.map((t) => (
+                  {shownTests.map((t) => (
                     <tr key={t.id}>
                       <td>
                         <strong>{t.name}</strong>
@@ -181,7 +191,7 @@ export default function Savings({ go }: { go: (id: PageId) => void }) {
                       </td>
                       <td className="num">{t.results.scored}</td>
                       <td>
-                        {pct(t.results.quality)} <span className="muted small">bar {pct(t.quality_bar)}</span>
+                        {pct(t.results.quality)} <span className="muted small">target {pct(t.quality_bar)}</span>
                       </td>
                       <td className="small">
                         {cost(t.results.avg_cost_current)} → {cost(t.results.avg_cost_candidate)}
@@ -197,7 +207,7 @@ export default function Savings({ go }: { go: (id: PageId) => void }) {
                       </td>
                       <td className="actions-cell">
                         <Button variant="ghost" onClick={() => setOpen(t.id)}>
-                          Open
+                          View results
                         </Button>
                       </td>
                     </tr>
@@ -359,10 +369,13 @@ function NewTest({
       setBusy(false);
     }
   };
-  const pick = (value: string, set: (v: string) => void, aria: string) => (
+  const validSample = rate > 0 && rate <= 100 && Number.isInteger(max) && max >= 10 && max <= 5000;
+  const validQuality = bar >= 50 && bar <= 100;
+  const canStart = source && candidate && source !== candidate && judge && validSample && validQuality;
+  const pick = (value: string, set: (v: string) => void, aria: string, exclude?: string) => (
     <select value={value} onChange={(e) => set(e.target.value)} aria-label={aria}>
       <option value="">Choose…</option>
-      {aliases.map((a) => (
+      {aliases.filter((a) => a.name !== exclude).map((a) => (
         <option key={a.name} value={a.name}>
           {label(a)}
         </option>
@@ -376,7 +389,7 @@ function NewTest({
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" disabled={busy || !source || !candidate || !judge} onClick={save}>
+          <Button variant="primary" disabled={busy || !canStart} onClick={save}>
             {busy ? "Starting…" : "Start test"}
           </Button>
         </>
@@ -384,23 +397,26 @@ function NewTest({
     >
       <Alert>{error}</Alert>
       <Field label="Calls to this alias" hint="Real calls are read from the legal record after they happen. Callers are never slowed down or affected.">
-        {pick(source, setSource, "Source alias")}
+        {pick(source, (next) => {
+          setSource(next);
+          if (candidate === next) setCandidate("");
+        }, "Source alias")}
       </Field>
       <Field label="Try them on" hint="A cheaper or local alias. It may only reach providers the first alias already uses, so data never goes somewhere new.">
-        {pick(candidate, setCandidate, "Candidate alias")}
+        {pick(candidate, setCandidate, "Candidate alias", source)}
       </Field>
       <Field label="Judge" hint="A strong model that compares the two answers. Same rule: no new providers.">
         {pick(judge, setJudge, "Judge alias")}
       </Field>
       <div className="form-grid">
-        <Field label="Share of calls (%)">
-          <input type="number" min={1} max={100} value={rate} onChange={(e) => setRate(Number(e.target.value))} />
+        <Field label="Share of calls (%)" hint="Enter a percentage above 0, up to 100.">
+          <input type="number" min={0} max={100} step="any" value={rate} onChange={(e) => setRate(Number(e.target.value))} />
         </Field>
-        <Field label="Stop after (samples)">
+        <Field label="Stop after (samples)" hint="Enter a whole number from 10 to 5,000.">
           <input type="number" min={10} max={5000} value={max} onChange={(e) => setMax(Number(e.target.value))} />
         </Field>
-        <Field label="Quality bar (%)" hint="Mean judge score needed to recommend switching">
-          <input type="number" min={50} max={100} value={bar} onChange={(e) => setBar(Number(e.target.value))} />
+        <Field label="Quality bar (%)" hint="Enter 50–100%. This is the minimum average judge score for recommending a switch.">
+          <input type="number" min={50} max={100} step="any" value={bar} onChange={(e) => setBar(Number(e.target.value))} />
         </Field>
       </div>
       <p className="muted small">Shadow calls and judge calls are tagged loom-shadow and don&apos;t count as usage. Their cost shows on your provider bill.</p>
@@ -413,19 +429,25 @@ function TestDetail({ id, onBack }: { id: string; onBack: () => void }) {
   const [message, setMessage] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
   const [busy, setBusy] = useState("");
   const [anyway, setAnyway] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [shown, setShown] = useState<number | null>(null);
   const t = data.data;
   const r = t?.results;
-  const act = async (key: string, fn: () => Promise<unknown>, ok: string) => {
+  const act = async (key: string, fn: () => Promise<unknown>, ok: string, onSuccess?: () => void) => {
     setBusy(key);
     setMessage(null);
     try {
       await fn();
+      if (onSuccess) {
+        onSuccess();
+        return;
+      }
       setMessage({ tone: "ok", text: ok });
     } catch (e) {
       setMessage({ tone: "bad", text: (e as Error).message });
+    } finally {
+      setBusy("");
     }
-    setBusy("");
     data.reload();
   };
   return (
@@ -440,7 +462,8 @@ function TestDetail({ id, onBack }: { id: string; onBack: () => void }) {
         actions={<Button onClick={onBack}>Back to savings</Button>}
       />
       <Alert>{data.error}</Alert>
-      {message && <Alert tone={message.tone}>{message.text}</Alert>}
+      {data.loading && <p role="status" className="muted">Loading test results…</p>}
+      {message && !confirmDelete && <Alert tone={message.tone}>{message.text}</Alert>}
       {t && r && (
         <>
           <div className="grid grid-4">
@@ -500,14 +523,31 @@ function TestDetail({ id, onBack }: { id: string; onBack: () => void }) {
                   <Button
                     variant="ghost"
                     disabled={busy !== ""}
-                    onClick={() => act("delete", () => api.del(`/api/savings/tests/${id}`), "Deleted.").then(onBack)}
+                    onClick={() => { setMessage(null); setConfirmDelete(true); }}
                   >
-                    Delete
+                    Delete test…
                   </Button>
                 )}
               </span>
             }
           >
+            {confirmDelete && (
+              <Modal
+                title="Delete shadow test?"
+                onClose={() => { if (!busy) setConfirmDelete(false); }}
+                footer={
+                  <>
+                    <Button disabled={!!busy} onClick={() => setConfirmDelete(false)}>Cancel</Button>
+                    <Button variant="danger" disabled={!!busy} onClick={() => act("delete", () => api.del(`/api/savings/tests/${id}`), "Deleted.", onBack)}>
+                      {busy === "delete" ? "Deleting…" : "Delete test"}
+                    </Button>
+                  </>
+                }
+              >
+                {message && <Alert tone={message.tone}>{message.text}</Alert>}
+                <p>Delete {t.name} and its test results?</p>
+              </Modal>
+            )}
             {t.applied_at ? (
               <>
                 <p className="small">
