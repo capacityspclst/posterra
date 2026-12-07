@@ -167,6 +167,16 @@ Everything above is one Helm chart. The same chart runs on a laptop (k3d), an NV
 
 ## 🚀 Quick start
 
+For **Azure Kubernetes Service (AKS)**, **Amazon Elastic Kubernetes Service (EKS)**, or **one Linux VM**, use the [guided installer](docs/install/guided.md). Choose a target and set your admin password during setup.
+
+From the unpacked source archive of a [Posterra release](https://github.com/capacityspclst/posterra/releases) that includes the installer:
+
+```bash
+./deploy/install.sh
+```
+
+### Local development and evaluation
+
 You need Docker, [k3d](https://k3d.io), `kubectl`, `helm` and [Ollama](https://ollama.com/download). Port 80 must be free.
 
 ```bash
@@ -175,7 +185,7 @@ make up      # creates the k3d cluster, installs Posterra, prints URLs and passw
 make test    # sign-in, builder, gateway and a real model call
 ```
 
-Then open **http://console.loom.localtest.me** and sign in as `loom-admin`.
+Then open **http://console.loom.localtest.me** and sign in as `loom-admin`. Open **Docs → Getting started** in the console or follow the [Getting started guide](docs/install/first-steps.md).
 
 | Profile | For |
 |---|---|
@@ -228,6 +238,8 @@ Start with the [contributor guide](CONTRIBUTING.md) for a lightweight setup with
 
 | | |
 |---|---|
+| [Getting started](docs/install/first-steps.md) | Verify your install, add users, connect a model, and publish your first agent |
+| [Microsoft Entra ID connection](docs/connectors/microsoft-graph.md) | Register the app, grant Microsoft Graph permissions, and test the connection |
 | 🏛️ [Architecture](docs/architecture.md) | Goals, technology choices, components, security model, deployment profiles |
 | [Feature validation](docs/feature-validation.md) | Verified workflows, Beta status and remaining checks |
 | 🗺️ [Delivery plan](docs/mvp-plan.md) | Phases, scope and exit checks |
@@ -235,7 +247,8 @@ Start with the [contributor guide](CONTRIBUTING.md) for a lightweight setup with
 | 🧩 [Posterra Code](docs/vscode-extension.md) | Plan for a VS Code coding agent on Posterra, based on Cline |
 | 💼 [Posterra Enterprise](docs/enterprise.md) | Candidate paid features, each checked against upstream licences |
 | 🔌 [Connectors](docs/connectors/README.md) | Microsoft Graph, ServiceNow, Workday, Salesforce, REST and MCP |
-| 🚀 [Installation guide](docs/install/README.md) | Step by step on a laptop, a DGX Spark or Kubernetes, then first steps, upgrades and troubleshooting |
+| [Guided install](docs/install/guided.md) | AKS, EKS and a Linux VM with a password you choose at setup |
+| 🚀 [Installation reference](docs/install/README.md) | Advanced Kubernetes, local and GPU installations, upgrades and troubleshooting |
 | 📦 [Deploying](deploy/README.md) | Reference: profiles, what gets installed, settings |
 | 🛠️ [Runbooks](docs/runbooks/) | Releasing, Entra ID, cloud keys, observability, service health, demos |
 

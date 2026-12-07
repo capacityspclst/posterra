@@ -45,6 +45,10 @@ The base domain changed after install. Run the install again with the same `LOOM
 
 **I lost the passwords.**
 
+For a guided install, the initial admin password is stored in the `loom-initial-admin` Secret. A later password change in Keycloak does not update the bootstrap Secret. If the password was changed, have another realm admin reset it in Keycloak.
+
+For installations that use chart-generated credentials:
+
 ```bash
 kubectl -n loom get secret loom-secrets -o jsonpath='{.data.loom-admin-password}' | base64 -d; echo
 ```

@@ -79,6 +79,8 @@ keycloak:
   # in the loom-secrets Secret (keys loom-admin-password, loom-builder-password).
   users:
     admin:
+      # Optional Secret containing loom-admin-password for the first realm import.
+      bootstrapPasswordSecret: ""
       username: loom-admin
       email: admin@loom.local
       groups: [loom-platform-admins]
@@ -607,5 +609,6 @@ tools:
 
 # helm test settings
 smokeTest:
+  chatCompletion: true
   # Alias used for the end-to-end completion check.
   model: agent-fast

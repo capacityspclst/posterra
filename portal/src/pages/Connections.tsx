@@ -163,6 +163,7 @@ function AddConnection({ types, onClose, onCreated }: { types: ConnectorType[]; 
           <Field label="Name" hint="What builders see in Studio.">
             <input value={name} onChange={(e) => setName(e.target.value)} />
           </Field>
+          {type.type === "microsoft-graph" && <p><a href="/docs#entra">Microsoft Entra ID setup guide</a></p>}
           <SettingsForm connector={type} values={values} onChange={setValues} />
           <p className="muted small" style={{ margin: 0 }}>
             Read actions are turned on and changes are off until you allow them. Secrets are encrypted and never shown again.
@@ -315,6 +316,7 @@ function ConnectionDetail({
             </p>
           </Card>
           <Card title="Settings">
+            {connector.type === "microsoft-graph" && <p><a href="/docs#entra">Microsoft Entra ID setup guide</a></p>}
             <SettingsForm connector={connector} values={values} onChange={setValues} secrets={conn.secrets} />
           </Card>
           <Card title="Actions agents may use">
@@ -682,9 +684,12 @@ export default function Connections() {
         title="Connections"
         lead="Connect Posterra to your business systems once. Builders use the actions you approve as tools in Studio, and any MCP client can use them too. Every call is checked and recorded."
         actions={
-          <Button variant="primary" onClick={() => setAdding(true)} disabled={!types.data}>
-            Add a connection
-          </Button>
+          <>
+            <a href="/docs#entra">Microsoft Entra ID setup guide</a>
+            <Button variant="primary" onClick={() => setAdding(true)} disabled={!types.data}>
+              Add a connection
+            </Button>
+          </>
         }
       />
       <Alert>{types.error || conns.error}</Alert>

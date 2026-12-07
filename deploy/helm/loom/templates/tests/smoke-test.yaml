@@ -41,6 +41,7 @@ spec:
           echo "3. Gateway lists aliases for the builder key"
           curl -fsS -H "Authorization: Bearer $KEY" "$GATEWAY/v1/models"
           echo
+          {{- if .Values.smokeTest.chatCompletion }}
           echo "4. Chat completion through alias $MODEL"
           curl -fsS --max-time 600 -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
             "$GATEWAY/v1/chat/completions" \
@@ -50,6 +51,7 @@ spec:
           grep -q '"choices"' /tmp/out.json
           # Reasoning models can spend the whole budget thinking; require an answer.
           grep -q '"content":"' /tmp/out.json
+          {{- end }}
           echo "Posterra smoke test passed"
       resources:
         requests: { cpu: 10m, memory: 16Mi }

@@ -1,4 +1,4 @@
-# First steps after installing
+# Getting started with Posterra
 
 You have Posterra running and the `loom-admin` password. This page takes you from an empty install to a published agent, in order. Allow about 30 minutes.
 
@@ -6,18 +6,18 @@ In the examples, `<domain>` is your base domain: `loom.localtest.me` on a laptop
 
 ## 1. Sign in and look around
 
-1. Open `http://console.<domain>` and sign in as `loom-admin`.
+1. Open the console URL printed by the installer and sign in as `loom-admin`. Use the password you chose during setup. On a local development install, the URL is `http://console.<domain>`.
 2. You land on **Home**: spend, compliance coverage, agents needing attention and platform health on one screen. A fresh install has little data, so most charts are empty until people use it.
 3. At the top of Home, **Get Posterra ready for your organisation** lists the setup steps on this page. Each one ticks itself off when it's done, so you can follow it instead of this page. Skip any that don't apply; bring the list back from the account menu with **Setup checklist**.
    To see what Posterra looks like when it's in use, choose **Show demo data** in the account menu. Every page fills with a sample organisation, in your browser only: nothing is written to this install, and other admins still see the real data. **Leave demo** on the banner returns to it.
-4. The sidebar groups every page: **Overview**, **Visibility**, **Governance**, **Build** and **Operations**. Press **Ctrl K** (⌘ K on a Mac) to jump to any page by name.
+4. Use the sidebar to open **Overview**, **Visibility**, **Governance**, **Build**, and **Operations**. Press **Ctrl K** (⌘ K on a Mac) to jump to any page by name.
 5. The **Tools** menu in the top bar opens Studio, the gateway admin UI, Grafana, Langfuse and Keycloak's admin console, all with the same sign-in.
 
 ## 2. Check that everything is healthy
 
 1. Open **Operations → Health**. Every service should show **Up**. If one doesn't, its tile says why; see [Troubleshooting](troubleshooting.md).
-2. Open **Build → Models**. The starter models should show **Ready**.
-3. Open **Build → Gateway → Aliases and fallbacks** and click **Test** on `agent-default`. You should get a short answer within a few seconds (the first call on a laptop can take up to a minute while the model loads).
+2. Open **Build → Models**. If the installer configured a local model, it should show **Ready**. On a guided AKS, EKS, or Linux VM install, connect a model provider first (step 4).
+3. Open **Build → Gateway → Aliases and fallbacks** and click **Test** on your model alias, for example `agent-default`. You should get a short answer within a few seconds (the first call on a laptop can take up to a minute while the model loads).
 
 ## 3. Add people
 
@@ -37,20 +37,22 @@ In the examples, `<domain>` is your base domain: `loom.localtest.me` on a laptop
 
 With Entra ID, people sign in with their Microsoft account instead, and their Entra groups decide their roles. Set it up with the [Entra ID runbook](../runbooks/entra-id.md). Local accounts keep working for break-glass access.
 
+To let Posterra read directory users and groups or discover AI apps, follow the [Microsoft Entra ID connection guide](../connectors/microsoft-graph.md). In the console, it is available under **Docs → Microsoft Entra ID**.
+
 ## 4. Connect a cloud model
 
-Optional, but most organisations want at least one frontier model next to the local ones.
+The guided installer leaves model selection to the admin. Connect a cloud model here or, if your deployment already has a working local model, continue to building an agent.
 
 1. Open **Build → Models → Cloud providers** and pick a provider (Anthropic, OpenAI, Azure OpenAI, AWS Bedrock, Google Vertex AI and others).
 2. Paste the API key or credentials, click **Test connection**, then **Connect**.
-3. Tick the models you want and give each an alias, for example `agent-frontier`.
-4. On **Gateway → Aliases and fallbacks**, add a fallback, for example `agent-frontier` → `agent-default`, so agents keep working if the provider is down.
+3. Tick the models you want and give each an alias. Use `agent-default` for the first chat model if you plan to try the starter agent.
+4. On **Gateway → Aliases and fallbacks**, test the alias. If you have a ready local chat model, choose **Set up local fallback**, select the cloud alias and local model, then save. This can cover provider quota errors reported as retryable failures. Posterra key budgets and model permissions still apply. Use **Test** next to the local alias to confirm it responds. Test with the actual application key and check which model served the request in **Recent calls**.
 
 Details for every provider: [Cloud providers and keys](../runbooks/cloud-providers-and-keys.md).
 
 ## 5. Build and publish a first agent
 
-1. In a private browser window, open `http://studio.<domain>` and sign in as `builder` (or anyone with the builder role). Studio opens with no second login.
+1. In a private browser window, open Studio using the same scheme as your console at `studio.<domain>` and sign in as `builder` (or anyone with the builder role). Studio opens with no second login.
 2. Open the ready-made flow **Posterra starter agent** and click **Playground**. Ask "What is 17 × 23, and what day is it?". The agent uses its calculator and date tools.
 3. For something more useful, click **New agent** and pick **Ask your documents**. Upload a PDF or Word document in **Read File** and ask a question about it in the Playground.
 4. Click **Publish**, then **Publish** again. The dialog shows the agent's endpoint, its own API key (shown once), a curl example and embed code.
@@ -65,7 +67,7 @@ These pages fill up as people use Posterra. Set them up early so the records sta
 
 | Page | First thing to do |
 |---|---|
-| **Governance → Policies** | Start from a template, for example "no personal data to cloud models". **Replay** it on past calls to see what it would have done, then publish it. See [Policies](../policies.md) |
+| **Governance → Policies** | Under **Start with a guardrail**, pick a template such as **Block secrets**, try it on sample text, and **Replay** it on past calls. Publish to monitor before enforcing. See [Policies](../policies.md) |
 | **Governance → Compliance** | See which EU AI Act, ISO/IEC 42001 and NIST AI RMF controls are already met, and which gaps to close first. See [Compliance](../compliance.md) |
 | **Visibility → AI ledger** | Add cost centres, so spend is charged back from the start. See [AI ledger](../ai-ledger.md) |
 | **Visibility → AI estate** | Connect your identity provider or proxy logs to find AI apps people already use. See [AI estate](../ai-estate.md) |

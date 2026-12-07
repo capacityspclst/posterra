@@ -10,6 +10,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import audit
@@ -30,6 +31,10 @@ class AliasIn(BaseModel):
     description: str = ""
     model_ids: list[str] = Field(default_factory=list)
     fallbacks: list[str] = Field(default_factory=list)
+
+
+class LocalFallbackIn(BaseModel):
+    model_id: str
 
 
 def _alias_out(a: Alias, models: dict[str, Model], live: dict[str, int]) -> dict[str, Any]:
@@ -122,6 +127,64 @@ async def upsert_alias(
     )
     live = {name: sum(1 for _ in alias.model_ids)}
     return _alias_out(alias, models, live)
+
+
+@router.post("/aliases/{name}/local-fallback")
+async def add_local_fallback(
+    name: str,
+    body: LocalFallbackIn,
+    session: AsyncSession = Depends(get_session),
+    who: Principal = Depends(require_admin),
+) -> dict[str, Any]:
+    primary = await session.scalar(select(Alias).where(Alias.name == name).with_for_update())
+    if primary is None:
+        raise HTTPException(404, "No such cloud alias.")
+    models = await _models(session)
+    if (
+        primary.type != "chat"
+        or not primary.model_ids
+        or any(mid not in models or models[mid].server.kind != "cloud" for mid in primary.model_ids)
+    ):
+        raise HTTPException(400, "Choose a chat alias backed by cloud models.")
+    local = models.get(body.model_id)
+    if local is None or local.server.kind == "cloud" or local.type != "chat" or local.status != "ready":
+        raise HTTPException(400, "Choose a ready local chat model.")
+
+    aliases = {a.name: a for a in (await session.scalars(select(Alias).order_by(Alias.name))).all()}
+    before = list(primary.fallbacks or [])
+    fallback = next(
+        (
+            alias_name
+            for alias_name in dict.fromkeys([*before, *aliases])
+            if (alias := aliases.get(alias_name)) is not None
+            and alias.type == "chat"
+            and alias.model_ids == [local.id]
+            and not alias.fallbacks
+        ),
+        "",
+    )
+    if not fallback:
+        base = f"{name[:54].rstrip('-')}-local"
+        fallback, suffix = base, 2
+        while fallback in aliases:
+            fallback = f"{base}-{suffix}"
+            suffix += 1
+        session.add(Alias(name=fallback, type="chat", model_ids=[local.id], fallbacks=[]))
+    primary.fallbacks = [fallback, *(alias for alias in before if alias != fallback)]
+    try:
+        await session.commit()
+    except IntegrityError as exc:
+        await session.rollback()
+        raise HTTPException(409, "The fallback configuration changed. Try again.") from exc
+
+    detail = {"before": before, "after": primary.fallbacks, "model_id": local.id}
+    try:
+        result = await reconcile(session, adapters().gateway)
+    except GatewayError as exc:
+        await audit.record(who.username, "gateway.local_fallback.update", name, {**detail, "error": str(exc)}, "failed")
+        raise HTTPException(502, f"Saved, but the gateway did not take the change yet: {exc}") from exc
+    await audit.record(who.username, "gateway.local_fallback.update", name, {**detail, "applied": result})
+    return {"fallback": fallback}
 
 
 @router.delete("/aliases/{name}")
