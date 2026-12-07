@@ -40,7 +40,21 @@ export default function Value() {
   const [dialog, setDialog] = useState<{ kind: "case"; c?: UseCase; rule?: { match: LedgerMatch; pattern: string } } | { kind: "outcomes"; c: UseCase } | null>(
     null,
   );
-  const d = data.data;
+  const d = data.data?.month === month ? data.data : null;
+  const [moveError, setMoveError] = useState("");
+  const [moving, setMoving] = useState(false);
+  const moveUseCase = async (id: string) => {
+    setMoveError("");
+    setMoving(true);
+    try {
+      await api.post(`/api/value/use-cases/${id}/move`);
+      await data.reload();
+    } catch (error) {
+      setMoveError((error as Error).message);
+    } finally {
+      setMoving(false);
+    }
+  };
   const done = () => {
     setDialog(null);
     data.reload();
@@ -50,10 +64,16 @@ export default function Value() {
     <div className="stack">
       <PageHeader
         title="Value"
-        lead="What AI bought. Group AI cost into use cases by agent, workspace, key or vendor, record the outcomes each one produced, and see cost per outcome, hours saved and the return on the spend."
+        lead="Track AI spending and outcomes by use case to see cost per outcome, time saved and return."
         actions={
           <>
-            <select value={month} onChange={(e) => setMonth(e.target.value)} style={{ width: "auto" }} aria-label="Month">
+            <select
+              value={month}
+              onChange={(e) => { setMoveError(""); setMonth(e.target.value); }}
+              disabled={data.loading || moving}
+              style={{ width: "auto" }}
+              aria-label="Month"
+            >
               {months().map((m) => (
                 <option key={m} value={m}>
                   {monthName(m)}
@@ -67,6 +87,7 @@ export default function Value() {
         }
       />
       <Alert>{data.error}</Alert>
+      {data.loading && !d && <p role="status" className="muted">Loading value for {monthName(month)}…</p>}
 
       {d && (
         <div className="grid grid-4">
@@ -90,9 +111,9 @@ export default function Value() {
             </div>
           </Card>
           <Card className="kpi">
-            <div className="kpi-label">Spend with no purpose yet</div>
+            <div className="kpi-label">Unassigned AI spend</div>
             <div className="kpi-value num">{usd(d.totals.unassigned_usd)}</div>
-            <div className="muted small">Not on any use case</div>
+            <div className="muted small">Spend outside tracked use cases</div>
           </Card>
         </div>
       )}
@@ -129,10 +150,10 @@ export default function Value() {
 
       {d && (
         <Card className="flush" title="Use cases">
+          <Alert>{moveError}</Alert>
           {d.use_cases.length === 0 ? (
             <Empty>
-              No use cases yet. Add one for each thing the organisation uses AI for, such as support deflection or contract review, and say which agents,
-              workspaces, keys or vendors it covers.
+              Add a use case to track what AI costs and delivers for a specific task, such as resolving support tickets.
             </Empty>
           ) : (
             <div className="table-wrap">
@@ -142,11 +163,11 @@ export default function Value() {
                     <th>Use case</th>
                     <th className="num">AI cost</th>
                     <th className="num">Outcomes</th>
-                    <th className="num">Cost each</th>
+                    <th className="num">Cost per outcome</th>
                     <th className="num">Hours saved</th>
                     <th className="num">Value</th>
                     <th className="num">Return</th>
-                    <th />
+                    <th scope="col">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -172,7 +193,7 @@ export default function Value() {
                       <td className="actions-cell">
                         {c.measure === "manual" && (
                           <button className="link-btn" onClick={() => setDialog({ kind: "outcomes", c })}>
-                            Outcomes
+                            Record outcomes
                           </button>
                         )}{" "}
                         <button className="link-btn" onClick={() => setDialog({ kind: "case", c })}>
@@ -181,7 +202,7 @@ export default function Value() {
                         {i > 0 && (
                           <>
                             {" "}
-                            <button className="link-btn" onClick={() => api.post(`/api/value/use-cases/${c.id}/move`).then(data.reload)}>
+                            <button className="link-btn" disabled={moving} onClick={() => moveUseCase(c.id)}>
                               Move up
                             </button>
                           </>
@@ -204,7 +225,7 @@ export default function Value() {
                 <tr>
                   <th>What</th>
                   <th className="num">Cost</th>
-                  <th />
+                  <th scope="col">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -216,7 +237,7 @@ export default function Value() {
                     <td className="num">{usd(u.cost_usd)}</td>
                     <td className="actions-cell">
                       <button className="link-btn" onClick={() => setDialog({ kind: "case", rule: { match: u.match, pattern: u.value } })}>
-                        Make a use case…
+                        Create use case
                       </button>
                     </td>
                   </tr>
