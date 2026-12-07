@@ -40,7 +40,7 @@ export default function Copilot() {
 
   const ask = async (q: string) => {
     const text = q.trim();
-    if (!text || busy) return;
+    if (!text || busy || !d) return;
     const history = turns.map((t) => ({ role: t.role, content: t.content }));
     setTurns((ts) => [...ts, { role: "user", content: text }]);
     setQuestion("");
@@ -51,15 +51,18 @@ export default function Copilot() {
       setTurns((ts) => [...ts, { role: "assistant", content: reply.answer, reply }]);
     } catch (e) {
       setError((e as Error).message);
+      setTurns((ts) => ts.slice(0, -1));
+      setQuestion(text);
     } finally {
       setBusy(false);
     }
   };
 
   const saveAlias = async (value: string) => {
-    setAlias(value);
+    setError("");
     try {
       await api.put("/api/copilot/settings", { alias: value, connection_id: d?.settings.connection_id ?? "" });
+      setAlias(value);
     } catch (e) {
       setError((e as Error).message);
     }
@@ -126,9 +129,9 @@ export default function Copilot() {
             placeholder="Why did spend spike on Tuesday?"
             aria-label="Question"
             maxLength={2000}
-            disabled={busy}
+            disabled={busy || !d}
           />
-          <Button variant="primary" type="submit" disabled={busy || !question.trim()}>
+          <Button variant="primary" type="submit" disabled={busy || !d || !question.trim()}>
             Ask
           </Button>
         </form>

@@ -80,7 +80,7 @@ def test_ai_ledger_month_end():
         seat_section = page.locator("section.card").filter(
             has=page.get_by_role("heading", name="Seat subscriptions")
         )
-        seat_section.get_by_role("button", name="Add", exact=True).click()
+        seat_section.get_by_role("button", name="Add subscription", exact=True).click()
         plan = page.get_by_role("dialog", name="Add a seat subscription")
         plan.get_by_label("Name", exact=True).fill(plan_name)
         plan.get_by_label("Vendor", exact=True).fill(vendor)
@@ -147,7 +147,7 @@ def test_ai_ledger_month_end():
 
         focus = [
             line
-            for line in download("Export FOCUS", "focus")
+            for line in download("Export FOCUS CSV", "focus")
             if line["x_CostCentreCode"] == code
         ]
         assert len(focus) == 2
@@ -165,7 +165,7 @@ def test_ai_ledger_month_end():
         }
         chargeback = next(
             line
-            for line in download("Chargeback CSV", "chargeback")
+            for line in download("Export chargeback CSV", "chargeback")
             if line["code"] == code
         )
         assert (

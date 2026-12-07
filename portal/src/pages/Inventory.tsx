@@ -1,3 +1,4 @@
+import Fleet from "./Fleet";
 // Agent inventory: every agent in one list (Studio agents, apps holding Posterra
 // keys, MCP clients, agents read from Copilot Studio, Agentforce, Databricks and
 // ServiceNow, and imported Foundry and other agents), with a risk
@@ -83,12 +84,16 @@ function Owner({ a }: { a: InventoryAgent }) {
 }
 
 export default function Inventory() {
+  return new URLSearchParams(window.location.search).get("view") === "list" ? <InventoryList /> : <Fleet />;
+}
+
+function InventoryList() {
   const data = useLoad(() => api.get<InventoryOverview>("/api/inventory"), [], 60000);
   const [kind, setKind] = useState<InventoryKind | "">("");
   const [risk, setRisk] = useState("");
   const [q, setQ] = useState("");
   const [showRetired, setShowRetired] = useState(false);
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(() => new URLSearchParams(window.location.search).get("agent"));
   const [importing, setImporting] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [message, setMessage] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
@@ -148,6 +153,7 @@ export default function Inventory() {
         lead="Every agent that acts for the company, wherever it was built: Studio agents, apps holding Posterra keys, MCP clients, and agents in Copilot Studio, Salesforce Agentforce, Databricks, ServiceNow and other platforms. Each has a risk score, an owner who confirms it every quarter, and a switch to turn it off."
         actions={
           <>
+            <a className="btn btn-secondary" href="/inventory">Fleet view</a>
             <Button onClick={() => setSettingsOpen(true)}>Owner checks</Button>
             <Button onClick={() => setImporting(true)}>Import agents</Button>
             <Button variant="primary" onClick={() => setConnecting(true)}>

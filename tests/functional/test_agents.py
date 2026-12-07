@@ -68,7 +68,7 @@ def test_studio_agent_ownership_and_kill_switch():
             return page
 
         admin_page = sign_in(
-            "/inventory",
+            "/inventory?view=list",
             os.environ.get("POSTERRA_TEST_USER", "loom-admin"),
             os.environ["POSTERRA_TEST_PASSWORD"],
         )

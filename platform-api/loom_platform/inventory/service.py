@@ -541,7 +541,10 @@ async def upsert_imported(
             updated += 1
             if not r.owner:
                 r.owner, r.owner_email = v["owner"], v["owner_email"]
-        r.name, r.description, r.workspace, r.imported = v["name"], v["description"], v["workspace"], v["imported"]
+        imported = v["imported"]
+        if lineage := (r.imported or {}).get("gateway_key_lineage"):
+            imported = {**imported, "gateway_key_lineage": lineage}
+        r.name, r.description, r.workspace, r.imported = v["name"], v["description"], v["workspace"], imported
         r.status, r.last_seen = "active", now()
     if retire_missing:
         for r in (await session.scalars(select(InventoryAgent).where(InventoryAgent.kind == platform))).all():

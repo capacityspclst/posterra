@@ -772,10 +772,11 @@ function KeyRequests({ aliasNames, onIssued }: { aliasNames: string[]; onIssued:
         title={`Key requests${d.pending.length ? ` (${d.pending.length})` : ""}`}
         actions={
           <Button variant="ghost" onClick={() => setSettings(true)}>
-            ITSM: {where}
+            ITSM settings
           </Button>
         }
       >
+        <p className="small muted">Approval workflow · {where}</p>
         {itsm.problem && <Alert>Key requests can't reach ITSM: {itsm.problem}</Alert>}
         {d.pending.length === 0 ? (
           <p className="small muted" style={{ margin: 0 }}>

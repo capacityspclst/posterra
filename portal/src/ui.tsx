@@ -48,9 +48,9 @@ export function PageHeader({ title, lead, actions }: { title: string; lead?: str
   );
 }
 
-export function Card({ title, actions, children, className = "" }: { title?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string }) {
+export function Card({ id, title, actions, children, className = "" }: { id?: string; title?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <section className={`card ${className}`}>
+    <section id={id} tabIndex={id ? -1 : undefined} className={`card ${className}`}>
       {(title || actions) && (
         <div className="card-head">
           {title && <h2>{title}</h2>}

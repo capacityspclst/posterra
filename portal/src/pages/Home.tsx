@@ -1,6 +1,6 @@
 // Home: one screen that answers "are we safe, what does AI cost, is it running?"
 // Every panel loads on its own, so one slow or failing area never blanks the page.
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
   api,
   emptyUsageDay,
@@ -11,6 +11,7 @@ import {
   type Ledger,
   type Me,
   type PoliciesOverview,
+  type ReviewQueue,
   type SavingsOverview,
   type UsageOverview,
 } from "../api";
@@ -39,6 +40,8 @@ const month = () => new Date().toISOString().slice(0, 7);
 
 export default function Home({ me, go }: { me: Me | null; go: (id: PageId) => void }) {
   const [period, setPeriod] = usePeriod();
+  const [spendScope, setSpendScope] = useState("all");
+  const reviews = useLoad(() => api.get<ReviewQueue>("/api/agents/reviews"), [], 60000);
   const days = Math.min(period, 90);
   const usage = useLoad(() => api.get<UsageOverview>(`/api/usage?days=${days}`), [days], 120000);
   const inv = useLoad(() => api.get<InventoryOverview>("/api/inventory"), [], 120000);
@@ -75,10 +78,9 @@ export default function Home({ me, go }: { me: Me | null; go: (id: PageId) => vo
   const attention = agents
     .filter(
       (a) =>
-        a.state !== "retired" && (a.risk_level === "high" || a.owner_status === "left" || a.owner_status === "not_found" || a.attestation_overdue || a.killed),
+        a.state !== "retired" && (a.risk_level === "high" || a.owner_status === "left" || a.owner_status === "not_found" || !a.owner || a.attestation_overdue || a.killed),
     )
-    .sort((a, b) => b.risk_score - a.risk_score)
-    .slice(0, 5);
+    .sort((a, b) => b.risk_score - a.risk_score);
 
   const fws = comp.data?.frameworks ?? [];
   const compTotals = fws.reduce(
@@ -102,6 +104,30 @@ export default function Home({ me, go }: { me: Me | null; go: (id: PageId) => vo
     return bits.length ? `${bits.join(". ")}.` : "Here's how AI is being used across the company.";
   })();
 
+  const sources = u?.sources.filter((source) => source.enabled) ?? [];
+  const synced = sources.filter((source) => source.last_sync_at && source.last_outcome !== "failed").length;
+  const issues: { id: PageId; title: string; detail: string; tone: "bad" | "warn" | "info"; icon: typeof ICONS.agent }[] = [];
+  const down = unhealthy.filter((service) => service.status === "down").length;
+  const pending = reviews.data?.pending.length ?? 0;
+  if (unhealthy.length) issues.push({
+    id: "health", title: down ? `${down} ${down === 1 ? "service" : "services"} down` : "Services need attention",
+    detail: "Check affected services and recovery options", tone: down ? "bad" : "warn", icon: ICONS.pulse,
+  });
+  if (attention.length) issues.push({
+    id: "inventory", title: attention.length === 1 ? "1 agent needs attention" : `${attention.length} agents need attention`,
+    detail: "Review owners, risk and agent status", tone: "warn", icon: ICONS.agent,
+  });
+  if (pending) issues.push({
+    id: "approvals", title: pending === 1 ? "1 agent awaiting review" : `${pending} agents awaiting review`,
+    detail: "Review what each agent can access before publishing", tone: "info", icon: ICONS.check,
+  });
+  if (u && (!sources.length || synced < sources.length)) issues.push({
+    id: "usage", title: sources.length ? "Some usage sources need a check" : "Connect outside usage",
+    detail: "Check coverage for usage that bypasses the gateway", tone: "info", icon: ICONS.share,
+  });
+  const checksUnavailable = [health, inv, reviews].some((source) => source.error);
+  const checking = [health, inv, reviews].some((source) => source.loading && !source.data);
+
   const firstName = (me?.name || "").split(" ")[0];
   return (
     <div className="stack" style={{ gap: 20 }}>
@@ -118,10 +144,7 @@ export default function Home({ me, go }: { me: Me | null; go: (id: PageId) => vo
               </option>
             ))}
           </select>
-          <Button onClick={() => go("copilot")}>Ask Posterra</Button>
-          <Button variant="primary" onClick={() => go("policies")}>
-            New policy
-          </Button>
+          <Button variant="primary" onClick={() => go("copilot")}>Ask Posterra</Button>
         </div>
       </header>
 
@@ -173,26 +196,51 @@ export default function Home({ me, go }: { me: Me | null; go: (id: PageId) => vo
         />
       </div>
 
-      <div className="dash dash-2-1">
+      <div className="home-overview">
+        <div className="home-attention">
+          <Card title="Needs attention">
+            {issues.length > 0 && <ul className="home-issue-list">
+              {issues.map((issue) => <li key={issue.id}>
+                <button type="button" onClick={() => go(issue.id)} className="home-issue">
+                  <span className={`home-issue-icon tone-${issue.tone}`}>{issue.icon}</span>
+                  <span className="grow"><strong>{issue.title}</strong><span className="muted small">{issue.detail}</span></span>
+                  <span aria-hidden="true">›</span>
+                </button>
+              </li>)}
+            </ul>}
+            {checksUnavailable && <p className="muted small">Some checks are unavailable. This list may be incomplete.</p>}
+            {!issues.length && !checksUnavailable && <Empty>{checking ? "Checking for issues…" : "No action needed in the latest checks."}</Empty>}
+          </Card>
+        </div>
+        <div className="home-usage">
         <Card
           title="Daily AI spend"
           actions={
-            <button className="link-btn" onClick={() => go("usage")}>
-              AI usage
-            </button>
+            <div className="row">
+              <select aria-label="Spend scope" value={spendScope} onChange={(event) => setSpendScope(event.target.value)}>
+                <option value="all">All recorded spend</option>
+                <option value="gateway">Through Posterra</option>
+                <option value="outside">Outside Posterra</option>
+              </select>
+              <button className="link-btn" onClick={() => go("usage")}>AI usage</button>
+            </div>
           }
         >
+          {u && <div className="home-coverage muted small">
+            {sources.length ? `${synced} of ${sources.length} outside sources have synced.` : "Gateway data only. No outside sources enabled."}
+            {" "}Local inference costs are estimates when pricing is configured.
+          </div>}
           {u && u.daily.length > 0 ? (
             <AreaChart
-              label={`Daily AI spend, through Posterra, outside it and on cards, last ${days} days`}
+              label={`Daily AI spend, ${spendScope === "all" ? "all recorded" : spendScope === "gateway" ? "through Posterra" : "outside Posterra"}, last ${days} days`}
               data={daily}
               x="day"
               stacked
               format={money}
               series={[
-                { key: "loom_cost_usd", label: "Through Posterra" },
-                { key: "outside_cost_usd", label: "Outside Posterra" },
-                ...(cardSpend > 0 ? [{ key: "expenses_usd", label: "Cards and expenses" }] : []),
+                ...(spendScope !== "outside" ? [{ key: "loom_cost_usd", label: "Through Posterra", color: SERIES[0] }] : []),
+                ...(spendScope !== "gateway" ? [{ key: "outside_cost_usd", label: "Outside Posterra", color: SERIES[1] }] : []),
+                ...(cardSpend > 0 && spendScope !== "gateway" ? [{ key: "expenses_usd", label: "Cards and expenses" }] : []),
               ]}
               height={240}
             />
@@ -200,6 +248,11 @@ export default function Home({ me, go }: { me: Me | null; go: (id: PageId) => vo
             <Empty>{usage.loading ? "Loading…" : `No spend recorded in the last ${days} days.`}</Empty>
           )}
         </Card>
+        </div>
+      </div>
+
+
+      <div className="home-supporting">
         <Card
           title="Compliance coverage"
           actions={
@@ -238,9 +291,6 @@ export default function Home({ me, go }: { me: Me | null; go: (id: PageId) => vo
             <Empty>{comp.loading ? "Loading…" : "No compliance data yet."}</Empty>
           )}
         </Card>
-      </div>
-
-      <div className="dash dash-3">
         <Card
           title="Agents needing attention"
           actions={
@@ -251,7 +301,7 @@ export default function Home({ me, go }: { me: Me | null; go: (id: PageId) => vo
         >
           {attention.length ? (
             <ul className="attn-list">
-              {attention.map((a) => (
+              {attention.slice(0, 5).map((a) => (
                 <li key={a.id}>
                   <div className="grow">
                     <div style={{ fontWeight: 600 }}>{a.name}</div>

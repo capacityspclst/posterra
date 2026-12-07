@@ -311,3 +311,33 @@ def test_risk_levels():
     assert (score, level) == (85, "high")  # 25 writes + 15 data + 10 cloud + 15 spend + 20 no owner
     assert service.owner_email("Sam", "acme.example") == "sam@acme.example"
     assert service.owner_email("a@b.c", "") == "a@b.c" and service.owner_email("sam", "") == ""
+
+
+async def test_imported_agent_key_link_survives_import_and_rejects_user_keys(api):
+    async with db.sessions()() as session:
+        session.add_all(
+            [
+                db.ApiKey(
+                    id="current-key", lineage_id="service-lineage", name="Worker", owner_type="service", owner="worker"
+                ),
+                db.ApiKey(id="user-key", name="Personal", owner_type="user", owner="dana"),
+            ]
+        )
+        await session.commit()
+    payload = {"platform": "other", "agents": [{"id": "worker", "name": "Worker", "environment": "Cloud"}]}
+    assert (await api.post("/api/inventory/import", json=payload, headers=ADMIN)).status_code == 200
+    path = "/api/inventory/other:worker"
+    invalid = await api.put(path, json={"gateway_key_lineage": "user-key"}, headers=ADMIN)
+    assert invalid.status_code == 400
+    builder = auth("builder", ("loom-builder",))
+    assert (await api.put(path, json={"gateway_key_lineage": "service-lineage"}, headers=builder)).status_code == 403
+
+    linked = await api.put(path, json={"gateway_key_lineage": "service-lineage"}, headers=ADMIN)
+    assert linked.status_code == 200
+    assert linked.json()["imported"]["gateway_key_lineage"] == "service-lineage"
+    assert (await api.post("/api/inventory/import", json=payload, headers=ADMIN)).status_code == 200
+    record = (await api.get(path, headers=ADMIN)).json()
+    assert record["imported"]["gateway_key_lineage"] == "service-lineage"
+    unlinked = await api.put(path, json={"gateway_key_lineage": ""}, headers=ADMIN)
+    assert unlinked.status_code == 200
+    assert "gateway_key_lineage" not in unlinked.json()["imported"]

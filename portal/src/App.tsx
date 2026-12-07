@@ -208,6 +208,10 @@ function allowed(me: Me | null): PageId[] {
 }
 
 function pageFromPath(): PageId {
+  if (window.location.pathname === "/spark-bots") {
+    window.history.replaceState({}, "", "/inventory?view=fleet");
+    return "inventory";
+  }
   const p = window.location.pathname.replace(/^\/+/, "").split("/")[0];
   return (p in P ? p : "home") as PageId;
 }

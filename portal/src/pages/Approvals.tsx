@@ -22,7 +22,8 @@ export default function Approvals({ onChange }: { onChange?: () => void }) {
     setError("");
     try {
       await api.put("/api/agents/approval", { required });
-      q.reload();
+      await q.reload();
+      onChange?.();
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -62,9 +63,9 @@ export default function Approvals({ onChange }: { onChange?: () => void }) {
       <h2 className="section-title">Waiting for review{d && d.pending.length > 0 ? ` (${d.pending.length})` : ""}</h2>
       {q.loading && !d ? (
         <Empty>Loading…</Empty>
-      ) : !d?.pending.length ? (
+      ) : !d ? null : d.pending.length === 0 ? (
         <Empty>
-          {d?.required ? "Nothing is waiting. New requests appear here as builders publish." : "Nothing is waiting. Turn approval on to review agents before they go live."}
+          {d.required ? "Nothing is waiting. New requests appear here as builders publish." : "Nothing is waiting. Turn approval on to review agents before they go live."}
         </Empty>
       ) : (
         <div className="stack" style={{ gap: 12 }}>

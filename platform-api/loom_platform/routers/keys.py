@@ -129,6 +129,7 @@ def _view_key(k: ApiKey, info: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": k.id,
         "kind": k.owner_type,
+        "lineage_id": k.lineage_id or k.id,
         "owner": k.owner,
         "name": k.name,
         "description": k.description,
