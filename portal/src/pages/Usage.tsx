@@ -8,6 +8,21 @@ import { periodLabel, usePeriod } from "../period";
 
 const PERIODS = [7, 30, 90];
 
+const CLOUD_PROVIDERS = new Set([
+  "openai", "anthropic", "azure", "aws.bedrock", "gcp.vertex_ai", "gcp.gemini", "mistral_ai", "groq", "x_ai",
+]);
+const HOSTING = [
+  { id: "local", label: "Local", color: SERIES[0] },
+  { id: "cloud", label: "Cloud", color: SERIES[1] },
+  { id: "unknown", label: "Unclassified", color: SERIES[2] },
+] as const;
+type Hosting = (typeof HOSTING)[number]["id"];
+
+function hosting(provider: string): Hosting {
+  if (provider === "local") return "local";
+  return CLOUD_PROVIDERS.has(provider) ? "cloud" : "unknown";
+}
+
 function pct(x: number | null | undefined) {
   return x == null ? "n/a" : `${Math.round(x * 100)}%`;
 }
@@ -18,6 +33,7 @@ export default function Usage() {
   const days = Math.min(period, 90);
   const [by, setBy] = useState<"cost" | "tokens">("cost");
   const data = useLoad(() => api.get<UsageOverview>(`/api/usage?days=${days}`), [days], 60000);
+  const [hostingFilter, setHostingFilter] = useState<Hosting | "">("");
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<UsageSource | null>(null);
   const [token, setToken] = useState<UsageSource | null>(null);
@@ -30,6 +46,19 @@ export default function Usage() {
   const d = data.data;
   const share = d ? (by === "cost" ? d.totals.share_through_loom.by_cost : d.totals.share_through_loom.by_tokens) : null;
   const fmt = (n: number) => (by === "cost" ? usd(n) : tokens(n));
+
+  const providerRows = d?.by_provider ?? [];
+  const hostingTotals = HOSTING.map((group) => ({
+    ...group,
+    value: providerRows.filter((row) => hosting(row.provider) === group.id).reduce(
+      (total, row) => total + (by === "cost" ? row.loom_cost_usd + row.outside_cost_usd : row.loom_tokens + row.outside_tokens), 0,
+    ),
+  }));
+  const providerFilter = providerRows.filter((row) => !hostingFilter || hosting(row.provider) === hostingFilter);
+  const enabledSources = d?.sources.filter((source) => source.enabled) ?? [];
+  const ready = enabledSources.filter((source) => source.last_outcome === "ok").length;
+  const failed = enabledSources.filter((source) => source.last_outcome === "failed").length;
+  const unsynced = enabledSources.length - ready - failed;
 
   const sync = async (s: UsageSource) => {
     setBusy(s.id);
@@ -46,7 +75,7 @@ export default function Usage() {
   };
 
   return (
-    <div className="stack">
+    <div className="stack usage-page">
       <PageHeader
         title="AI usage"
         lead="All AI use and spend across providers, gateways, corporate cards and expense reports, and how much of it already goes through Posterra."
@@ -93,14 +122,34 @@ export default function Usage() {
         </div>
       )}
 
-      {d && d.sources.length === 0 && (
-        <Card>
-          <Empty>
-            Posterra only sees its own gateway so far. Add an OpenAI or Anthropic organisation to see every key's use, connect SAP Concur, Ramp or Brex to find
-            AI charged to cards and expense reports, point another gateway's OpenTelemetry exporter at Posterra, or import an export.
-          </Empty>
+      {d && <div className="dash dash-2-1">
+        <Card title={by === "cost" ? "Recorded spend by hosting" : "Recorded tokens by hosting"}>
+          {providerRows.length ? (
+            <BarList
+              label="Local, cloud and unclassified usage totals"
+              format={fmt}
+              items={hostingTotals.map((group) => ({ key: group.id, label: group.label, value: group.value, color: group.color }))}
+            />
+          ) : <Empty>No provider usage in this period.</Empty>}
+          <p className="muted small">
+            Totals cover the selected period. Local cost is estimated when pricing is configured.
+            Cloud totals can include gateway estimates and provider-reported charges.
+          </p>
         </Card>
-      )}
+        <Card title="Source coverage" actions={d.sources.length > 0 && <a href="#usage-sources" className="link-btn">Manage sources</a>}>
+          <div className="row">
+            <Badge tone="ok">{ready} reporting</Badge>
+            <Badge tone={failed ? "bad" : "muted"}>{failed} failed</Badge>
+            <Badge tone={unsynced ? "warn" : "muted"}>{unsynced} awaiting data</Badge>
+          </div>
+          <p className="muted small">
+            {enabledSources.length
+              ? "Outside usage is limited to enabled sources. Reporting reflects the last successful import or sync."
+              : "Gateway data only. Add a source to see usage outside Posterra."}
+          </p>
+          {!enabledSources.length && <Button onClick={() => setAdding(true)}>Connect outside usage</Button>}
+        </Card>
+      </div>}
 
       {d && d.daily.length > 0 && (
         <div className="dash dash-2-1">
@@ -185,8 +234,13 @@ export default function Usage() {
 
       {d && (
         <div className="grid grid-2">
-          <Card className="flush" title="By provider">
-            {d.by_provider.length === 0 ? (
+          <Card className="flush" title="By provider" actions={
+            <select aria-label="Hosting filter" value={hostingFilter} onChange={(event) => setHostingFilter(event.target.value as Hosting | "")}>
+              <option value="">All hosting</option>
+              {HOSTING.map((group) => <option key={group.id} value={group.id}>{group.label}</option>)}
+            </select>
+          }>
+            {providerFilter.length === 0 ? (
               <Empty>No usage in this period.</Empty>
             ) : (
               <div className="table-wrap">
@@ -200,7 +254,7 @@ export default function Usage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {d.by_provider.map((p) => {
+                    {providerFilter.map((p) => {
                       const loom = by === "cost" ? p.loom_cost_usd : p.loom_tokens;
                       const out = by === "cost" ? p.outside_cost_usd : p.outside_tokens;
                       return (
@@ -253,6 +307,7 @@ export default function Usage() {
       {d && <Expenses data={d.expenses} hasSources={d.sources.some((s) => s.category === "expenses")} onAdd={() => setAdding(true)} />}
 
       {d && d.sources.length > 0 && (
+        <section id="usage-sources" className="usage-source-anchor" aria-label="Usage sources">
         <Card className="flush" title="Sources">
           <div className="table-wrap">
             <table>
@@ -310,6 +365,7 @@ export default function Usage() {
             </table>
           </div>
         </Card>
+        </section>
       )}
 
       {adding && d && (

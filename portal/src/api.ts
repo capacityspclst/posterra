@@ -382,6 +382,7 @@ export type KeyKind = "user" | "workspace" | "service" | "agent";
 
 export interface KeyEntry {
   id: string;
+  lineage_id?: string;
   kind: KeyKind;
   owner: string;
   name: string;

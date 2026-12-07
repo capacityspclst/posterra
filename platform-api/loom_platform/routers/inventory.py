@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .. import audit
 from ..auth import Principal, current_principal, require_admin
 from ..config import Settings, get_settings
-from ..db import Connection, InventoryAgent, get_session, now
+from ..db import ApiKey, Connection, InventoryAgent, get_session, now
 from ..inventory import lifecycle, service
 
 router = APIRouter(prefix="/api/inventory", tags=["inventory"])
@@ -165,6 +165,7 @@ class AgentPatch(BaseModel):
     owner: str | None = Field(default=None, max_length=200)
     owner_email: str | None = Field(default=None, max_length=300)
     description: str | None = Field(default=None, max_length=2000)
+    gateway_key_lineage: str | None = Field(default=None, max_length=40)
 
 
 @router.put("/{agent_id}")
@@ -176,6 +177,25 @@ async def update_agent(
 ) -> dict[str, Any]:
     """Set the owner (a new owner unfreezes an agent frozen for a leaver) or the description."""
     r = await _get(session, agent_id)
+    if body.gateway_key_lineage is not None:
+        if r.kind not in service.IMPORTED:
+            raise HTTPException(400, "Only imported agents can link a gateway key.")
+        lineage = body.gateway_key_lineage
+        if lineage and not await session.scalar(
+            select(ApiKey.id)
+            .where(
+                ApiKey.owner_type == "service",
+                (ApiKey.lineage_id == lineage) | (ApiKey.id == lineage),
+            )
+            .limit(1)
+        ):
+            raise HTTPException(400, "Choose an existing service key.")
+        imported = dict(r.imported or {})
+        if lineage:
+            imported["gateway_key_lineage"] = lineage
+        else:
+            imported.pop("gateway_key_lineage", None)
+        r.imported = imported
     cfg = await service.get_config(session)
     changes = body.model_dump(exclude_none=True)
     new_owner = body.owner is not None and body.owner.strip() != r.owner

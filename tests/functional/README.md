@@ -127,6 +127,11 @@ Releases needs the builder password and `POSTERRA_TEST_RELEASE_VERSION`,
 the base version from the deployed Platform API image. Use a checkout of the
 changelog included in that image.
 
+Agent fleet has a standalone browser check using synthetic API responses. Set
+`POSTERRA_TEST_FLEET_PREVIEW` to a portal preview that includes the fleet view.
+The test verifies environment filters, linked key deduplication, Grafana
+filters, and the private run-stage timeline.
+
 Set `POSTERRA_TEST_URL` to the console origin and provide
 `POSTERRA_TEST_PASSWORD` privately through the environment.
 `POSTERRA_TEST_USER` defaults to `loom-admin`.
