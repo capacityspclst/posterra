@@ -341,3 +341,57 @@ async def test_imported_agent_key_link_survives_import_and_rejects_user_keys(api
     unlinked = await api.put(path, json={"gateway_key_lineage": ""}, headers=ADMIN)
     assert unlinked.status_code == 200
     assert "gateway_key_lineage" not in unlinked.json()["imported"]
+
+
+async def test_saved_workflow_uses_caller_access_and_excludes_settings(api, monkeypatch):
+    flow_id = "10000000-0000-0000-0000-000000000000"
+    agent_id = f"studio:{flow_id}"
+    async with db.sessions()() as session:
+        session.add(db.InventoryAgent(id=agent_id, name="Help desk", kind="studio"))
+        session.add(db.Alias(name="agent-default"))
+        await session.commit()
+
+    class Builder:
+        allowed = True
+        calls = []
+
+        async def flow(self, token, requested_id):
+            self.calls.append((token, requested_id))
+            if not self.allowed:
+                return None
+            return {"data": {
+                "nodes": [
+                    {"id": "model", "data": {
+                        "type": "ext:loom:LoomModelComponent@extra",
+                        "node": {"display_name": "Posterra Model", "template": {
+                            "model_name": {"value": "agent-default"}, "api_key": {"value": "private-key"},
+                        }},
+                    }},
+                    {"id": "agent", "data": {"type": "Agent", "node": {"display_name": "Triage"}}},
+                    {"id": "note", "type": "noteNode", "data": {"type": "note", "text": "private note"}},
+                ],
+                "edges": [
+                    {"source": "model", "target": "agent", "data": {
+                        "sourceHandle": {"name": "model_output"}, "targetHandle": {"fieldName": "model"},
+                    }},
+                    {"source": "note", "target": "agent"},
+                ],
+            }}
+
+    builder = Builder()
+    monkeypatch.setattr(deps.adapters(), "builder", builder)
+    path = f"/api/inventory/{agent_id}/workflow"
+    assert (await api.get(path, headers=auth("builder", roles=()))).status_code == 403
+    assert builder.calls == []
+    response = await api.get(path, headers=ADMIN)
+    assert response.status_code == 200, response.text
+    assert builder.calls == [(ADMIN["Authorization"].split()[1], flow_id)]
+    assert response.json() == {
+        "nodes": [
+            {"id": "0", "label": "Posterra Model", "kind": "model_binding", "alias": "agent-default"},
+            {"id": "1", "label": "Triage", "kind": "model", "alias": "agent-default"},
+        ],
+        "edges": [{"source": "0", "target": "1", "label": "Model input"}],
+    }
+    builder.allowed = False
+    assert (await api.get(path, headers=ADMIN)).status_code == 404

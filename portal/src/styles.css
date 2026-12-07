@@ -2547,3 +2547,72 @@ main {
 .ledger-filters p {
   margin: 0 0 6px;
 }
+
+.agent-flow-scroll {
+  max-width: 100%;
+  max-height: 410px;
+  overflow: auto;
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--radius);
+}
+.agent-flow-diagram {
+  position: relative;
+}
+.agent-flow-diagram > svg {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  color: hsl(var(--muted-foreground));
+  pointer-events: none;
+}
+.agent-flow-node {
+  position: absolute;
+  display: grid;
+  align-content: center;
+  gap: 3px;
+  padding: 8px 12px;
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--radius);
+  background: hsl(var(--card));
+  color: hsl(var(--foreground));
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.agent-flow-node > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agent-flow-model,
+.agent-flow-model_binding {
+  background: hsl(var(--primary) / 0.08);
+}
+.agent-flow-model {
+  border-inline-start: 3px solid hsl(var(--primary));
+}
+.agent-flow-node[aria-pressed="true"],
+.agent-flow-node:focus-visible {
+  outline: 2px solid hsl(var(--primary));
+  outline-offset: 2px;
+}
+.agent-flow-selection ul {
+  margin: 4px 0 0;
+}
+.agent-run-stages {
+  display: grid;
+  gap: 10px;
+  padding-inline-start: 24px;
+  overflow-wrap: anywhere;
+}
+.agent-run-track {
+  height: 7px;
+  margin-top: 4px;
+  border-radius: 4px;
+  background: hsl(var(--muted));
+}
+.agent-run-track > div {
+  height: 100%;
+  border-radius: inherit;
+  background: hsl(var(--primary));
+}

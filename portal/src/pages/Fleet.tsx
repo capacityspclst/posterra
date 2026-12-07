@@ -3,41 +3,9 @@ import { api, type InventoryAgent, type InventoryOverview, type KeyActivity, typ
 import { BarChart, BarList, SERIES, STATUS, Stat } from "../charts";
 import { Alert, Badge, Button, Card, Empty, PageHeader, tokens, usd, useLoad, when } from "../ui";
 
+import AgentFlow from "./AgentFlow";
+
 type Call = KeyActivity["calls"][number];
-type Report = {
-  agentId?: string;
-  run: string;
-  trace: string;
-  outcome: string;
-  stages: { stage: string; seconds: number; tokens: number }[];
-};
-
-function object(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" ? value as Record<string, unknown> : {};
-}
-
-function readReport(text: string): Report {
-  const data = object(JSON.parse(text));
-  if (typeof data.run_id !== "string" || !Array.isArray(data.calls)) {
-    throw new Error("Choose a LinkedIn Bot trace.json report.");
-  }
-  const label = object(data.result).status;
-  return {
-    run: data.run_id,
-    trace: typeof data.trace_id === "string" && /^[a-f0-9]{32}$/.test(data.trace_id) ? data.trace_id : "",
-    outcome: label === "ready-for-review" ? "Ready for review" : label === "needs-attention" ? "Needs attention" : data.error ? "Run failed" : "No outcome recorded",
-    stages: data.calls.map((entry: unknown) => {
-      const stage = object(entry);
-      return {
-        stage: typeof stage.stage === "string" ? stage.stage : "Model call",
-        seconds: typeof stage.seconds === "number" && Number.isFinite(stage.seconds) ? Math.max(0, stage.seconds) : 0,
-        tokens: (typeof stage.input_tokens === "number" ? stage.input_tokens : 0)
-          + (typeof stage.output_tokens === "number" ? stage.output_tokens : 0),
-      };
-    }),
-  };
-}
-
 function grafanaLink(base: string, key: KeyEntry) {
   const filter = `metadata_user_api_key_alias=${JSON.stringify(key.key_alias)}`;
   const metricPane = (expr: string) => ({
@@ -162,8 +130,6 @@ export default function Fleet() {
 
   const showAgent = (id: string) => {
     select(id);
-    setReport(null);
-    setReportError("");
     setSaveError("");
     if (!wide) setDrawerOpen(true);
   };
@@ -172,8 +138,6 @@ export default function Fleet() {
   const [owner, setOwner] = useState("");
   const [runtime, setRuntime] = useState("");
   const [search, setSearch] = useState("");
-  const [report, setReport] = useState<Report | null>(null);
-  const [reportError, setReportError] = useState("");
   const [saveError, setSaveError] = useState("");
   const environments = [...new Set(data?.fleet.map((item) => item.environment))].sort();
   const owners = [...new Set(data?.fleet.map((item) => item.agent.owner).filter(Boolean))].sort();
@@ -199,8 +163,6 @@ export default function Fleet() {
     return true;
   });
   const top = [...measured].sort((a, b) => b.usage.signals.model_calls - a.usage.signals.model_calls).slice(0, 6);
-  const reportSeconds = report?.stages.reduce((sum, stage) => sum + stage.seconds, 0) || 1;
-  let elapsed = 0;
   const details = data && current ? (
     <div className="stack fleet-detail-content">
           <Card title={current.agent.name} actions={
@@ -213,6 +175,7 @@ export default function Fleet() {
               <div><dt>Latest activity</dt><dd>{current.usage.signals.last_used ? when(current.usage.signals.last_used) : "Unavailable"}</dd></div>
             </dl>
           </Card>
+          <AgentFlow key={current.agent.id} agent={current.agent} calls={calls} />
           <Card title={`${current.agent.name} activity`} actions={
             <div className="row">
               <a className="btn btn-secondary" href={`/inventory?view=list&agent=${encodeURIComponent(current.agent.id)}`}>Ownership and controls</a>
@@ -252,41 +215,6 @@ export default function Fleet() {
                 <td>{usd(call.spend_usd)}</td><td>{call.status || "Unknown"}</td>
               </tr>)}</tbody>
             </table></div>}
-          </Card>
-          <Card key={current.agent.id} title="Local run report">
-                  <label className="field">
-                    <span>Open a local trace.json report</span>
-                    <input type="file" accept=".json,application/json" onChange={async (event) => {
-                      const file = event.target.files?.[0];
-                      if (!file) return;
-                      setReport(null);
-                      setReportError("");
-                      try {
-                        if (file.size > 25_000_000) throw new Error("Choose a report under 25 MB.");
-                        setReport({ ...readReport(await file.text()), agentId: current.agent.id });
-                      } catch (err) {
-                        setReportError(err instanceof Error ? err.message : "Could not read the report.");
-                      }
-                    }} />
-                    <span className="field-hint">The report stays in this browser. Only outcome, timing and token fields are displayed.</span>
-                  </label>
-                  <Alert>{reportError}</Alert>
-                  {report?.agentId === current.agent.id && <>
-                    <p><strong>{report.outcome}</strong> <span className="muted">· {report.run}</span></p>
-                    {report.trace && <p className="small">Trace ID <code>{report.trace}</code></p>}
-                    <div className="stack" aria-label="Run stage timeline">
-                      {report.stages.map((stage, i) => {
-                        const offset = elapsed;
-                        elapsed += stage.seconds;
-                        return <div key={i}>
-                          <div className="row spread small"><span>{stage.stage}</span><span>{stage.seconds.toFixed(1)} s · {tokens(stage.tokens)} tokens</span></div>
-                          <div aria-hidden="true" style={{ height: 7, borderRadius: 4, background: "hsl(var(--muted))" }}>
-                            <div style={{ height: "100%", borderRadius: 4, background: SERIES[i % SERIES.length], marginLeft: `${offset / reportSeconds * 100}%`, width: `${stage.seconds / reportSeconds * 100}%` }} />
-                          </div>
-                        </div>;
-                      })}
-                    </div>
-                  </>}
           </Card>
         </div>
   ) : null;

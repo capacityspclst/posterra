@@ -130,7 +130,7 @@ changelog included in that image.
 Agent fleet has a standalone browser check using synthetic API responses. Set
 `POSTERRA_TEST_FLEET_PREVIEW` to a portal preview that includes the fleet view.
 The test verifies environment filters, linked key deduplication, Grafana
-filters, and the private run-stage timeline.
+filters, a saved workflow with a labeled model call, and the private run-stage timeline.
 
 Set `POSTERRA_TEST_URL` to the console origin and provide
 `POSTERRA_TEST_PASSWORD` privately through the environment.

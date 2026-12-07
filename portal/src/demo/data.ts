@@ -533,6 +533,22 @@ export function demoGet(url: string) {
   const p = u.pathname;
   const days = Number(u.searchParams.get("days")) || 30;
   switch (p) {
+    case "/api/inventory/studio%3Af-it/workflow":
+      return {
+        nodes: [
+          { id: "request", label: "Support request", kind: "step", alias: "" },
+          { id: "model", label: "Posterra Model", kind: "model_binding", alias: "agent-default" },
+          { id: "tool", label: "Look up directory", kind: "step", alias: "" },
+          { id: "agent", label: "Triage request", kind: "model", alias: "agent-default" },
+          { id: "answer", label: "Return answer", kind: "step", alias: "" },
+        ],
+        edges: [
+          { source: "request", target: "agent", label: "" },
+          { source: "model", target: "agent", label: "Model input" },
+          { source: "tool", target: "agent", label: "Tool input" },
+          { source: "agent", target: "answer", label: "" },
+        ],
+      };
     case "/api/usage":
       return usageFor(Math.min(365, Math.max(1, days)));
     case "/api/ledger":

@@ -12,16 +12,20 @@ import io
 from collections import Counter
 from typing import Any
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import audit
+from ..adapters.langflow import BuilderError
 from ..auth import Principal, current_principal, require_admin
 from ..config import Settings, get_settings
-from ..db import ApiKey, Connection, InventoryAgent, get_session, now
+from ..db import Alias, ApiKey, Connection, InventoryAgent, get_session, now
+from ..deps import adapters
 from ..inventory import lifecycle, service
+from ..inventory.workflow import saved_workflow
 
 router = APIRouter(prefix="/api/inventory", tags=["inventory"])
 MAX_IMPORT = 2000
@@ -89,6 +93,25 @@ async def get_agent(
     if not (_is_admin(who, settings) or _owns(who, r)):
         raise HTTPException(403, "Only its owner or a platform admin can see this agent.")
     return await service.one(session, r)
+
+
+@router.get("/{agent_id}/workflow")
+async def get_workflow(
+    agent_id: str,
+    session: AsyncSession = Depends(get_session),
+    who: Principal = Depends(require_admin),
+) -> dict[str, Any]:
+    entry = await _get(session, agent_id)
+    if entry.kind != "studio" or not entry.id.startswith("studio:"):
+        raise HTTPException(404, "A saved workflow is unavailable for this agent.")
+    try:
+        flow = await adapters().builder.flow(who.token, entry.id.removeprefix("studio:"))
+    except (BuilderError, httpx.RequestError) as exc:
+        raise HTTPException(502, "Studio could not return the saved workflow.") from exc
+    if flow is None:
+        raise HTTPException(404, "The saved workflow is unavailable. Check your access in Studio.")
+    alias_names = set(await session.scalars(select(Alias.name)))
+    return saved_workflow(flow, alias_names)
 
 
 # ------------------------------------------------------------------ settings
