@@ -1,6 +1,6 @@
 # Contributing to Posterra
 
-Start with [architecture](docs/architecture.md) and [project status](docs/project-status.md). For bugs, include expected behavior, actual behavior, version and sanitized diagnostics in a GitHub issue. Propose material design changes before implementation. Contact The Bayes Group privately to arrange a secure channel for a vulnerability report. Keep vulnerability details and secrets out of public issues.
+Start with [architecture](docs/architecture.md) and [project status](docs/project-status.md). For bugs, include expected behavior, actual behavior, version and sanitized diagnostics in a GitHub issue. Propose material design changes before implementation. Follow the [security policy](SECURITY.md) to report a suspected vulnerability privately. Keep vulnerability details and secrets out of public issues.
 
 Fork the repository and open a focused pull request from your fork. Explain the problem, scope, test evidence and any security, dependency, architecture, documentation or compatibility impact. Include screenshots for visible changes. The maintainer reviews and approves official changes. See [engineering standards](docs/development/engineering-standards.md) and [workflow](docs/development/development-workflow.md).
 
