@@ -38,7 +38,9 @@ export default function Policies() {
   const data = useLoad(() => api.get<PoliciesOverview>("/api/policies"), [], 30000);
   const [open, setOpen] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [mode, setMode] = useState<"all" | PolicyMode>("all");
   const d = data.data;
+  const shownPolicies = d?.policies.filter((policy) => mode === "all" || policy.mode === mode) ?? [];
 
   if (open && d) {
     return (
@@ -57,14 +59,15 @@ export default function Policies() {
     <div className="stack">
       <PageHeader
         title="Policies"
-        lead="Rules Posterra checks before every model call and every connector action: block it, take out personal data or secrets, or just log. Try each one on past calls before it goes live."
+        lead="Review and test rules that monitor, block, or redact model calls and connector actions."
         actions={
-          <Button variant="primary" onClick={() => setCreating(true)}>
+          <Button variant="primary" onClick={() => setCreating(true)} disabled={!d}>
             New policy
           </Button>
         }
       />
       <Alert>{data.error}</Alert>
+      {data.loading && <p className="muted" role="status">Loading policies…</p>}
       {d?.engine === "rego-cpp" && (
         <Alert tone="info">Policies run in-process here (development). In a cluster they run on the Open Policy Agent sidecar.</Alert>
       )}
@@ -73,7 +76,7 @@ export default function Policies() {
         <div className="dash dash-2-1">
           <Card title="Decisions per day" actions={<span className="muted small">last 14 days</span>}>
             <BarChart
-              label="Policy decisions per day: blocked, redacted, would block"
+              label="Policy decisions per day: blocked, redacted, or logged in monitoring"
               height={190}
               x="day"
               xLabel={(v) => new Date(`${v}T00:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
@@ -93,7 +96,7 @@ export default function Policies() {
               series={[
                 { key: "deny", label: "Blocked", color: STATUS.bad },
                 { key: "redact", label: "Redacted", color: SERIES[0] },
-                { key: "monitor", label: "Would block (monitoring)", color: SERIES[1] },
+                { key: "monitor", label: "Logged in monitoring", color: SERIES[1] },
               ]}
             />
           </Card>
@@ -111,12 +114,23 @@ export default function Policies() {
       )}
 
       {d && (
-        <Card className="flush" title="Policies">
+        <Card
+          className="flush"
+          title="Policies"
+          actions={d.policies.length > 0 && (
+            <select aria-label="Policy status" value={mode} onChange={(e) => setMode(e.target.value as typeof mode)}>
+              <option value="all">All statuses</option>
+              {Object.entries(MODE_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          )}
+        >
           {d.policies.length === 0 ? (
             <Empty>
               No policies yet. Start from a template: block secrets, keep personal data away from cloud models, block jailbreak attempts, limit models per
               workspace, or let MCP clients only read.
             </Empty>
+          ) : shownPolicies.length === 0 ? (
+            <Empty>No policies match this status.</Empty>
           ) : (
             <div className="table-wrap">
               <table>
@@ -127,11 +141,11 @@ export default function Policies() {
                     <th>Status</th>
                     <th>Last 7 days</th>
                     <th>Last replay</th>
-                    <th />
+                    <th scope="col">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {d.policies.map((p) => (
+                  {shownPolicies.map((p) => (
                     <tr key={p.id}>
                       <td>
                         <strong>{p.name}</strong>
@@ -149,7 +163,7 @@ export default function Policies() {
                       </td>
                       <td className="actions-cell">
                         <Button variant="ghost" onClick={() => setOpen(p.id)}>
-                          Open
+                          View policy
                         </Button>
                       </td>
                     </tr>
@@ -294,16 +308,21 @@ function Editor({ id, overview, onBack }: { id: string; overview: PoliciesOvervi
     return () => window.clearInterval(t);
   }, [running]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const act = async (key: string, fn: () => Promise<unknown>, ok?: string) => {
+  const act = async (key: string, fn: () => Promise<unknown>, ok?: string, onSuccess?: () => void) => {
     setBusy(key);
     setMessage(null);
     try {
       await fn();
+      if (onSuccess) {
+        onSuccess();
+        return;
+      }
       if (ok) setMessage({ tone: "ok", text: ok });
     } catch (e) {
       setMessage({ tone: "bad", text: (e as Error).message });
+    } finally {
+      setBusy("");
     }
-    setBusy("");
     data.reload();
   };
   const save = () =>
@@ -330,7 +349,8 @@ function Editor({ id, overview, onBack }: { id: string; overview: PoliciesOvervi
         }
       />
       <Alert>{data.error}</Alert>
-      {message && <Alert tone={message.tone}>{message.text}</Alert>}
+      {data.loading && <p className="muted" role="status">Loading policy…</p>}
+      {message && !confirmDelete && <Alert tone={message.tone}>{message.text}</Alert>}
 
       {p && (
         <Card
@@ -361,7 +381,7 @@ function Editor({ id, overview, onBack }: { id: string; overview: PoliciesOvervi
               {p.unpublished_changes && p.version > 0 && " The draft below has changes that aren't live yet."}
             </span>
           </div>
-          <p className="muted small">Monitoring logs what the policy would do and lets every call through. Enforcing blocks or redacts.</p>
+          <p className="muted small">Monitoring logs what this policy would do. Enforcement can block model calls or connector actions, and can redact model calls.</p>
         </Card>
       )}
 
@@ -466,17 +486,29 @@ function Editor({ id, overview, onBack }: { id: string; overview: PoliciesOvervi
               </Button>
             ))}
             <span style={{ flex: 1 }} />
-            {confirmDelete ? (
-              <Button variant="danger" onClick={() => act("delete", () => api.del(`/api/policies/${id}`)).then(onBack)}>
-                Delete this policy
-              </Button>
-            ) : (
-              <Button variant="ghost" onClick={() => setConfirmDelete(true)}>
-                Delete…
-              </Button>
-            )}
+            <Button variant="ghost" disabled={!!busy} onClick={() => { setMessage(null); setConfirmDelete(true); }}>
+              Delete policy…
+            </Button>
           </div>
         </Card>
+      )}
+      {confirmDelete && p && (
+        <Modal
+          title="Delete policy?"
+          onClose={() => { if (!busy) setConfirmDelete(false); }}
+          footer={
+            <>
+              <Button disabled={!!busy} onClick={() => setConfirmDelete(false)}>Cancel</Button>
+              <Button variant="danger" disabled={!!busy} onClick={() => act("delete", () => api.del(`/api/policies/${id}`), undefined, onBack)}>
+                {busy === "delete" ? "Deleting…" : "Delete policy"}
+              </Button>
+            </>
+          }
+        >
+          {message && <Alert tone={message.tone}>{message.text}</Alert>}
+          <p>Delete {p.name} and its draft?</p>
+          {(p.mode === "monitor" || p.mode === "enforce") && <p>This will also stop the published policy.</p>}
+        </Modal>
       )}
     </div>
   );
