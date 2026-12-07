@@ -31,6 +31,7 @@ from ..config import Settings, get_settings
 from ..crypto import decrypt, encrypt
 from ..db import Agent, Alias, Setting, get_session, now
 from ..deps import adapters
+from ..inventory.workflow import saved_workflow
 
 router = APIRouter(tags=["agents"])
 UUID_RE = re.compile(r"^[0-9a-fA-F-]{32,36}$")
@@ -201,6 +202,7 @@ async def publish(
         if not agent.key_token:
             info = await gw.key_info(created["key"])
             agent.key_token = info.get("token", "")
+    agent.workflow = saved_workflow(flow, set(await session.scalars(select(Alias.name))))
     await session.commit()
 
     api_key = ""

@@ -36,6 +36,15 @@ def test_agent_fleet_dashboard():
             "signals": {"model_calls": 5, "spend_usd": 0.15},
         },
         {
+            "id": "studio:help",
+            "name": "Studio help desk",
+            "kind": "studio",
+            "state": "active",
+            "status": "active",
+            "owner": "Jordan",
+            "signals": {"model_calls": 0, "spend_usd": 0},
+        },
+        {
             "id": "other:cloud",
             "name": "Cloud assistant",
             "kind": "bedrock",
@@ -91,6 +100,18 @@ def test_agent_fleet_dashboard():
                 }
             elif path == "/api/inventory":
                 data = {"agents": agents, "summary": {}}
+            elif path == "/api/inventory/studio%3Ahelp/workflow":
+                data = {
+                    "nodes": [
+                        {"id": "a", "label": "Input", "kind": "step", "alias": ""},
+                        {"id": "b", "label": "Summarize", "kind": "model", "alias": "agent-default"},
+                        {"id": "c", "label": "Output", "kind": "step", "alias": ""},
+                    ],
+                    "edges": [
+                        {"source": "a", "target": "b", "label": ""},
+                        {"source": "b", "target": "c", "label": ""},
+                    ],
+                }
             elif path == "/api/keys":
                 data = {"keys": keys}
             elif path.startswith("/api/keys/") and path.endswith("/activity"):
@@ -157,6 +178,7 @@ def test_agent_fleet_dashboard():
                         "calls": [
                             {
                                 "stage": "draft",
+                                "model": "spark-vllm",
                                 "seconds": 2,
                                 "input_tokens": 40,
                                 "output_tokens": 10,
@@ -167,8 +189,16 @@ def test_agent_fleet_dashboard():
             }
         )
         expect(page.get_by_text("Ready for review", exact=True)).to_be_visible()
-        expect(page.get_by_text("2.0 s · 50 tokens", exact=True)).to_be_visible()
+        expect(page.get_by_text("spark-vllm · 2.0 s · 50 tokens", exact=True)).to_be_visible()
         expect(page.get_by_text("PRIVATE TEST DRAFT")).to_have_count(0)
+
+        page.get_by_role("button", name="View Studio help desk").click()
+        graph = page.get_by_role("region", name="Saved workflow diagram")
+        graph.get_by_role("button", name="Model call Summarize agent-default").click()
+        expect(page.get_by_text("Input → Summarize", exact=True)).to_be_visible()
+        expect(page.get_by_text("Summarize → Output", exact=True)).to_be_visible()
+        page.get_by_role("button", name="Run", exact=True).click()
+        expect(page.get_by_text("Ready for review", exact=True)).to_have_count(0)
 
         page.set_viewport_size({"width": 390, "height": 844})
         expect(details).to_have_count(0)
@@ -186,3 +216,6 @@ def test_agent_fleet_dashboard():
         page.keyboard.press("Escape")
         expect(drawer).to_have_count(0)
         expect(trigger).to_be_focused()
+        page.get_by_role("button", name="View Studio help desk").click()
+        expect(drawer.get_by_role("region", name="Saved workflow diagram")).to_be_visible()
+        assert page.evaluate("document.documentElement.scrollWidth") <= 390

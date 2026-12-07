@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .. import audit
 from ..auth import Principal, current_principal, require_admin
 from ..config import Settings, get_settings
-from ..db import ApiKey, Connection, InventoryAgent, get_session, now
+from ..db import Agent, ApiKey, Connection, InventoryAgent, get_session, now
 from ..inventory import lifecycle, service
 
 router = APIRouter(prefix="/api/inventory", tags=["inventory"])
@@ -89,6 +89,23 @@ async def get_agent(
     if not (_is_admin(who, settings) or _owns(who, r)):
         raise HTTPException(403, "Only its owner or a platform admin can see this agent.")
     return await service.one(session, r)
+
+
+@router.get("/{agent_id}/workflow")
+async def get_workflow(
+    agent_id: str,
+    session: AsyncSession = Depends(get_session),
+    _: Principal = Depends(require_admin),
+) -> dict[str, Any]:
+    entry = await _get(session, agent_id)
+    if entry.kind != "studio" or not entry.id.startswith("studio:"):
+        raise HTTPException(404, "A saved workflow is unavailable for this agent.")
+    agent = await session.get(Agent, entry.id.removeprefix("studio:"))
+    if agent is None or agent.status != "published":
+        raise HTTPException(404, "The Studio agent is not published.")
+    if agent.workflow is None:
+        raise HTTPException(404, "Ask the agent owner to publish it again to make its workflow available.")
+    return agent.workflow
 
 
 # ------------------------------------------------------------------ settings

@@ -16,6 +16,14 @@ A person's own key isn't an agent and isn't listed. Posterra refreshes the list 
 
 The owner starts as the person who published the agent (Studio), created the key (apps) or uses the MCP client. An admin can change it on the agent's page.
 
+## Agent flow in Fleet
+
+Select an agent in **Agent Fleet** and open **Workflow** to see its saved Studio steps and their connections. Model calls are labeled separately from model configuration. Select a step to see its incoming and outgoing connections. The diagram shows the workflow captured when the agent was published. Branches and model calls can vary from run to run.
+
+Platform admins can see the published workflow summary in Fleet. The summary contains component labels, connections and recognized gateway aliases. Component settings and prompt text stay in Studio. If an older agent has no summary, its owner can publish it again.
+
+Open **Run** and select a local `trace.json` report to see the recorded model calls in order, with model, duration and token counts when the report provides them. The report stays in your browser. When only gateway records are available, Fleet shows recent calls across runs.
+
 ## Risk score
 
 The score runs from 0 to 100, with high at 60 and above and medium at 30 and above. It adds up these signals from the last 30 days:

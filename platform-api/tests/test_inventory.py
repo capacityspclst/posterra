@@ -341,3 +341,31 @@ async def test_imported_agent_key_link_survives_import_and_rejects_user_keys(api
     unlinked = await api.put(path, json={"gateway_key_lineage": ""}, headers=ADMIN)
     assert unlinked.status_code == 200
     assert "gateway_key_lineage" not in unlinked.json()["imported"]
+
+
+async def test_saved_workflow_requires_admin_and_published_snapshot(api):
+    flow_id = "10000000-0000-0000-0000-000000000000"
+    agent_id = f"studio:{flow_id}"
+    snapshot = {"nodes": [{"id": "0", "label": "Triage", "kind": "model", "alias": "agent-default"}], "edges": []}
+    async with db.sessions()() as session:
+        session.add(db.InventoryAgent(id=agent_id, name="Help desk", kind="studio"))
+        session.add(db.Agent(flow_id=flow_id, name="Help desk", owner="builder"))
+        await session.commit()
+
+    path = f"/api/inventory/{agent_id}/workflow"
+    assert (await api.get(path, headers=auth("builder", roles=()))).status_code == 403
+    assert (await api.get(path, headers=ADMIN)).status_code == 404
+    async with db.sessions()() as session:
+        agent = await session.get(db.Agent, flow_id)
+        agent.workflow = snapshot
+        await session.commit()
+
+    response = await api.get(path, headers=ADMIN)
+    assert response.status_code == 200, response.text
+    assert response.json() == snapshot
+
+    async with db.sessions()() as session:
+        agent = await session.get(db.Agent, flow_id)
+        agent.status = "retired"
+        await session.commit()
+    assert (await api.get(path, headers=ADMIN)).status_code == 404

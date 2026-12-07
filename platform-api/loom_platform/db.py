@@ -104,6 +104,7 @@ class Agent(Base):
     endpoint: Mapped[str] = mapped_column(String(500), default="")
     published_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+    workflow: Mapped[dict[str, Any] | None] = mapped_column(nullable=True)
     # Review before the first publish: what the reviewer saw (description and
     # components, captured when the owner asked) and their decision
     review: Mapped[dict[str, Any] | None] = mapped_column(nullable=True, default=dict)
