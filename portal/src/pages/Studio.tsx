@@ -38,7 +38,7 @@ function categoryName(c: string): string {
 }
 
 export default function Studio() {
-  const { data, error, reload } = useLoad(() => api.get<CatalogData>("/api/studio/catalog"));
+  const { data, error, reload, loading } = useLoad(() => api.get<CatalogData>("/api/studio/catalog"));
   const [approved, setApproved] = useState<Set<string>>(new Set());
   const [templates, setTemplates] = useState<Set<string>>(new Set());
   const [showAll, setShowAll] = useState(false);
@@ -81,7 +81,7 @@ export default function Studio() {
         templates: [...templates],
       });
       setMessage({ tone: "ok", text: `Saved. Builders now see ${r.components_allowed} components and ${r.templates_allowed} templates.` });
-      reload();
+      await reload();
     } catch (e) {
       setMessage({ tone: "bad", text: (e as Error).message });
     } finally {
@@ -97,15 +97,16 @@ export default function Studio() {
         actions={
           <>
             <Button onClick={() => setShowAll(!showAll)}>{showAll ? "Show approved only" : "Show all components"}</Button>
-            <Button variant="primary" onClick={save} disabled={!dirty || saving}>
-              {saving ? "Saving…" : "Save"}
+            <Button variant="primary" onClick={save} disabled={!data || (!dirty && data.in_sync) || saving}>
+              {saving ? "Saving…" : data && !data.in_sync && !dirty ? "Apply catalog" : "Save"}
             </Button>
           </>
         }
       />
       <Alert>{error}</Alert>
+      {loading && <p role="status" className="muted">Loading Studio catalog…</p>}
       {message && <Alert tone={message.tone}>{message.text}</Alert>}
-      {data && !data.in_sync && !dirty && <Alert tone="info">Studio doesn't match this list yet. Save to apply it again.</Alert>}
+      {data && !data.in_sync && !dirty && <Alert tone="info">Studio and the approved catalog are out of sync. Apply the catalog to update Studio.</Alert>}
       <div className="grid" style={{ gridTemplateColumns: "minmax(0, 3fr) minmax(260px, 1fr)", alignItems: "start" }}>
         <div className="stack">
           {data && groups.length === 0 && <Empty>No components approved.</Empty>}

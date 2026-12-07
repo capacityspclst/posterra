@@ -19,7 +19,7 @@ import {
 } from "../api";
 import type { PageId } from "../App";
 import { BarChart, BarList, Donut, SERIES, STATUS, OTHER, compact, money, pct } from "../charts";
-import { Button, Empty, useLoad, usd } from "../ui";
+import { Alert, Button, Empty, useLoad, usd } from "../ui";
 import { pluralOf, roiText } from "./Value";
 
 function monthsBack(n: number, from = new Date()): string[] {
@@ -49,13 +49,23 @@ export default function Report({ go }: { go: (id: PageId) => void }) {
   const val = useLoad(() => api.get<ValueOverview>(`/api/value?month=${month}`), [month]);
   const reviews = useLoad(() => api.get<ReviewQueue>("/api/agents/reviews"));
 
-  const cur = ledgers.data?.[ledgers.data.length - 1];
-  const prev = ledgers.data?.[ledgers.data.length - 2];
+  const ledgerMonths = ledgers.data?.at(-1)?.month === month ? ledgers.data : [];
+  const cur = ledgerMonths.at(-1);
+  const prev = ledgerMonths.at(-2);
+  const value = val.data?.month === month ? val.data : null;
+  const sources = [ledgers, usage, inv, pol, comp, sav, ways, est, fin, val, reviews];
+  const loading = sources.some((source) => source.loading);
+  const sourceErrors = [
+    ["AI ledger", ledgers.error], ["AI usage", usage.error], ["Agents", inv.error],
+    ["Policies", pol.error], ["Compliance", comp.error], ["Shadow tests", sav.error],
+    ["Savings suggestions", ways.error], ["AI estate", est.error], ["Budgets", fin.error],
+    ["Value", val.error], ["Approvals", reviews.error],
+  ].filter(([, error]) => error).map(([name]) => name);
   const change = cur && prev && prev.totals.total_usd > 0 ? (cur.totals.total_usd - prev.totals.total_usd) / prev.totals.total_usd : null;
   const share = usage.data?.totals.share_through_loom.by_cost ?? usage.data?.totals.share_through_loom.by_tokens ?? null;
 
   const inMonth = (iso: string) => iso.slice(0, 7) === month;
-  const decisions = (pol.data?.decisions ?? []).filter((d) => inMonth(d.at));
+  const decisions = (pol.data?.decisions ?? []).filter((d) => d.mode === "enforce" && inMonth(d.at));
   const blocked = decisions.filter((d) => d.action === "deny").length;
   const redacted = decisions.filter((d) => d.action === "redact").length;
 
@@ -110,10 +120,10 @@ export default function Report({ go }: { go: (id: PageId) => void }) {
         .join(", ")}.`,
       page: "finops",
     });
-  const losing = (val.data?.use_cases ?? []).filter((c) => c.roi != null && c.roi < 0);
+  const losing = (value?.use_cases ?? []).filter((c) => c.roi != null && c.roi < 0);
   if (losing.length)
     decide.push({ text: `${losing.map((c) => c.name).join(", ")} cost${losing.length === 1 ? "s" : ""} more than ${losing.length === 1 ? "it returns" : "they return"}: fix or stop.`, page: "value" });
-  const unmeasured = (val.data?.use_cases ?? []).filter((c) => c.cost_usd > 0 && !c.outcomes && c.measure === "manual");
+  const unmeasured = (value?.use_cases ?? []).filter((c) => c.cost_usd > 0 && !c.outcomes && c.measure === "manual");
   if (unmeasured.length)
     decide.push({
       text: `Start counting outcomes for ${unmeasured.length} use case${unmeasured.length === 1 ? "" : "s"} (${money(unmeasured.reduce((x, c) => x + c.cost_usd, 0))} of spend with no measured return).`,
@@ -122,7 +132,7 @@ export default function Report({ go }: { go: (id: PageId) => void }) {
   if (cur && cur.totals.unallocated_usd > 0)
     decide.push({ text: `${money(cur.totals.unallocated_usd)} of spend isn't charged to any cost centre yet.`, page: "ledger" });
 
-  const trend = (ledgers.data ?? []).map((l) => ({
+  const trend = ledgerMonths.map((l) => ({
     month: l.month,
     gateway: l.totals.gateway_usd,
     gpu: l.totals.gpu_usd,
@@ -140,25 +150,27 @@ export default function Report({ go }: { go: (id: PageId) => void }) {
           <p className="lead">What AI cost and where it went, how safely it is used, and the decisions that are waiting.</p>
         </div>
         <div className="actions no-print">
-          <select value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Month" style={{ width: "auto" }}>
+          <select value={month} onChange={(e) => setMonth(e.target.value)} disabled={ledgers.loading || val.loading} aria-label="Month" style={{ width: "auto" }}>
             {choices.map((m) => (
               <option key={m} value={m}>
                 {monthName(m)}
               </option>
             ))}
           </select>
-          <Button variant="primary" onClick={() => window.print()}>
+          <Button variant="primary" onClick={() => window.print()} disabled={loading}>
             Print or save as PDF
           </Button>
         </div>
       </header>
 
+      {loading && <p role="status" className="muted no-print">Loading report data…</p>}
+      {sourceErrors.length > 0 && <Alert>Some report data is unavailable ({sourceErrors.join(", ")}).</Alert>}
       <section className="report-kpis">
         <div className="report-kpi">
           <div className="report-kpi-label">Total AI cost</div>
           <div className="report-kpi-value">{cur ? money(cur.totals.total_usd) : "–"}</div>
           <div className="muted small">
-            {change == null ? "First month on record" : `${change >= 0 ? "Up" : "Down"} ${pct(Math.abs(change))} on ${prev ? monthName(prev.month, true) : "last month"}`}
+            {change == null ? "Monthly comparison unavailable" : `${change >= 0 ? "Up" : "Down"} ${pct(Math.abs(change))} on ${prev ? monthName(prev.month, true) : "last month"}`}
           </div>
         </div>
         <div className="report-kpi">
@@ -167,10 +179,10 @@ export default function Report({ go }: { go: (id: PageId) => void }) {
           <div className="muted small">of AI spend goes through Posterra's controls</div>
         </div>
         <div className="report-kpi">
-          <div className="report-kpi-label">Risky requests stopped</div>
+          <div className="report-kpi-label">Enforced policy decisions</div>
           <div className="report-kpi-value">{pol.data ? compact(blocked + redacted) : "–"}</div>
           <div className="muted small">
-            {compact(blocked)} blocked, {compact(redacted)} cleaned of personal data
+            {compact(blocked)} blocked, {compact(redacted)} redacted
           </div>
         </div>
         <div className="report-kpi">
@@ -200,7 +212,7 @@ export default function Report({ go }: { go: (id: PageId) => void }) {
               ]}
             />
           ) : (
-            <Empty>{ledgers.loading ? "Loading…" : "No costs recorded yet."}</Empty>
+            <Empty>{ledgers.loading ? "Loading…" : ledgers.error ? "Cost trend unavailable." : "No costs recorded yet."}</Empty>
           )}
         </section>
         <section className="card report-section">

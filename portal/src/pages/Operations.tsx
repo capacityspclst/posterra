@@ -52,21 +52,23 @@ export default function Operations({ go }: { go: (id: PageId) => void }) {
   const [hours, setHours] = useState(24);
   const data = useLoad(() => api.get<OpsOverview>(`/api/aiops?hours=${hours}`), [hours], 60000);
   const [dialog, setDialog] = useState<{ t?: HealthTargetRow; scope?: HealthScope; target?: string } | null>(null);
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState<{ text: string; failed: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
-  const d = data.data;
+  const d = data.data?.hours === hours ? data.data : null;
   const runs = d?.totals.runs;
   const calls = d?.totals.calls;
   const checkNow = async () => {
     setBusy(true);
+    setNote(null);
     try {
       const r = await api.post<{ alerts: unknown[] }>("/api/aiops/check");
-      setNote(r.alerts.length ? `Sent ${r.alerts.length} alert${r.alerts.length === 1 ? "" : "s"}.` : "All targets measured. Nothing new to alert on.");
-      data.reload();
+      setNote({ text: r.alerts.length ? `Sent ${r.alerts.length} alert${r.alerts.length === 1 ? "" : "s"}.` : "No new target alerts.", failed: false });
+      await data.reload();
     } catch (e) {
-      setNote((e as Error).message);
+      setNote({ text: (e as Error).message, failed: true });
+    } finally {
+      setBusy(false);
     }
-    setBusy(false);
   };
   const step = Math.max(1, Math.ceil((d?.by_hour.length ?? 24) / 12));
 
@@ -77,7 +79,7 @@ export default function Operations({ go }: { go: (id: PageId) => void }) {
         lead="How agents and models are running: each agent run from the traces agents send, and every model call through Posterra, with errors, latency and cost. Set health targets and Posterra alerts your Observability destinations when one is breached and when it recovers."
         actions={
           <>
-            <select value={hours} onChange={(e) => setHours(Number(e.target.value))} style={{ width: "auto" }} aria-label="Period">
+            <select value={hours} onChange={(e) => { setNote(null); setHours(Number(e.target.value)); }} disabled={data.loading || busy} style={{ width: "auto" }} aria-label="Period">
               {PERIODS.map((p) => (
                 <option key={p.hours} value={p.hours}>
                   {p.label}
@@ -94,7 +96,9 @@ export default function Operations({ go }: { go: (id: PageId) => void }) {
         }
       />
       <Alert>{data.error}</Alert>
-      {note && <Alert tone="info">{note}</Alert>}
+      {note?.failed && <Alert>{note.text}</Alert>}
+      {note && !note.failed && <p role="status">{note.text}</p>}
+      {data.loading && !d && <p className="muted" role="status">Loading operations data…</p>}
 
       {d && (
         <div className="grid grid-4">

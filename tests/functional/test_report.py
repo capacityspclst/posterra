@@ -43,10 +43,12 @@ def test_executive_report(tmp_path):
             expect(kpi("Total AI cost")).to_have_text(usd(ledger["totals"]["total_usd"]))
             decisions = live_data("/api/policies")["decisions"]
             stopped = sum(
-                decision["at"].startswith(month) and decision["action"] in {"deny", "redact"}
+                decision["at"].startswith(month)
+                and decision["mode"] == "enforce"
+                and decision["action"] in {"deny", "redact"}
                 for decision in decisions
             )
-            expect(kpi("Risky requests stopped")).to_have_text(f"{stopped:,}")
+            expect(kpi("Enforced policy decisions")).to_have_text(f"{stopped:,}")
 
         now = datetime.now(UTC)
         current = now.strftime("%Y-%m")
@@ -62,7 +64,7 @@ def test_executive_report(tmp_path):
         share = live_data("/api/usage?days=30")["totals"]["share_through_loom"]
         governed = share["by_cost"] if share["by_cost"] is not None else share["by_tokens"]
         expect(kpi("Governed by Posterra")).to_have_text("–" if governed is None else f"{int(governed * 100 + 0.5)}%")
-        savings = live_data("/api/savings")["totals"]["projected_monthly_saving"]
+        savings = live_data("/api/finops/suggestions")["totals"]["monthly_saving_usd"]
         expect(kpi("Savings found")).to_have_text(usd(savings))
 
         def is_current_ledger(response):
