@@ -8,6 +8,15 @@ The Posterra Admin Console shows this history on its **Releases** page, and the 
 
 ## Unreleased
 
+### Security
+
+- **Studio builders can no longer run their own Python.** Langflow now runs with `LANGFLOW_CUSTOM_COMPONENT_ADMIN_ONLY=true`: only Studio's superuser can write or edit component code, and everyone else gets the server's own copy of each approved component. Before, any builder could edit a component's code and read the Studio pod's credentials, including the Platform API's internal token. Flows that were built with edited component code need an admin to rebuild them.
+- **Changes from other sites are refused.** The Platform API refuses a browser's POST, PUT, PATCH or DELETE that comes from another site, including sibling hosts such as Studio, Langfuse or Grafana (`Sec-Fetch-Site`). Coding tools, other gateways and Studio components are unaffected.
+- **Only asymmetric sign-in tokens.** Sign-in tokens must be signed with an RSA or EC key.
+- **REST API connector paths** can't contain `%`, `?` or `#`, so an encoded `..` can't step outside the allowed paths.
+- **Ledger CSV exports** put an apostrophe before text that a spreadsheet would run as a formula.
+- **Dependencies:** FastAPI 0.165.1 (Starlette 1.10.0), PyJWT 2.15.1, cryptography 51.0.0, python-multipart 0.0.34 and pydantic-settings 2.16.4, which fix published vulnerabilities.
+
 ## 0.6.0 - 2026-12-03 · Posterra: what AI costs, what it buys, and how it runs
 
 Posterra now covers the whole cost and value of AI: budgets with month-end forecasts and spend alerts, concrete ways to save, AI paid on corporate cards and expenses, and a Value page that shows what each use case bought. Agents built in Copilot Studio, Agentforce, Bedrock, Vertex AI, Foundry and other platforms join the inventory, a new AI operations page shows how agents and models are running, and Key governance keeps gateway keys healthy, freezing expired keys until an admin restarts them. There is also a public, read-only demo with a guided tour. **Note:** the chargeback CSV has a new `cards_and_expenses_usd` column.

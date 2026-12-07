@@ -169,6 +169,21 @@ def create_app() -> FastAPI:
     async def http_error(_: Request, exc: HTTPException) -> JSONResponse:
         return JSONResponse({"detail": exc.detail}, status_code=exc.status_code, headers=exc.headers)
 
+    # Cross-site request forgery: the sign-in cookie is SameSite=Lax, which
+    # still rides along on requests from sibling hosts (studio., traces.,
+    # grafana. ...). A browser marks every request with Sec-Fetch-Site; the
+    # console and Studio only ever call this API from their own origin, so a
+    # change that a browser sends from any other site is refused. Clients that
+    # aren't browsers (coding tools, other gateways, Studio components) don't
+    # send the header and are unaffected.
+    @app.middleware("http")
+    async def same_origin_writes(request: Request, call_next):  # type: ignore[no-untyped-def]
+        if request.method not in ("GET", "HEAD", "OPTIONS"):
+            site = request.headers.get("sec-fetch-site", "").lower()
+            if site in ("cross-site", "same-site"):
+                return JSONResponse({"detail": "Changes can only be made from Posterra's own pages."}, status_code=403)
+        return await call_next(request)
+
     # Studio reaches the API under /loom-api (same sign-in as Studio).
     @app.middleware("http")
     async def studio_prefix(request: Request, call_next):  # type: ignore[no-untyped-def]

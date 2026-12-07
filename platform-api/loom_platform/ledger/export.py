@@ -7,6 +7,15 @@ import io
 import json
 from typing import Any
 
+_FORMULA = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _cell(v: Any) -> Any:
+    """Text that a spreadsheet would run as a formula (a merchant or agent name
+    such as =HYPERLINK(...)) gets a leading apostrophe. Numbers are unchanged."""
+    return f"'{v}" if isinstance(v, str) and v.startswith(_FORMULA) else v
+
+
 # FinOps Open Cost and Usage Specification (FOCUS) 1.0 columns, plus Posterra's
 # own x_ columns. Columns that don't apply to AI usage are left empty.
 FOCUS_COLUMNS = [
@@ -171,7 +180,7 @@ def focus_csv(ledger: dict[str, Any]) -> str:
     out = io.StringIO()
     w = csv.DictWriter(out, fieldnames=FOCUS_COLUMNS, lineterminator="\n")
     w.writeheader()
-    w.writerows(focus_rows(ledger))
+    w.writerows({k: _cell(v) for k, v in row.items()} for row in focus_rows(ledger))
     return out.getvalue()
 
 
@@ -196,9 +205,9 @@ def chargeback_csv(ledger: dict[str, Any]) -> str:
         w.writerow(
             [
                 ledger["month"],
-                c["name"],
-                c["code"],
-                c["owner"],
+                _cell(c["name"]),
+                _cell(c["code"]),
+                _cell(c["owner"]),
                 f"{c['gateway']:.2f}",
                 f"{c['gpu']:.2f}",
                 f"{c['outside']:.2f}",

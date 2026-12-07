@@ -23,6 +23,11 @@ def _url(ctx: ActionContext, path: str) -> str:
     raw = "/" + (path or "").lstrip("/")
     if "://" in raw or "\\" in raw:
         raise ConnectorError("Give a path on this API, not a full URL.")
+    # Encoded characters (%2e%2e, %2f) would be decoded by the API after the
+    # allowed-path check, and ? or # would hide part of the path from it.
+    # Query parameters go in `query`.
+    if any(c in raw for c in "%?#") or any(ord(c) < 0x20 for c in raw):
+        raise ConnectorError("Give a plain path, without %, ? or #. Put query parameters in query.")
     clean = posixpath.normpath(raw)
     allowed = [p.strip() for p in ctx.get("allowed_paths", "/").replace("\n", ",").split(",") if p.strip()]
     if not any(clean == p.rstrip("/") or clean.startswith(p.rstrip("/") + "/") or p == "/" for p in allowed):

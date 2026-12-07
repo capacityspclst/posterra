@@ -117,6 +117,13 @@ spec:
               value: "false"
             - name: LANGFLOW_NEW_USER_IS_ACTIVE
               value: "false"
+            # Component code runs inside this pod, which holds the Platform API's
+            # internal token and Studio's database and superuser credentials. Only
+            # Studio's superuser may write or edit component code; everyone else
+            # gets the server's own copy of each approved component (Posterra's
+            # components included), so a builder can't run their own Python here.
+            - name: LANGFLOW_CUSTOM_COMPONENT_ADMIN_ONLY
+              value: "true"
             - name: LANGFLOW_SUPERUSER
               value: {{ .Values.langflow.superuser | quote }}
             {{- include "loom.secretEnv" (dict "root" . "name" "LANGFLOW_SUPERUSER_PASSWORD" "key" "langflow-superuser-password") | nindent 12 }}

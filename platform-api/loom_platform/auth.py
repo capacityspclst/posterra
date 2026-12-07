@@ -23,6 +23,8 @@ _JWKS_TTL = 300
 _jwks_cache: dict[str, Any] = {"keys": [], "at": 0.0}
 
 TOKEN_HEADER = "X-Forwarded-Access-Token"
+# Keycloak signs access tokens with an asymmetric key; never accept anything else.
+_ALGS = frozenset({"RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384"})
 
 
 @dataclass(frozen=True)
@@ -65,6 +67,8 @@ async def verify_token(token: str, settings: Settings) -> dict[str, Any]:
     if key is None:
         raise ValueError("signing key not found")
     alg = key.get("alg") or header.get("alg") or "RS256"
+    if alg not in _ALGS or key.get("kty") not in ("RSA", "EC"):
+        raise ValueError(f"unsupported signing algorithm {alg}")
     return jwt.decode(
         token,
         jwt.PyJWK.from_dict(key).key,

@@ -430,7 +430,14 @@ async def test_rest_paths(api):
     assert (await api.post("/api/connections/mock-graph-rest/test", headers=ADMIN)).json()["ok"]
     r = await try_(api, "mock-graph-rest", "get", path="/table/incident", query={"sysparm_limit": "1"})
     assert len(r.json()["result"]["result"]) == 1
-    for bad in ("/table/sys_user", "/table/incident/../sys_user", "http://evil/x"):
+    for bad in (
+        "/table/sys_user",
+        "/table/incident/../sys_user",
+        "http://evil/x",
+        "/table/incident/%2e%2e/sys_user",
+        "/table/incident/..%2fsys_user",
+        "/table/incident?x=/../sys_user",
+    ):
         r = await try_(api, "mock-graph-rest", "get", path=bad)
         assert r.status_code in (400, 403), bad
 
