@@ -79,13 +79,19 @@ async def verify_token(token: str, settings: Settings) -> dict[str, Any]:
 def principal_from_claims(claims: dict[str, Any], token: str = "") -> Principal:
     roles = set(claims.get("roles") or [])
     roles |= set((claims.get("realm_access") or {}).get("roles") or [])
+    groups = {str(group).lstrip("/") for group in claims.get("groups") or []}
+    groups.update(
+        path
+        for group in claims.get("loom_group_paths") or []
+        if (path := str(group).lstrip("/")).startswith("workspaces/")
+    )
     return Principal(
         sub=str(claims["sub"]),
         username=str(claims.get("preferred_username") or claims.get("email") or claims["sub"]),
         email=str(claims.get("email") or ""),
         name=str(claims.get("name") or ""),
         roles=frozenset(roles),
-        groups=frozenset(str(g).lstrip("/") for g in claims.get("groups") or []),
+        groups=frozenset(groups),
         token=token,
     )
 

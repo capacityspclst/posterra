@@ -70,7 +70,7 @@ export default function Approvals({ onChange }: { onChange?: () => void }) {
         <div className="stack" style={{ gap: 12 }}>
           {d.pending.map((a) => (
             <Request
-              key={a.flow_id}
+              key={`${a.flow_id}:${a.revision}`}
               a={a}
               mine={a.owner === d.me}
               done={() => {
@@ -133,7 +133,7 @@ function Request({ a, mine, done }: { a: AgentReview; mine: boolean; done: () =>
     setBusy(true);
     setError("");
     try {
-      await api.post(`/api/agents/${a.flow_id}/${approve ? "approve" : "reject"}`, { note });
+      await api.post(`/api/agents/${a.flow_id}/${approve ? "approve" : "reject"}`, { note, revision: a.revision });
       done();
     } catch (e) {
       setError((e as Error).message);
@@ -168,6 +168,8 @@ function Request({ a, mine, done }: { a: AgentReview; mine: boolean; done: () =>
       </div>
       {mine ? (
         <p className="muted small">This is your own agent, so another reviewer has to decide.</p>
+      ) : !a.revision ? (
+        <p className="muted small">Ask the builder to send the current draft again before reviewing it.</p>
       ) : (
         <div className="review-decide">
           <textarea

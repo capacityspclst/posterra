@@ -356,3 +356,28 @@ def test_gateway_hook_request_and_verdicts():
         == "hi <EMAIL_ADDRESS>"
     )
     assert hook.apply(dict(data), {"action": "allow"}) == data
+
+
+@pytest.mark.parametrize("fail_open", [True, False])
+@pytest.mark.parametrize("failure", ["timeout", "unavailable"])
+async def test_gateway_hook_handles_policy_service_failure(monkeypatch, fail_open, failure):
+    hook = _hook()
+    monkeypatch.setattr(hook, "FAIL_OPEN", fail_open)
+
+    def fail(request):
+        if failure == "timeout":
+            raise httpx.ReadTimeout("synthetic policy timeout", request=request)
+        return httpx.Response(503, json={"detail": "synthetic policy outage"})
+
+    data = {"model": "agent-default", "messages": msgs("synthetic prompt")}
+    async with httpx.AsyncClient(transport=httpx.MockTransport(fail)) as client:
+        callback = hook.LoomPolicy()
+        callback.client = client
+        if fail_open:
+            result = await callback.async_pre_call_hook({}, None, data, "acompletion")
+            assert result == data
+        else:
+            with pytest.raises(hook.HTTPException) as exc:
+                await callback.async_pre_call_hook({}, None, data, "acompletion")
+            assert exc.value.status_code == 503
+            assert exc.value.detail["type"] == "loom_policy"

@@ -178,8 +178,8 @@ export default function Usage() {
 
       {d && d.overlap_providers.length > 0 && (
         <Alert tone="info">
-          Posterra's own gateway traffic is taken out of {d.overlap_providers.join(", ")} organisation totals, because those organisations also hold Posterra's
-          key.
+          Posterra's gateway tokens and cost are deducted from the matching daily totals for {d.overlap_providers.join(", ")} organisations that hold its
+          key. Model and key rankings show the figures reported by each source.
         </Alert>
       )}
 

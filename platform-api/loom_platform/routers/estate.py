@@ -205,7 +205,9 @@ async def scan_entra(
         await audit.record(who.username, "estate.scan", conn.id, {"error": str(exc.detail)}, "failed")
         raise
     steps = result.get("steps") or []
-    found, new = await store.ingest(session, result.get("observations") or [])
+    complete = {step["step"] for step in steps if step.get("ok")}
+    consent_scan = (conn, scan.started_at) if {"Enterprise apps", "Consent grants"} <= complete else None
+    found, new = await store.ingest(session, result.get("observations") or [], consent_scan=consent_scan)
     failed = [s for s in steps if not s.get("ok")]
     scan.outcome = "ok" if not failed else ("failed" if len(failed) == len(steps) else "partial")
     scan.steps, scan.apps_found, scan.new_apps, scan.finished_at = steps, found, new, now()

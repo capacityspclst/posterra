@@ -239,7 +239,8 @@ function EditUser({
           <input value={last} onChange={(e) => setLast(e.target.value)} />
         </Field>
         <div className="full">
-          <Field label="Roles" hint={isSelf ? "You can't remove your own platform admin role." : undefined}>
+          <div className="field" role="group" aria-label="Roles">
+            <span className="field-label">Roles</span>
             <div className="checks">
               {data.roles.map((r) => (
                 <label key={r.group}>
@@ -253,10 +254,12 @@ function EditUser({
                 </label>
               ))}
             </div>
-          </Field>
+            {isSelf && <span className="field-hint">You can't remove your own platform admin role.</span>}
+          </div>
         </div>
         <div className="full">
-          <Field label="Workspaces">
+          <div className="field" role="group" aria-label="Workspaces">
+            <span className="field-label">Workspaces</span>
             <div className="checks">
               {data.workspaces.length === 0 && <span className="muted">No workspaces yet.</span>}
               {data.workspaces.map((w) => (
@@ -266,7 +269,7 @@ function EditUser({
                 </label>
               ))}
             </div>
-          </Field>
+          </div>
         </div>
       </div>
     </Modal>

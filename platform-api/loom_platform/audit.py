@@ -65,8 +65,14 @@ def _clean(detail: dict[str, Any]) -> dict[str, Any]:
         name = k.lower()
         if any(h in name for h in _SECRET_HINTS) and not name.endswith(_NOT_SECRET) and isinstance(v, str) and v:
             out[k] = "***"
-        elif isinstance(v, dict):
-            out[k] = _clean(v)
         else:
-            out[k] = v
+            out[k] = _clean_value(v)
     return out
+
+
+def _clean_value(value: Any) -> Any:
+    if isinstance(value, dict):
+        return _clean(value)
+    if isinstance(value, (list, tuple)):
+        return [_clean_value(item) for item in value]
+    return value

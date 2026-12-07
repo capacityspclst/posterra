@@ -142,17 +142,26 @@ def test_principal_roles_and_groups():
             "sub": "1",
             "preferred_username": "dana",
             "roles": ["loom-builder"],
-            "groups": ["/workspaces/claims", "loom-builders"],
+            "groups": ["/workspaces/claims", "loom-builders", "support"],
+            "loom_group_paths": ["/workspaces/support", "/unrelated/support"],
         }
     )
     assert p.has("loom-builder") and not p.has("loom-platform-admin")
-    assert "workspaces/claims" in p.groups
+    assert p.groups == {"workspaces/claims", "workspaces/support", "loom-builders", "support"}
 
 
 def test_audit_never_stores_secrets():
-    assert _clean({"api_key": "sk-1", "nested": {"password": "x"}, "name": "ok"}) == {
+    assert _clean(
+        {
+            "api_key": "sk-1",
+            "nested": {"password": "x"},
+            "changes": [{"token": "synthetic", "token_id": "id"}, [{"client_secret": "synthetic"}]],
+            "name": "ok",
+        }
+    ) == {
         "api_key": "***",
         "nested": {"password": "***"},
+        "changes": [{"token": "***", "token_id": "id"}, [{"client_secret": "***"}]],
         "name": "ok",
     }
 

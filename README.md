@@ -229,6 +229,7 @@ Start with the [contributor guide](CONTRIBUTING.md) for a lightweight setup with
 | | |
 |---|---|
 | 🏛️ [Architecture](docs/architecture.md) | Goals, technology choices, components, security model, deployment profiles |
+| [Feature validation](docs/feature-validation.md) | Verified workflows, Beta status and remaining checks |
 | 🗺️ [Delivery plan](docs/mvp-plan.md) | Phases, scope and exit checks |
 | 🧾 [Decision records](docs/adr/) | 20 ADRs, from the builder choice to the licence and the VS Code extension |
 | 🧩 [Posterra Code](docs/vscode-extension.md) | Plan for a VS Code coding agent on Posterra, based on Cline |

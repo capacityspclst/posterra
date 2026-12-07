@@ -26,6 +26,7 @@ Rules Posterra enforces:
 
 - Nobody can approve their own agent, admins included.
 - **Don't approve** needs a note, which the builder sees in Studio's Publish dialog.
+- The decision applies to the saved draft the reviewer saw. An edit before first publication sends the updated draft back for review. Reviewers must refresh if the request changes while they are viewing it. Drafts approved before revision tracking was introduced need a fresh review.
 - Only the first publish is reviewed. Changes to a live agent go live when the builder saves, as before. An agent that is retired and published again is reviewed again.
 - Until it's approved and published, an agent has no gateway key and no endpoint key. It runs only in its builder's Playground, on the shared builder key, and other agents can't call it.
 - A builder can withdraw a request by retiring the agent.
@@ -39,6 +40,8 @@ Every step is in **Operations → Activity**: `agents.review_requested`, `agents
 | Call | Who |
 |---|---|
 | `GET /api/agents/reviews` | Reviewers and admins: the setting, agents waiting, recent decisions |
-| `POST /api/agents/{flow_id}/approve` with `{"note": "..."}` | Reviewers and admins, not the agent's builder |
-| `POST /api/agents/{flow_id}/reject` with `{"note": "..."}` (required) | Reviewers and admins, not the agent's builder |
+| `POST /api/agents/{flow_id}/approve` with `{"revision": "...", "note": "..."}` | Reviewers and admins, not the agent's builder |
+| `POST /api/agents/{flow_id}/reject` with `{"revision": "...", "note": "..."}` (required) | Reviewers and admins, not the agent's builder |
 | `PUT /api/agents/approval` with `{"required": true}` | Platform admins |
+
+Use the pending request’s `revision` from the review queue for each decision. A stale or missing revision returns HTTP 409.

@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 import httpx
 import jwt
 import pytest
+from sqlalchemy import update
 
 from loom_platform import config, db
 
@@ -297,3 +298,53 @@ async def test_validation_and_access(api):
     )
     assert r.status_code == 400
     assert (await api.put("/api/ledger/gpu-costs/nope", json={"monthly_usd": 1}, headers=ADMIN)).status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("first_bill", "first_outside", "second_outside"),
+    [(5.0, 4.0, 4.0), (0.25, 0.0, 3.25), (-0.25, -0.25, 3.0)],
+)
+async def test_ledger_deducts_gateway_cost_once_for_shared_provider(api, first_bill, first_outside, second_outside):
+    await seed()
+    async with db.sessions()() as session:
+        await session.execute(
+            update(db.UsageRow)
+            .where(db.UsageRow.source_id == "anthropic-org", db.UsageRow.kind == "cost", db.UsageRow.day < "2026-11-01")
+            .values(cost_usd=first_bill)
+        )
+        session.add_all(
+            [
+                db.UsageSource(
+                    id="second-anthropic-org",
+                    name="Second Anthropic org",
+                    kind="anthropic",
+                    config={"includes_loom": True},
+                ),
+                db.UsageRow(
+                    source_id="second-anthropic-org",
+                    day="2026-10-05",
+                    provider="anthropic",
+                    kind="cost",
+                    cost_usd=4.0,
+                    cost_known=True,
+                ),
+            ]
+        )
+        await session.commit()
+
+    response = await api.get("/api/ledger?month=2026-10", headers=ADMIN)
+    assert response.status_code == 200
+    ledger = response.json()
+    assert ledger["totals"]["gateway_usd"] == 3.0
+    outside = [line for line in ledger["lines"] if line["category"] == "outside"]
+    assert sum(line["cost_usd"] for line in outside if line["source_id"] == "anthropic-org") == first_outside
+    assert sum(line["cost_usd"] for line in outside if line["source_id"] == "second-anthropic-org") == second_outside
+    assert ledger["totals"]["outside_usd"] == first_outside + second_outside + 0.5
+
+    exported = await api.get("/api/ledger/export?month=2026-10&format=focus", headers=ADMIN)
+    assert exported.status_code == 200
+    rows = csv.DictReader(io.StringIO(exported.text))
+    assert (
+        sum(float(row["EffectiveCost"]) for row in rows if row["x_LedgerCategory"] == "outside")
+        == (ledger["totals"]["outside_usd"])
+    )
