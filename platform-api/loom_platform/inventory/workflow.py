@@ -24,7 +24,9 @@ def saved_workflow(flow: dict, aliases: set[str]) -> dict:
     graph = _object(flow.get("data"))
     ids = {}
     nodes = []
-    for raw in graph.get("nodes") or []:
+    raw_nodes = graph.get("nodes")
+    raw_edges = graph.get("edges")
+    for raw in raw_nodes if isinstance(raw_nodes, list) else []:
         node = _object(raw)
         data = _object(node.get("data"))
         source_id = node.get("id")
@@ -54,7 +56,7 @@ def saved_workflow(flow: dict, aliases: set[str]) -> dict:
     edges = []
     seen = set()
     by_id = {node["id"]: node for node in nodes}
-    for raw in graph.get("edges") or []:
+    for raw in raw_edges if isinstance(raw_edges, list) else []:
         edge = _object(raw)
         source, target = edge.get("source"), edge.get("target")
         if not isinstance(source, str) or not isinstance(target, str) or source not in ids or target not in ids:

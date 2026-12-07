@@ -200,7 +200,7 @@ export default function AgentFlow({ agent, calls }: { agent: InventoryAgent; cal
       {view === "workflow" ? (
         agent.kind === "studio" ? (
           <>
-            <p className="muted small">Saved Studio steps and connections. Select a step to see its inputs and outputs.</p>
+            <p className="muted small">Published Studio steps and connections. Select a step to see its inputs and outputs.</p>
             <SavedWorkflow id={agent.id} />
           </>
         ) : <Empty>Posterra has no saved workflow for this agent. Open Run to inspect a local report or recent gateway calls.</Empty>

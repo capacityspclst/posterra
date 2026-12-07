@@ -18,9 +18,9 @@ The owner starts as the person who published the agent (Studio), created the key
 
 ## Agent flow in Fleet
 
-Select an agent in **Agent Fleet** and open **Workflow** to see its saved Studio steps and their connections. Model calls are labeled separately from model configuration. Select a step to see its incoming and outgoing connections. The diagram shows the current saved workflow, so branches and model calls can vary from run to run.
+Select an agent in **Agent Fleet** and open **Workflow** to see its saved Studio steps and their connections. Model calls are labeled separately from model configuration. Select a step to see its incoming and outgoing connections. The diagram shows the workflow captured when the agent was published. Branches and model calls can vary from run to run.
 
-The workflow is available to platform admins who also have access to the flow in Studio. Posterra returns component labels, connections and recognized gateway aliases. Component settings and prompt text stay in Studio.
+Platform admins can see the published workflow summary in Fleet. The summary contains component labels, connections and recognized gateway aliases. Component settings and prompt text stay in Studio. If an older agent has no summary, its owner can publish it again.
 
 Open **Run** and select a local `trace.json` report to see the recorded model calls in order, with model, duration and token counts when the report provides them. The report stays in your browser. When only gateway records are available, Fleet shows recent calls across runs.
 

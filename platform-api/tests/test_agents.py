@@ -50,7 +50,10 @@ class FakeStudio:
             "description": "Answers questions about the expense policy.",
             "data": {
                 "nodes": [
-                    {"type": "genericNode", "data": {"type": "ChatInput", "node": {"display_name": "Chat Input"}}},
+                    {
+                        "id": "input", "type": "genericNode",
+                        "data": {"type": "ChatInput", "node": {"display_name": "Chat Input"}},
+                    },
                     {"type": "genericNode", "data": {"type": "LoomModel", "node": {"display_name": "Posterra Model"}}},
                     {"type": "noteNode", "data": {"node": {"description": "a sticky note"}}},
                 ]
@@ -102,6 +105,12 @@ async def test_publish_without_approvals(api):
     a = r.json()
     assert a["status"] == "published" and a["api_key"] == "studio-key" and a["models"] == ["agent-default"]
     assert len(api.gw.keys) == 1
+    async with db.sessions()() as session:
+        agent = await session.get(db.Agent, FLOW)
+        assert agent.workflow == {
+            "nodes": [{"id": "0", "label": "Chat Input", "kind": "step", "alias": ""}],
+            "edges": [],
+        }
     g = (await api.get(f"/internal/agents/{FLOW}/gateway", headers=INTERNAL)).json()
     assert g["published"] and g["key"] == "sk-1"
 
