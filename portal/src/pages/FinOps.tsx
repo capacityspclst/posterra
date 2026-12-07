@@ -10,7 +10,7 @@ import { BarList, SERIES, STATUS, money } from "../charts";
 const STATUS_BADGE: Record<BudgetRow["status"], { tone: "ok" | "warn" | "bad" | "info"; label: string }> = {
   ok: { tone: "ok", label: "On track" },
   near: { tone: "warn", label: "Near the limit" },
-  will_exceed: { tone: "warn", label: "Will run over" },
+  will_exceed: { tone: "warn", label: "Forecast over budget" },
   over: { tone: "bad", label: "Over budget" },
 };
 
@@ -43,30 +43,47 @@ export default function FinOps({ go }: { go: (id: PageId) => void }) {
   const [month, setMonth] = useState(months()[0]);
   const data = useLoad(() => api.get<FinOpsOverview>(`/api/finops?month=${month}`), [month], 120000);
   const [dialog, setDialog] = useState<{ b?: BudgetRow; scope?: BudgetScope; target?: string } | null>(null);
-  const [note, setNote] = useState("");
+  const [status, setStatus] = useState<"all" | "risk" | BudgetRow["status"]>("all");
+  const [checkResult, setCheckResult] = useState<{ text: string; failed: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
-  const d = data.data;
+  const d = data.data?.month === month ? data.data : null;
+  const shownBudgets = d?.budgets.filter((b) => {
+    if (status === "all") return true;
+    if (status === "risk") return b.status === "over" || b.status === "will_exceed";
+    return b.status === status;
+  }) ?? [];
   const current = month === months()[0];
   const checkNow = async () => {
     setBusy(true);
+    setCheckResult(null);
     try {
       const r = await api.post<{ alerts: unknown[] }>("/api/finops/check");
-      setNote(r.alerts.length ? `Sent ${r.alerts.length} alert${r.alerts.length === 1 ? "" : "s"}.` : "Nothing new to alert on.");
-      data.reload();
+      setCheckResult({
+        text: r.alerts.length ? `Sent ${r.alerts.length} alert${r.alerts.length === 1 ? "" : "s"}.` : "No new alerts.",
+        failed: false,
+      });
+      await data.reload();
     } catch (e) {
-      setNote((e as Error).message);
+      setCheckResult({ text: (e as Error).message, failed: true });
+    } finally {
+      setBusy(false);
     }
-    setBusy(false);
   };
 
   return (
     <div className="stack">
       <PageHeader
         title="Budgets"
-        lead="Monthly AI budgets for teams, use cases, workspaces, keys or card vendors, with a forecast to the month end. Posterra checks every hour and alerts your Observability destinations (Teams, ServiceNow, PagerDuty) when a budget crosses a threshold, is on course to run over, or spend jumps on a day."
+        lead="Track monthly AI spend, see which budgets may run over, and investigate unusual spending."
         actions={
           <>
-            <select value={month} onChange={(e) => setMonth(e.target.value)} style={{ width: "auto" }} aria-label="Month">
+            <select
+              value={month}
+              onChange={(e) => { setCheckResult(null); setMonth(e.target.value); }}
+              disabled={data.loading || busy || !!dialog}
+              style={{ width: "auto" }}
+              aria-label="Month"
+            >
               {months().map((m) => (
                 <option key={m} value={m}>
                   {monthName(m)}
@@ -75,7 +92,7 @@ export default function FinOps({ go }: { go: (id: PageId) => void }) {
             </select>
             {current && (
               <Button onClick={checkNow} disabled={busy || !d}>
-                {busy ? "Checking…" : "Check now"}
+                {busy ? "Checking…" : "Check for alerts"}
               </Button>
             )}
             <Button variant="primary" onClick={() => setDialog({})} disabled={!d}>
@@ -85,39 +102,57 @@ export default function FinOps({ go }: { go: (id: PageId) => void }) {
         }
       />
       <Alert>{data.error}</Alert>
-      {note && <Alert tone="info">{note}</Alert>}
+      {checkResult?.failed && <Alert>{checkResult.text}</Alert>}
+      {checkResult && !checkResult.failed && <p role="status">{checkResult.text}</p>}
+      {data.loading && !d && <p role="status" className="muted">Loading budgets for {monthName(month)}…</p>}
 
       {d && (
         <div className="grid grid-4">
           <Card className="kpi">
             <div className="kpi-label">{current ? "Spent so far" : `Spent in ${monthName(d.month)}`}</div>
             <div className="kpi-value num">{usd(d.forecast.month_to_date_usd)}</div>
-            <div className="muted small">{current ? `${Math.round(d.forecast.elapsed * 100)}% of the month gone` : "The whole month"}</div>
+            <div className="muted small">{current ? `${Math.round(d.forecast.elapsed * 100)}% of the month gone` : "Full month"}</div>
           </Card>
-          <Card className="kpi">
-            <div className="kpi-label">Forecast for the month</div>
-            <div className="kpi-value num">{usd(d.forecast.forecast_usd)}</div>
-            <div className="muted small">{current ? `${d.forecast.days_left} days left, at the rate so far` : "Final"}</div>
-          </Card>
+          {current && (
+            <Card className="kpi">
+              <div className="kpi-label">Month-end forecast</div>
+              <div className="kpi-value num">{usd(d.forecast.forecast_usd)}</div>
+              <div className="muted small">{d.forecast.days_left} days left, at the current rate</div>
+            </Card>
+          )}
           <Card className="kpi">
             <div className="kpi-label">Budgets at risk</div>
             <div className="kpi-value num">{d.totals.at_risk}</div>
             <div className="muted small">
-              of {d.budgets.length} budget{d.budgets.length === 1 ? "" : "s"}, over or on course to be
+              of {d.budgets.length} over the limit or forecast to exceed it
             </div>
           </Card>
-          <Card className="kpi">
-            <div className="kpi-label">Unusual days, last week</div>
-            <div className="kpi-value num">{current ? d.anomalies.length : "–"}</div>
-            <div className="muted small">Spend at least double its usual day</div>
-          </Card>
+          {current && (
+            <Card className="kpi">
+              <div className="kpi-label">Spend spikes, last 7 days</div>
+              <div className="kpi-value num">{d.anomalies.length}</div>
+              <div className="muted small">Spend at least double the usual daily amount</div>
+            </Card>
+          )}
         </div>
       )}
 
       {d && (
-        <Card className="flush" title="Budgets">
+        <Card
+          className="flush"
+          title="Budgets"
+          actions={d.budgets.length > 0 && (
+            <select value={status} onChange={(e) => setStatus(e.target.value as typeof status)} aria-label="Budget status">
+              <option value="all">All statuses</option>
+              <option value="risk">At risk</option>
+              {Object.entries(STATUS_BADGE).map(([key, { label }]) => <option key={key} value={key}>{label}</option>)}
+            </select>
+          )}
+        >
           {d.budgets.length === 0 ? (
             <Empty>No budgets yet. Add one for all AI spend, a cost centre, a use case, or a workspace, key or card vendor.</Empty>
+          ) : shownBudgets.length === 0 ? (
+            <Empty>No budgets match this status.</Empty>
           ) : (
             <div className="table-wrap">
               <table>
@@ -129,11 +164,11 @@ export default function FinOps({ go }: { go: (id: PageId) => void }) {
                     <th className="num">Forecast</th>
                     <th className="num">Budget</th>
                     <th>Status</th>
-                    <th />
+                    <th scope="col">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {d.budgets.map((b) => (
+                  {shownBudgets.map((b) => (
                     <tr key={b.id}>
                       <td>
                         <strong>{b.name}</strong>
@@ -178,7 +213,7 @@ export default function FinOps({ go }: { go: (id: PageId) => void }) {
                       <th>What</th>
                       <th className="num">Spent</th>
                       <th className="num">Usual day</th>
-                      <th />
+                      <th scope="col">Actions</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -204,9 +239,9 @@ export default function FinOps({ go }: { go: (id: PageId) => void }) {
               </div>
             )}
           </Card>
-          <Card title="This month by kind">
+          <Card title="Spending by category">
             <BarList
-              label="Spend so far this month by kind"
+              label={`Spending by category in ${monthName(d.month)}`}
               format={money}
               items={[
                 { label: "Gateway", value: d.by_category.gateway, color: SERIES[0] },
@@ -278,6 +313,18 @@ function BudgetDialog({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const remove = async () => {
+    if (!b) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api.del(`/api/finops/budgets/${b.id}`);
+      onDone();
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  };
   const ledger = useLoad(() => (f.scope === "cost_centre" ? api.get<Ledger>(`/api/ledger?month=${month}`) : Promise.resolve(null)), [f.scope]);
   const value = useLoad(() => (f.scope === "use_case" ? api.get<ValueOverview>(`/api/value?month=${month}`) : Promise.resolve(null)), [f.scope]);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
@@ -310,20 +357,21 @@ function BudgetDialog({
         <>
           {b &&
             (removing ? (
-              <Button variant="danger" onClick={() => api.del(`/api/finops/budgets/${b.id}`).then(onDone)}>
-                Remove budget
+              <Button variant="danger" onClick={remove} disabled={busy}>
+                {busy ? "Removing…" : "Remove budget"}
               </Button>
             ) : (
-              <Button onClick={() => setRemoving(true)}>Remove…</Button>
+              <Button onClick={() => setRemoving(true)} disabled={busy}>Remove…</Button>
             ))}
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" disabled={busy || !ready} onClick={save}>
+          <Button variant="primary" disabled={busy || removing || !ready} onClick={save}>
             {busy ? "Saving…" : "Save"}
           </Button>
         </>
       }
     >
       <Alert>{error}</Alert>
+      {removing && <p>Remove this budget and stop its alerts? Recorded spend stays in the AI ledger.</p>}
       <Field label="Budget for">
         <select value={f.scope} onChange={(e) => setF({ ...f, scope: e.target.value as BudgetScope, target: "" })}>
           {(Object.keys(data.scopes) as BudgetScope[]).map((s) => (
