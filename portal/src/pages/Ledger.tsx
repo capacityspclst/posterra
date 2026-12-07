@@ -41,11 +41,44 @@ function monthName(key: string) {
 }
 
 function perM(n: number | null) {
-  return n == null ? "n/a" : `${usd(n)} / 1M tokens`;
+  return n == null ? "Unavailable" : `${usd(n)} / 1M tokens`;
+}
+
+function needsInvoiceReview({ difference_pct, difference_usd }: LedgerData["reconciliation"][number]) {
+  return difference_pct == null ? difference_usd !== 0 : Math.abs(difference_pct) > 0.05;
 }
 
 export default function Ledger() {
   const [month, setMonth] = useState(months()[0]);
+  return (
+    <div className="stack ledger-page">
+      <PageHeader
+        title="AI ledger"
+        lead="Review monthly AI costs, assign them to teams and export them for finance."
+        actions={
+          <>
+            <select value={month} onChange={(e) => setMonth(e.target.value)} style={{ width: "auto" }} aria-label="Month">
+              {months().map((m) => (
+                <option key={m} value={m}>
+                  {monthName(m)}
+                </option>
+              ))}
+            </select>
+            <a className="btn btn-secondary" style={{ textDecoration: "none" }} href={`/api/ledger/export?month=${month}&format=chargeback`}>
+              Export chargeback CSV
+            </a>
+            <a className="btn btn-primary" style={{ textDecoration: "none" }} href={`/api/ledger/export?month=${month}&format=focus`}>
+              Export FOCUS CSV
+            </a>
+          </>
+        }
+      />
+      <LedgerMonth key={month} month={month} />
+    </div>
+  );
+}
+
+function LedgerMonth({ month }: { month: string }) {
   const data = useLoad(() => api.get<LedgerData>(`/api/ledger?month=${month}`), [month]);
   const [message, setMessage] = useState<{
     tone: "ok" | "bad";
@@ -78,45 +111,35 @@ export default function Ledger() {
     data.reload();
   };
 
+  const [category, setCategory] = useState("");
+  const [allocation, setAllocation] = useState("");
+  const matchingLines = d?.lines.filter((line) =>
+    (!category || line.category === category) &&
+    (!allocation || (allocation === "assigned" ? Boolean(line.cost_centre) : !line.cost_centre)),
+  ) ?? [];
+  const shownLines = matchingLines.slice(0, 25);
+  const invoiceDifferences = d?.reconciliation.filter(needsInvoiceReview).length ?? 0;
+
   return (
-    <div className="stack">
-      <PageHeader
-        title="AI ledger"
-        lead="Every AI cost in one place: gateway spend, local GPUs, use outside Posterra, seat subscriptions and AI paid on cards and expenses, charged to cost centres."
-        actions={
-          <>
-            <select value={month} onChange={(e) => setMonth(e.target.value)} style={{ width: "auto" }} aria-label="Month">
-              {months().map((m) => (
-                <option key={m} value={m}>
-                  {monthName(m)}
-                </option>
-              ))}
-            </select>
-            <a className="btn btn-secondary" style={{ textDecoration: "none" }} href={`/api/ledger/export?month=${month}&format=chargeback`}>
-              Chargeback CSV
-            </a>
-            <a className="btn btn-primary" style={{ textDecoration: "none" }} href={`/api/ledger/export?month=${month}&format=focus`}>
-              Export FOCUS
-            </a>
-          </>
-        }
-      />
+    <>
       <Alert>{data.error}</Alert>
+      {data.loading && <p className="muted" role="status">Loading ledger for {monthName(month)}…</p>}
       {message && <Alert tone={message.tone}>{message.text}</Alert>}
 
       {d && (
         <div className="grid grid-4">
           <Card className="kpi">
-            <div className="kpi-label">AI cost, {monthName(d.month)}</div>
+            <div className="kpi-label">Recorded AI cost</div>
             <div className="kpi-value num">{usd(d.totals.total_usd)}</div>
           </Card>
           <Card className="kpi">
             <div className="kpi-label">Charged to a cost centre</div>
-            <div className="kpi-value num">{d.totals.allocated_share == null ? "n/a" : `${Math.round(d.totals.allocated_share * 100)}%`}</div>
+            <div className="kpi-value num">{d.totals.allocated_share == null ? "Unavailable" : `${Math.round(d.totals.allocated_share * 100)}%`}</div>
           </Card>
           <Card className="kpi">
-            <div className="kpi-label">Paid for, not used</div>
+            <div className="kpi-label">Known unused capacity</div>
             <div className="kpi-value num">{usd(d.totals.idle_seats_usd + d.totals.idle_gpu_usd)}</div>
+            <div className="muted small">Unused seats and idle GPUs</div>
           </Card>
           <Card className="kpi">
             <div className="kpi-label">Local model cost</div>
@@ -125,6 +148,30 @@ export default function Ledger() {
             </div>
           </Card>
         </div>
+      )}
+
+      {d && (
+        <Card title="Monthly review">
+          <div className="grid ledger-review-grid">
+            <div className="ledger-review-item">
+              <strong className="num">{usd(d.totals.unallocated_usd)}</strong>
+              <span>Unallocated spend</span>
+              <a href={d.unallocated_top.length && d.cost_centres.length ? "#ledger-unallocated" : "#ledger-centres"}>
+                {d.cost_centres.length ? "Review allocation" : "Set up cost centres"}
+              </a>
+            </div>
+            <div className="ledger-review-item">
+              <strong>{d.reconciliation.length ? invoiceDifferences : "No invoices"}</strong>
+              <span>{d.reconciliation.length ? "Vendors with an invoice difference to review" : "Compare vendor bills with recorded costs"}</span>
+              <a href="#ledger-invoices">{d.reconciliation.length ? "Review invoices" : "Add an invoice"}</a>
+            </div>
+            <div className="ledger-review-item">
+              <strong className="num">{d.line_count.toLocaleString()}</strong>
+              <span>Cost lines in this month’s export</span>
+              <a href="#ledger-costs">Explore cost lines</a>
+            </div>
+          </div>
+        </Card>
       )}
 
       {d && d.totals.total_usd > 0 && (
@@ -157,9 +204,9 @@ export default function Ledger() {
       )}
 
       {d && (
-        <Card
-          className="flush"
-          title="By cost centre"
+        <Card id="ledger-centres"
+          className="flush ledger-section"
+          title="Cost centres"
           actions={
             <Button variant="primary" onClick={() => setDialog({ kind: "centre" })}>
               Add cost centre
@@ -226,7 +273,7 @@ export default function Ledger() {
       )}
 
       {d && d.unallocated_top.length > 0 && (
-        <Card className="flush" title="Not charged to anyone yet">
+        <Card id="ledger-unallocated" className="flush ledger-section" title="Largest unallocated costs">
           <div className="table-wrap">
             <table>
               <thead>
@@ -269,7 +316,7 @@ export default function Ledger() {
       {d && (
         <Card
           className="flush"
-          title="Rules"
+          title="Allocation rules"
           actions={
             <Button disabled={d.cost_centres.length === 0} onClick={() => setDialog({ kind: "rule" })}>
               Add rule
@@ -332,7 +379,7 @@ export default function Ledger() {
 
       {d && (
         <div className="stack">
-          <Card className="flush" title="Seat subscriptions" actions={<Button onClick={() => setDialog({ kind: "plan" })}>Add</Button>}>
+          <Card className="flush" title="Seat subscriptions" actions={<Button onClick={() => setDialog({ kind: "plan" })}>Add subscription</Button>}>
             {d.seat_plans.length === 0 ? (
               <Empty>Add per-seat AI subscriptions such as ChatGPT Enterprise or Microsoft 365 Copilot.</Empty>
             ) : (
@@ -426,7 +473,7 @@ export default function Ledger() {
       )}
 
       {d && (
-        <Card className="flush" title="Invoices" actions={<Button onClick={() => setDialog({ kind: "invoice" })}>Add invoice</Button>}>
+        <Card id="ledger-invoices" className="flush ledger-section" title="Invoice reconciliation" actions={<Button onClick={() => setDialog({ kind: "invoice" })}>Add invoice</Button>}>
           {d.reconciliation.length === 0 ? (
             <Empty>Add what each vendor billed for {monthName(d.month)} to check it against what Posterra measured.</Empty>
           ) : (
@@ -451,7 +498,7 @@ export default function Ledger() {
                       <td className="num">{usd(r.invoiced_usd)}</td>
                       <td className="num">{usd(r.measured_usd)}</td>
                       <td className="num">
-                        <Badge tone={Math.abs(r.difference_pct ?? 0) > 0.05 ? "warn" : "ok"}>
+                        <Badge tone={needsInvoiceReview(r) ? "warn" : "ok"}>
                           {r.difference_usd >= 0 ? "+" : "−"}
                           {usd(Math.abs(r.difference_usd))}
                           {r.difference_pct != null && ` (${Math.round(r.difference_pct * 100)}%)`}
@@ -473,41 +520,68 @@ export default function Ledger() {
         </Card>
       )}
 
-      {d && d.lines.length > 0 && (
-        <Card className="flush" title={`Biggest costs (${d.line_count} lines in the export)`}>
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>What</th>
-                  <th>Who</th>
-                  <th className="num">Usage</th>
-                  <th className="num">Cost</th>
-                  <th>Charged to</th>
-                </tr>
-              </thead>
-              <tbody>
-                {d.lines.slice(0, 25).map((l, i) => (
-                  <tr key={i}>
-                    <td>
-                      <Badge tone="info">{CATEGORY_LABEL[l.category]}</Badge> {l.description || l.service}
-                      <div className="muted small">{[l.provider, l.model].filter(Boolean).join(" · ")}</div>
-                    </td>
-                    <td className="mono small">{[l.workspace, l.who].filter(Boolean).join(" / ")}</td>
-                    <td className="num">
-                      {l.unit === "seats"
-                        ? `${l.quantity} seats`
-                        : l.unit === "charges"
-                          ? `${l.quantity} charge${l.quantity === 1 ? "" : "s"}`
-                          : tokens(l.quantity)}
-                    </td>
-                    <td className="num">{usd(l.cost_usd)}</td>
-                    <td>{centreName(l.cost_centre)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+      {d && (
+        <Card id="ledger-costs" className="flush ledger-section" title="Cost line preview">
+          {d.lines.length === 0 ? (
+            <Empty>No cost lines were recorded for this month.</Empty>
+          ) : (
+            <>
+              <div className="ledger-filters">
+                <Field label="Cost category">
+                  <select value={category} onChange={(e) => setCategory(e.target.value)}>
+                    <option value="">All categories</option>
+                    {CATEGORY_SERIES.map(({ key, label }) => <option key={key} value={key}>{label}</option>)}
+                  </select>
+                </Field>
+                <Field label="Allocation status">
+                  <select value={allocation} onChange={(e) => setAllocation(e.target.value)}>
+                    <option value="">All lines</option>
+                    <option value="assigned">Charged to a cost centre</option>
+                    <option value="unassigned">Unallocated</option>
+                  </select>
+                </Field>
+                <p role="status" className="muted small">
+                  Showing {shownLines.length} of {matchingLines.length} matching preview lines.
+                  {d.lines.length < d.line_count && ` Filters cover the ${d.lines.length.toLocaleString()} largest lines. Exports include all ${d.line_count.toLocaleString()} lines.`}
+                </p>
+              </div>
+              {shownLines.length === 0 ? <Empty>No preview lines match these filters.</Empty> : (
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>What</th>
+                        <th>Who</th>
+                        <th className="num">Usage</th>
+                        <th className="num">Cost</th>
+                        <th>Charged to</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {shownLines.map((l, i) => (
+                        <tr key={i}>
+                          <td>
+                            <Badge tone="info">{CATEGORY_LABEL[l.category]}</Badge> {l.description || l.service}
+                            <div className="muted small">{[l.provider, l.model].filter(Boolean).join(" · ")}</div>
+                          </td>
+                          <td className="mono small">{[l.workspace, l.who].filter(Boolean).join(" / ")}</td>
+                          <td className="num">
+                            {l.unit === "seats"
+                              ? `${l.quantity} seats`
+                              : l.unit === "charges"
+                                ? `${l.quantity} charge${l.quantity === 1 ? "" : "s"}`
+                                : tokens(l.quantity)}
+                          </td>
+                          <td className="num">{usd(l.cost_usd)}</td>
+                          <td>{centreName(l.cost_centre)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </>
+          )}
         </Card>
       )}
 
@@ -516,7 +590,7 @@ export default function Ledger() {
       {d && dialog?.kind === "plan" && <PlanDialog data={d} plan={dialog.plan} onClose={() => setDialog(null)} onDone={done} />}
       {d && dialog?.kind === "invoice" && <InvoiceDialog month={d.month} onClose={() => setDialog(null)} onDone={done} />}
       {d && dialog?.kind === "gpu" && <GpuDialog server={dialog.server} onClose={() => setDialog(null)} onDone={done} />}
-    </div>
+    </>
   );
 }
 

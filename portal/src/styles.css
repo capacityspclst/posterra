@@ -2362,3 +2362,38 @@ main {
   color: hsl(var(--loom-warning));
   font-weight: 600;
 }
+
+/* AI ledger */
+.ledger-page > * {
+  min-width: 0;
+}
+.ledger-review-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+}
+.ledger-review-item {
+  display: grid;
+  align-content: start;
+  gap: 5px;
+  padding: 12px 14px;
+  border-inline-start: 2px solid hsl(var(--primary) / 0.45);
+}
+.ledger-review-item strong {
+  font-size: 1.25rem;
+}
+.ledger-review-item a {
+  justify-self: start;
+  margin-top: 4px;
+}
+.ledger-section {
+  scroll-margin-top: 16px;
+}
+.ledger-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  align-items: end;
+  gap: 12px;
+  padding: 12px 16px;
+}
+.ledger-filters p {
+  margin: 0 0 6px;
+}
