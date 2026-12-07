@@ -196,7 +196,7 @@ main {
   gap: 16px;
 }
 .grid-2 {
-  grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
 }
 .grid-4 {
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
@@ -205,6 +205,7 @@ main {
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
 }
 .stack {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -367,6 +368,8 @@ main {
 
 /* ---------- tables */
 .table-wrap {
+  min-width: 0;
+  max-width: 100%;
   overflow-x: auto;
 }
 table {
@@ -638,6 +641,7 @@ input[type="checkbox"] {
 /* ---------- tabs */
 .tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
   border-bottom: 1px solid hsl(var(--border));
   margin-bottom: 16px;
@@ -1294,6 +1298,7 @@ main {
 }
 .chart svg {
   display: block;
+  max-width: 100%;
   overflow: visible;
 }
 .grid-line {
@@ -2124,7 +2129,7 @@ main {
 .report-grid {
   display: grid;
   gap: 20px;
-  grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
 }
 .report-section h2 {
   margin: 0 0 12px;

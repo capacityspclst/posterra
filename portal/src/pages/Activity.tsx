@@ -141,27 +141,28 @@ function describe(e: AuditEntry): string {
 
 export default function Activity() {
   const [area, setArea] = useState("");
-  const { data, error, reload } = useLoad(() => api.get<AuditEntry[]>(`/api/audit?limit=200${area ? `&action=${area}` : ""}`), [area]);
+  const { data, error, reload, loading } = useLoad(() => api.get<AuditEntry[]>(`/api/audit?limit=200${area ? `&action=${area}` : ""}`), [area]);
   const [open, setOpen] = useState<number | null>(null);
   return (
     <>
       <PageHeader
         title="Activity"
         lead="Every change made through Posterra: who did it, when, and whether it worked."
-        actions={<Button onClick={reload}>Refresh</Button>}
+        actions={<Button onClick={reload} disabled={loading}>Refresh</Button>}
       />
       <Alert>{error}</Alert>
-      {data && data.length > 0 && <Overview rows={data} />}
+      {loading && <p className="muted" role="status">Loading activity…</p>}
+      {!loading && data && data.length > 0 && <Overview rows={data} />}
       <div className="tabs">
         {AREAS.map(([id, label]) => (
-          <button key={id} className={`tab ${area === id ? "active" : ""}`} onClick={() => setArea(id)}>
+          <button key={id} className={`tab ${area === id ? "active" : ""}`} aria-pressed={area === id} disabled={loading} onClick={() => { setArea(id); setOpen(null); }}>
             {label}
           </button>
         ))}
       </div>
       <Card className="flush">
-        {data && data.length === 0 && <Empty>Nothing here yet.</Empty>}
-        {data && data.length > 0 && (
+        {!loading && data && data.length === 0 && <Empty>{area ? "No activity in this area." : "No activity yet."}</Empty>}
+        {!loading && data && data.length > 0 && (
           <div className="table-wrap">
             <table>
               <thead>

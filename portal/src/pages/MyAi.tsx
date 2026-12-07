@@ -14,7 +14,7 @@ export function MyAiPanel() {
   const data = useLoad(() => api.get<MyAiData>("/api/my-ai"), []);
   const d = data.data;
   if (data.error) return <Alert>{data.error}</Alert>;
-  if (!d) return null;
+  if (!d) return <p role="status" className="muted">Loading your AI activity…</p>;
   return (
     <div className="stack">
       <div className="grid grid-4">
@@ -33,7 +33,7 @@ export function MyAiPanel() {
         </div>
         <div className="card kpi">
           <div className="kpi-label">Policy blocks on your calls</div>
-          <div className="kpi-value num">{d.decisions.filter((x) => x.mode === "enforce").length}</div>
+          <div className="kpi-value num">{d.decisions.filter((x) => x.mode === "enforce" && x.action === "deny").length}</div>
         </div>
       </div>
 
@@ -44,48 +44,52 @@ export function MyAiPanel() {
           <div className="stack">
             <AreaChart label="Your spend per day" data={d.usage.by_day} x="day" format={money} height={180} series={[{ key: "spend_usd", label: "Spend" }]} />
             <div className="grid grid-2">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Model</th>
-                    <th className="num">Calls</th>
-                    <th className="num">Spend</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {d.usage.by_model.map((m) => (
-                    <tr key={m.alias + m.provider}>
-                      <td>
-                        {m.alias}
-                        {m.provider && <span className="muted small"> · {m.provider}</span>}
-                      </td>
-                      <td className="num">{m.calls.toLocaleString()}</td>
-                      <td className="num">{usd(m.spend_usd)}</td>
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Model</th>
+                      <th className="num">Calls</th>
+                      <th className="num">Spend</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-              <table>
-                <thead>
-                  <tr>
-                    <th>Through</th>
-                    <th className="num">Calls</th>
-                    <th className="num">Spend</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {d.usage.by_app.map((a) => (
-                    <tr key={a.kind + a.name}>
-                      <td>
-                        {a.name}
-                        <span className="muted small"> · {a.kind === "agent" ? "agent" : a.kind === "key" ? "key" : "no key name"}</span>
-                      </td>
-                      <td className="num">{a.calls.toLocaleString()}</td>
-                      <td className="num">{usd(a.spend_usd)}</td>
+                  </thead>
+                  <tbody>
+                    {d.usage.by_model.map((m) => (
+                      <tr key={m.alias + m.provider}>
+                        <td>
+                          {m.alias}
+                          {m.provider && <span className="muted small"> · {m.provider}</span>}
+                        </td>
+                        <td className="num">{m.calls.toLocaleString()}</td>
+                        <td className="num">{usd(m.spend_usd)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Through</th>
+                      <th className="num">Calls</th>
+                      <th className="num">Spend</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {d.usage.by_app.map((a) => (
+                      <tr key={a.kind + a.name}>
+                        <td>
+                          {a.name}
+                          <span className="muted small"> · {a.kind === "agent" ? "agent" : a.kind === "key" ? "key" : "no key name"}</span>
+                        </td>
+                        <td className="num">{a.calls.toLocaleString()}</td>
+                        <td className="num">{usd(a.spend_usd)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
         )}

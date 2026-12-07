@@ -265,7 +265,7 @@ export default function Discovery() {
             ["integrity", "Integrity"],
           ] as [Tab, string][]
         ).map(([id, label]) => (
-          <button key={id} className={`tab ${tab === id ? "active" : ""}`} onClick={() => setTab(id)}>
+          <button key={id} className={`tab ${tab === id ? "active" : ""}`} aria-pressed={tab === id} onClick={() => setTab(id)}>
             {label}
           </button>
         ))}
