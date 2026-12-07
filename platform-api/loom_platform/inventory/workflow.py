@@ -46,12 +46,14 @@ def saved_workflow(flow: dict, aliases: set[str]) -> dict:
         ids[source_id] = ident
         model_field = _object(_object(definition.get("template")).get("model_name"))
         alias = model_field.get("value")
-        nodes.append({
-            "id": ident,
-            "label": (label if isinstance(label, str) and label.strip() else component)[:120],
-            "kind": kind,
-            "alias": alias if kind == "model" and isinstance(alias, str) and alias in aliases else "",
-        })
+        nodes.append(
+            {
+                "id": ident,
+                "label": (label if isinstance(label, str) and label.strip() else component)[:120],
+                "kind": kind,
+                "alias": alias if kind == "model" and isinstance(alias, str) and alias in aliases else "",
+            }
+        )
 
     edges = []
     seen = set()

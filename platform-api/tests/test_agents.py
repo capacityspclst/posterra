@@ -51,7 +51,8 @@ class FakeStudio:
             "data": {
                 "nodes": [
                     {
-                        "id": "input", "type": "genericNode",
+                        "id": "input",
+                        "type": "genericNode",
                         "data": {"type": "ChatInput", "node": {"display_name": "Chat Input"}},
                     },
                     {"type": "genericNode", "data": {"type": "LoomModel", "node": {"display_name": "Posterra Model"}}},
