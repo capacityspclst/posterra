@@ -29,10 +29,22 @@ function period(d: string) {
 }
 
 export default function Keys({ onRequestsChange }: { onRequestsChange?: () => void } = {}) {
-  const keys = useLoad(() => api.get<{ keys: KeyEntry[]; gateway_error: string }>("/api/keys"), [], 20000);
+  const keys = useLoad(() => api.get<{ keys: KeyEntry[]; gateway_error: string; checked_at?: string }>("/api/keys"), [], 20000);
   const aliases = useLoad(() => api.get<{ aliases: AliasEntry[] }>("/api/gateway"));
   const me = useLoad(() => api.get<Me>("/api/me"));
   const [kind, setKind] = useState<"all" | KeyKind>("all");
+  const teams = useLoad(() => api.get<TeamEntry[]>("/api/keys/teams"), [], 60000);
+  const [attention, setAttention] = useState(false);
+  const issues = (k: KeyEntry) => {
+    const labels = new Set((k.access_reasons ?? []).map(r => r.replaceAll("_", " ")));
+    if (k.status === "blocked") labels.add("blocked");
+    if (k.budget_usd && k.spend_usd != null && k.spend_usd >= k.budget_usd) labels.add("key budget exhausted");
+    else if (k.budget_usd && k.spend_usd != null && k.spend_usd >= k.budget_usd * 0.8) labels.add("budget above 80%");
+    if (k.expires_at && Date.parse(k.expires_at) < Date.now() + 7 * 86400000) labels.add(Date.parse(k.expires_at) <= Date.now() ? "expired" : "expires within 7 days");
+    const team = teams.data?.find(t => t.workspace === k.workspace);
+    if (team?.budget_usd && team.spend_usd != null && team.spend_usd >= team.budget_usd) labels.add("workspace budget exhausted");
+    return [...labels];
+  };
   const [q, setQ] = useState("");
   const [issuing, setIssuing] = useState(false);
   const [editing, setEditing] = useState<KeyEntry | null>(null);
@@ -44,6 +56,7 @@ export default function Keys({ onRequestsChange }: { onRequestsChange?: () => vo
   const aliasNames = (aliases.data?.aliases ?? []).map((a) => a.name);
   const rows = (keys.data?.keys ?? []).filter(
     (k) =>
+      (!attention || issues(k).length > 0) &&
       (kind === "all" || k.kind === kind) &&
       (!q || [k.owner, k.name, k.workspace, k.key_alias, ...k.models].join(" ").toLowerCase().includes(q.toLowerCase())),
   );
@@ -62,6 +75,8 @@ export default function Keys({ onRequestsChange }: { onRequestsChange?: () => vo
   return (
     <div className="stack">
       <Alert>{keys.error}</Alert>
+      {keys.data && !keys.data.gateway_error && keys.data.keys.some(k => k.spend_usd == null) && <Alert>Gateway spend is unavailable for some keys.</Alert>}
+      {keys.data?.checked_at && <small>Key usage checked {when(keys.data.checked_at)}</small>}
       {keys.data?.gateway_error && <Alert>We couldn't read usage from the gateway: {keys.data.gateway_error}</Alert>}
       {message && <Alert tone={message.tone}>{message.text}</Alert>}
       <KeyRequests
@@ -77,6 +92,7 @@ export default function Keys({ onRequestsChange }: { onRequestsChange?: () => vo
         title="Keys"
         actions={
           <>
+            <label><input type="checkbox" checked={attention} onChange={e => setAttention(e.target.checked)} /> Needs attention</label>
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search owner, alias…" style={{ width: 200 }} aria-label="Search keys" />
             <select value={kind} onChange={(e) => setKind(e.target.value as typeof kind)} style={{ width: "auto" }} aria-label="Key type">
               <option value="all">All keys</option>
@@ -130,8 +146,8 @@ export default function Keys({ onRequestsChange }: { onRequestsChange?: () => vo
                       </span>
                     </td>
                     <td>
-                      {k.budget_usd ? (
-                        <Meter value={k.spend_usd} max={k.budget_usd} label={`${usd(k.spend_usd)} of ${usd(k.budget_usd)}`} />
+                      {k.spend_usd == null ? "Unavailable" : k.budget_usd ? (
+                        <button className="btn ghost" disabled={["revoked","retiring"].includes(k.status)} onClick={() => setEditing(k)}><Meter value={k.spend_usd} max={k.budget_usd} label={`${usd(k.spend_usd)} of ${usd(k.budget_usd)}`} /></button>
                       ) : (
                         <span className="num">{usd(k.spend_usd)}</span>
                       )}
@@ -143,7 +159,10 @@ export default function Keys({ onRequestsChange }: { onRequestsChange?: () => vo
                       {k.tpm_limit ? `${tokens(k.tpm_limit)} tokens/min` : "No token limit"}
                     </td>
                     <td>
-                      <Badge tone={statusTone(k.status)}>{k.status}</Badge>
+                      {(k.status !== "active" || !issues(k).length) && <Badge tone={statusTone(k.status)}>{k.status}</Badge>}
+                      {issues(k).map(reason => <div key={reason}><Badge tone="warn">{reason}</Badge></div>)}
+                      {issues(k).includes("workspace budget exhausted") && <a href={`#workspace-budget-${encodeURIComponent(k.workspace)}`} onClick={e => { e.preventDefault(); document.getElementById(`workspace-budget-${k.workspace}`)?.scrollIntoView({block:"center"}); }}>View workspace budget</a>}
+                      {k.budget_resets_at && <small>Resets {when(k.budget_resets_at)}</small>}
                       <div className="muted small">
                         {k.status === "retiring" && k.revoke_at && `stops ${when(k.revoke_at)}`}
                         {k.status === "frozen" && k.expires_at && `expired ${new Date(k.expires_at).toLocaleDateString()}, calls refused`}
@@ -159,7 +178,7 @@ export default function Keys({ onRequestsChange }: { onRequestsChange?: () => vo
                       {(k.status === "active" || k.status === "blocked" || k.status === "frozen") && (
                         <>
                           <Button variant="ghost" onClick={() => setEditing(k)} title="Change models, budget and limits. The owner keeps the same key.">
-                            Edit
+                            {issues(k).includes("key budget exhausted") ? "Increase budget" : "Edit"}
                           </Button>
                           <Button variant="ghost" onClick={() => setRotating(k)}>
                             Rotate
@@ -194,7 +213,7 @@ export default function Keys({ onRequestsChange }: { onRequestsChange?: () => vo
         )}
       </Card>
 
-      <Teams aliasNames={aliasNames} />
+      <Teams aliasNames={aliasNames} teams={teams} />
       <Pricing />
 
       {issuing && (
@@ -211,6 +230,7 @@ export default function Keys({ onRequestsChange }: { onRequestsChange?: () => vo
       {editing && (
         <EditKey
           k={editing}
+          workspaceExhausted={issues(editing).includes("workspace budget exhausted")}
           aliasNames={aliasNames}
           onClose={() => setEditing(null)}
           onDone={(t) => {
@@ -427,7 +447,7 @@ function IssueKey({ aliasNames, onClose, onDone }: { aliasNames: string[]; onClo
   );
 }
 
-function EditKey({ k, aliasNames, onClose, onDone }: { k: KeyEntry; aliasNames: string[]; onClose: () => void; onDone: (t: string) => void }) {
+function EditKey({ k, workspaceExhausted, aliasNames, onClose, onDone }: { k: KeyEntry; workspaceExhausted: boolean; aliasNames: string[]; onClose: () => void; onDone: (t: string) => void }) {
   const [models, setModels] = useState(k.models);
   const [budget, setBudget] = useState(k.budget_usd ? String(k.budget_usd) : "");
   const [duration, setDuration] = useState(k.budget_duration || "30d");
@@ -467,6 +487,14 @@ function EditKey({ k, aliasNames, onClose, onDone }: { k: KeyEntry; aliasNames: 
       }
     >
       <Alert>{error}</Alert>
+      <section aria-label="Change preview">
+        <strong>After saving</strong>
+        {workspaceExhausted && <div>The workspace budget is exhausted. Changing this key alone will not restore access.</div>}
+        {k.access_reasons?.includes("blocked") && <div>The manual block remains in effect.</div>}
+        <div>Models added: {models.filter(m => !k.models.includes(m)).join(", ") || "None"} · Removed: {k.models.filter(m => !models.includes(m)).join(", ") || "None"}</div>
+        <div>{Number(budget) > 0 ? k.spend_usd == null ? "Remaining allowance unavailable" : `${usd(Math.max(0, Number(budget) - k.spend_usd))} remaining based on current spend` : "No key budget limit"}</div>
+        <div>Expiry: {extend ? new Date(Date.now() + Number(extend) * 86400000).toLocaleDateString() : k.expires_at ? when(k.expires_at) : "None"}</div>
+      </section>
       <p className="small muted" style={{ marginTop: 0 }}>
         {frozen
           ? "This key expired and is frozen: the gateway refuses its calls. Give it a new expiry to restart it. Its owner keeps using the same key."
@@ -607,8 +635,8 @@ function Activity({ k, onClose }: { k: KeyEntry; onClose: () => void }) {
   );
 }
 
-function Teams({ aliasNames }: { aliasNames: string[] }) {
-  const { data, error, reload } = useLoad(() => api.get<TeamEntry[]>("/api/keys/teams"));
+function Teams({ aliasNames, teams }: { aliasNames: string[]; teams: ReturnType<typeof useLoad<TeamEntry[]>> }) {
+  const { data, error, reload } = teams;
   const [editing, setEditing] = useState<TeamEntry | null>(null);
   const [message, setMessage] = useState("");
   return (
@@ -635,13 +663,13 @@ function Teams({ aliasNames }: { aliasNames: string[] }) {
             </thead>
             <tbody>
               {data.map((t) => (
-                <tr key={t.workspace}>
+                <tr key={t.workspace} id={`workspace-budget-${t.workspace}`}>
                   <td>
                     <strong>{t.workspace}</strong>
                   </td>
                   <td>{t.models.length ? <span className="row">{t.models.map((m) => <span key={m} className="chip chip-alias">{m}</span>)}</span> : <span className="muted">All aliases</span>}</td>
                   <td>
-                    {t.budget_usd ? <Meter value={t.spend_usd} max={t.budget_usd} label={`${usd(t.spend_usd)} of ${usd(t.budget_usd)}`} /> : <span className="num">{usd(t.spend_usd)}</span>}
+                    {t.spend_usd == null ? "Unavailable" : t.budget_usd ? <Meter value={t.spend_usd} max={t.budget_usd} label={`${usd(t.spend_usd)} of ${usd(t.budget_usd)}`} /> : <span className="num">{usd(t.spend_usd)}</span>}
                     <div className="muted small">{t.budget_usd ? `${period(t.budget_duration)} budget` : "No budget"}</div>
                   </td>
                   <td className="small">
@@ -862,9 +890,9 @@ function PendingRequest({
   done: (text: string) => void;
 }) {
   const [models, setModels] = useState(r.models);
-  const [budget, setBudget] = useState(String(r.budget_usd || defaults.budget_usd || ""));
-  const [duration, setDuration] = useState(defaults.budget_duration || "30d");
-  const [days, setDays] = useState(String(defaults.days));
+  const [budget, setBudget] = useState(String(r.change_request ? r.budget_usd : r.budget_usd || defaults.budget_usd || ""));
+  const [duration, setDuration] = useState((r.change_request && r.current_key?.budget_duration) || defaults.budget_duration || "30d");
+  const [days, setDays] = useState(r.change_request ? "0" : String(defaults.days));
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -878,7 +906,7 @@ function PendingRequest({
     try {
       if (approve) {
         await api.post(`/api/key-requests/${r.id}/approve`, { models, budget_usd: Number(budget || 0), budget_duration: duration, expires_in_days: Number(days), note });
-        done(`Key issued to ${r.requester}. They collect it once on My AI within ${defaults.collect_days} days.${r.ticket ? ` ${r.ticket} is closed.` : ""}`);
+        done(r.change_request ? `Existing key updated for ${r.requester}.` : `Key issued to ${r.requester}. They collect it once on My AI within ${defaults.collect_days} days.${r.ticket ? ` ${r.ticket} is closed.` : ""}`);
       } else {
         await api.post(`/api/key-requests/${r.id}/reject`, { note });
         done(`Request from ${r.requester} not approved.${r.ticket ? ` ${r.ticket} is closed.` : ""}`);
@@ -920,7 +948,7 @@ function PendingRequest({
       <p>{r.purpose}</p>
       {r.current_key && (
         <p className="small muted">
-          Has key <code>{r.current_key.hint}</code> ({r.current_key.status}) for {r.current_key.models.join(", ")}. Approving replaces it. To change its models or budget instead, use Edit on the key below and turn this down.
+          Has key <code>{r.current_key.hint}</code> ({r.current_key.status}) for {r.current_key.models.join(", ")}. {r.change_request ? `Current cap: ${usd(r.current_key.budget_usd ?? 0)} per ${r.current_key.budget_duration}. Expiry: ${r.current_key.expires_at ? when(r.current_key.expires_at) : "none"}. Approval updates this key in place.` : "Approval replaces this key."}
         </p>
       )}
       {r.ticket_error && <Alert tone="info">{r.ticket_error}</Alert>}
@@ -949,7 +977,7 @@ function PendingRequest({
                 {n} days
               </option>
             ))}
-            <option value="0">No expiry</option>
+            <option value="0">{r.change_request ? "Keep current expiry" : "No expiry"}</option>
           </select>
         </Field>
       </div>
@@ -960,7 +988,7 @@ function PendingRequest({
             Don't approve
           </Button>
           <Button variant="primary" disabled={busy || !r.can_approve || !models.length} onClick={() => decide(true)} title={r.waiting_on_itsm ? `Waiting for approval of ${r.ticket} in ${itsmName}` : ""}>
-            Approve and issue key
+            {r.change_request ? "Approve changes" : "Approve and issue key"}
           </Button>
         </div>
       </div>

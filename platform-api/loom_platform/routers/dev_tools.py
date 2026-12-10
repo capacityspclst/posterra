@@ -27,13 +27,15 @@ from ..auth import Principal, require_builder
 from ..coding_keys import KEY_NAME, ItsmError, aware, key_token
 from ..config import Settings, get_settings
 from ..db import ApiKey, KeyRequest, PromptRecord, get_session, now
-from .keys import _detail
+from ..deps import adapters
+from .keys import _detail, access_reasons
 
 router = APIRouter(prefix="/api/my-ai", tags=["my-ai"])
 __all__ = ["KEY_NAME", "key_token", "principal_for_key", "router"]
 
 
 class RequestIn(BaseModel):
+    change_key_id: str = Field(default="", max_length=40)
     tool: str = Field(default="", max_length=80)
     purpose: str = Field(min_length=10, max_length=2000)
     models: list[str] = Field(default_factory=list, max_length=20)
@@ -44,6 +46,7 @@ def request_view(r: KeyRequest) -> dict[str, Any]:
     return {
         "id": r.id,
         "status": r.status,
+        "change_request": bool(r.key_id and r.status in {"pending", "updated"}),
         "tool": r.tool,
         "purpose": r.purpose,
         "models": r.models,
@@ -94,6 +97,12 @@ async def coding_tools(
             ).scalar()
             or 0.0
         )
+    info = {}
+    if k:
+        try:
+            info = await adapters().gateway.key_info(k.key_token)
+        except GatewayError:
+            pass
     req = await _latest_request(session, who)
     # Only show a closed request for a while; an open one always.
     if (
@@ -114,7 +123,12 @@ async def coding_tools(
         "key": None
         if k is None
         else {
+            "id": k.id,
             "hint": k.key_hint,
+            "access_reasons": access_reasons(k, info),
+            "spend_usd": info.get("spend"),
+            "budget_resets_at": info.get("budget_reset_at"),
+            "checked_at": now(),
             "status": k.status,
             "models": k.models,
             "created_at": k.created_at,
@@ -137,7 +151,7 @@ async def request_key(
     also opens the ticket there."""
     if (await session.scalars(select(KeyRequest).where(coding_keys.open_request_filter(who.username)))).first():
         raise HTTPException(409, "You already have a key request open.")
-    if any(k.status == "blocked" for k in await coding_keys.keys_of(session, who.username)):
+    if not body.change_key_id and any(k.status == "blocked" for k in await coding_keys.keys_of(session, who.username)):
         raise HTTPException(403, "Your coding-tools key is blocked. Ask a platform admin about it.")
     offered = await coding_keys.offered_models(session, settings)
     if not offered:
@@ -160,6 +174,12 @@ async def request_key(
         models=sorted(set(body.models)) or offered,
         budget_usd=body.budget_usd,
     )
+    if body.change_key_id:
+        target = await session.get(ApiKey, body.change_key_id)
+        owners = {s.lower() for s in (who.username, who.email) if s}
+        if not target or target.owner_type != "user" or target.owner.lower() not in owners or target.status != "active":
+            raise HTTPException(409, "This key is no longer available for changes.")
+        r.key_id = body.change_key_id
     if cfg["kind"]:
         try:
             await coding_keys.open_ticket(r, cfg, settings)

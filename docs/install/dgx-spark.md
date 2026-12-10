@@ -138,7 +138,7 @@ kubectl -n loom get pods    # about 21 pods Running and READY
 helm test loom -n loom --logs
 ```
 
-The bootstrap output ends with the URLs and passwords. **Save the passwords.** To read them back later:
+Bootstrap prints the URLs and credential retrieval commands. To retrieve the admin password privately:
 
 ```bash
 kubectl -n loom get secret loom-secrets -o jsonpath='{.data.loom-admin-password}' | base64 -d; echo

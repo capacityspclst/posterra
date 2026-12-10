@@ -133,14 +133,14 @@ jobs:
           for i in $(seq 1 30); do
             logs=$(kubectl -n loom logs deploy/loom-platform-api)
             if grep -q "gateway in sync" <<<"$logs" && grep -q "studio catalog applied" <<<"$logs"; then
-              echo "$logs" | grep -E "gateway in sync|studio catalog applied"; exit 0
+              echo "Gateway and Studio ready"; exit 0
             fi
             sleep 10
           done
-          kubectl -n loom logs deploy/loom-platform-api --tail=50; exit 1
+          echo "Gateway or Studio readiness marker missing"; exit 1
       - name: Connector Hub runs an action against the mock systems
         run: |
-          kubectl -n loom logs deploy/loom-platform-api | grep "starter connections"
+          kubectl -n loom logs deploy/loom-platform-api | grep "starter connections" >/dev/null
           # Studio's view: what a draft flow may use, then one action, through the Hub.
           kubectl -n loom exec deploy/loom-langflow -c langflow -- python -c '
           import os, httpx
@@ -155,7 +155,7 @@ jobs:
           code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://connectors.loom.localtest.me/mcp)
           echo "mcp -> $code"; [ "$code" = "401" ]
       - name: helm test (sign-in, builder, gateway, model call)
-        run: helm test loom -n loom --logs --timeout 15m
+        run: helm test loom -n loom --timeout 15m
       - name: Telemetry reaches the collector and Prometheus
         run: |
           kubectl -n loom rollout status deploy/loom-otel-collector --timeout=120s
@@ -169,15 +169,10 @@ jobs:
             echo "$out" | grep -q '"span_name":"litellm_request"' && echo "$out" | grep -q '"loom-platform-api"' && break
             sleep 10
           done
-          echo "$out"
           echo "$out" | grep -q '"loom-platform-api"' || { echo "no Platform API spans in Prometheus"; exit 1; }
-          echo "$out" | grep -q '"span_name":"litellm_request"' || { echo "no gateway litellm_request spans in Prometheus"; kubectl -n loom logs deploy/loom-litellm --tail=100 | grep -i -E "otel|opentelemetry" || true; exit 1; }
+          echo "$out" | grep -q '"span_name":"litellm_request"' || { echo "no gateway litellm_request spans in Prometheus"; exit 1; }
           echo "$out" | grep -q '"litellm_model_group":"agent-fast"' || { echo "gateway spans have no alias (litellm.model_group)"; exit 1; }
       - name: Diagnostics
         if: failure()
         run: |
-          kubectl get pods -A -o wide
-          kubectl -n loom get events --sort-by=.lastTimestamp | tail -50
-          for p in $(kubectl -n loom get pods -o name); do
-            echo "=== $p"; kubectl -n loom logs "$p" --all-containers --tail=80 || true
-          done
+          kubectl -n loom get pods -o 'custom-columns=NAME:.metadata.name,PHASE:.status.phase,READY:.status.containerStatuses[*].ready,RESTARTS:.status.containerStatuses[*].restartCount'

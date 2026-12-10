@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -82,10 +82,30 @@ async def _probe(target: dict[str, Any]) -> dict[str, Any]:
 
 @router.get("")
 async def health(
+    request: Request,
     settings: Settings = Depends(get_settings),
     session: AsyncSession = Depends(get_session),
     _: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    state = request.app.state
+    if not hasattr(state, "health_lock"):
+        state.health_lock = asyncio.Lock()
+    async with state.health_lock:
+        if time.monotonic() >= getattr(state, "health_expires", 0):
+            snapshot = await _collect_health(settings)
+            previous = getattr(state, "health_snapshot", {})
+            last_success = {p["name"]: p.get("last_success_at") for p in previous.get("components", [])}
+            timestamp = datetime.now(UTC).isoformat()
+            for probe in snapshot["components"]:
+                probe["last_success_at"] = timestamp if probe["status"] == "up" else last_success.get(probe["name"])
+            snapshot["collected_at"] = timestamp
+            state.health_snapshot = snapshot
+            state.health_expires = time.monotonic() + 3
+        snapshot = state.health_snapshot
+    return {**snapshot, "recent_actions": await _recent_actions(session)}
+
+
+async def _collect_health(settings: Settings) -> dict[str, Any]:
     targets = json.loads(settings.health_targets or "[]")
     probes = await asyncio.gather(*(_probe(t) for t in targets))
     kube = adapters().kube
@@ -195,7 +215,6 @@ async def health(
         "nodes": nodes_out,
         "pods": sorted(({k: v for k, v in p.items() if k != "labels"} for p in pods_out), key=lambda p: p["name"]),
         "kubernetes": {"available": kube.available, "error": error, "namespace": settings.namespace},
-        "recent_actions": await _recent_actions(session),
         "service_actions": {
             "enabled": settings.service_actions_enabled,
             "protected": list(settings.service_restart_protected),

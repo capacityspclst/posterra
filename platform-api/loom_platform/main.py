@@ -11,6 +11,8 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 
 from . import __version__, coding_keys, telemetry
 from .config import get_settings
@@ -164,6 +166,15 @@ def create_app() -> FastAPI:
     @app.get("/healthz", include_in_schema=False)
     async def healthz() -> dict[str, str]:
         return {"status": "ok"}
+
+    @app.get("/readyz", include_in_schema=False)
+    async def readyz() -> dict[str, str]:
+        try:
+            async with asyncio.timeout(2), sessions()() as session:
+                await session.execute(text("SELECT 1"))
+        except (TimeoutError, SQLAlchemyError, OSError) as exc:
+            raise HTTPException(503, "Database unavailable") from exc
+        return {"status": "ready"}
 
     @app.exception_handler(HTTPException)
     async def http_error(_: Request, exc: HTTPException) -> JSONResponse:

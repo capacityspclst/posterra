@@ -125,6 +125,20 @@ def _status(k: ApiKey, info: dict[str, Any]) -> str:
     return "active"
 
 
+def access_reasons(k: ApiKey, info: dict[str, Any]) -> list[str]:
+    reasons = []
+    if k.status in {"revoked", "retiring"}:
+        reasons.append(k.status)
+    expiry = _aware(k.expires_at)
+    if expiry and expiry <= now():
+        reasons.append("expired")
+    if k.status == "blocked" or info.get("blocked"):
+        reasons.append("blocked")
+    if k.budget_usd and info.get("spend") is not None and float(info["spend"]) >= k.budget_usd:
+        reasons.append("key_budget_exhausted")
+    return reasons
+
+
 def _view_key(k: ApiKey, info: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": k.id,
@@ -139,12 +153,13 @@ def _view_key(k: ApiKey, info: dict[str, Any]) -> dict[str, Any]:
         "models": k.models or [],
         "budget_usd": k.budget_usd,
         "budget_duration": k.budget_duration,
-        "spend_usd": round(float(info.get("spend") or 0.0), 4),
+        "spend_usd": round(float(info["spend"]), 4) if info.get("spend") is not None else None,
         "budget_resets_at": info.get("budget_reset_at"),
         "tpm_limit": k.tpm_limit,
         "rpm_limit": k.rpm_limit,
         "expires_at": k.expires_at,
         "status": _status(k, info),
+        "access_reasons": access_reasons(k, info),
         "revoke_at": k.revoke_at,
         "replaced_by": k.replaced_by,
         "rotated_from": k.rotated_from,
@@ -170,7 +185,7 @@ def _view_agent(a: Agent, info: dict[str, Any]) -> dict[str, Any]:
         "models": a.models or [],
         "budget_usd": a.budget_usd,
         "budget_duration": a.budget_duration,
-        "spend_usd": round(float(info.get("spend") or 0.0), 4),
+        "spend_usd": round(float(info["spend"]), 4) if info.get("spend") is not None else None,
         "budget_resets_at": info.get("budget_reset_at"),
         "tpm_limit": a.tpm_limit,
         "rpm_limit": a.rpm_limit,
@@ -234,7 +249,10 @@ async def _issue(gw: LiteLLM, k: ApiKey) -> str:
 
 async def _spend_index(gw: LiteLLM) -> tuple[dict[str, dict[str, Any]], str]:
     try:
-        rows = await gw.list_keys()
+        async with asyncio.timeout(15):
+            rows = await gw.list_keys(max_pages=None)
+    except TimeoutError:
+        return {}, "The gateway spend lookup timed out."
     except GatewayError as exc:
         return {}, str(exc)
     return {str(r.get("token")): r for r in rows if r.get("token")}, ""
@@ -253,8 +271,13 @@ async def list_keys(
 ) -> dict[str, Any]:
     gw = adapters().gateway
     index, error = await _spend_index(gw)
-    keys = (await session.scalars(select(ApiKey).order_by(ApiKey.created_at.desc()))).all()
-    agents = (await session.scalars(select(Agent).order_by(Agent.published_at.desc()))).all()
+    keys_query = select(ApiKey).where((ApiKey.owner_type != "agent") | (ApiKey.status == "retiring"))
+    agents_query = select(Agent)
+    if not include_revoked:
+        keys_query = keys_query.where(ApiKey.status != "revoked")
+        agents_query = agents_query.where(Agent.status == "published")
+    keys = (await session.scalars(keys_query.order_by(ApiKey.created_at.desc()))).all()
+    agents = (await session.scalars(agents_query.order_by(Agent.published_at.desc()))).all()
     out = []
     for k in keys:
         if k.owner_type == "agent":  # an agent's old key in its rotation grace period
@@ -263,14 +286,10 @@ async def list_keys(
                 v.update(kind="agent", key_alias=k.name, can_revoke=False)
                 out.append(v)
             continue
-        if k.status == "revoked" and not include_revoked:
-            continue
         out.append(_view_key(k, index.get(k.key_token, {})))
     for a in agents:
-        if a.status != "published" and not include_revoked:
-            continue
         out.append(_view_agent(a, index.get(a.key_token, {})))
-    return {"keys": out, "gateway_error": error}
+    return {"keys": out, "gateway_error": error, "checked_at": now()}
 
 
 # ------------------------------------------------------------------ issue
@@ -627,7 +646,7 @@ async def list_teams(
             "budget_duration": p.budget_duration if p else "30d",
             "tpm_limit": p.tpm_limit if p else 0,
             "rpm_limit": p.rpm_limit if p else 0,
-            "spend_usd": round(float(info.get("spend") or 0.0), 4),
+            "spend_usd": round(float(info["spend"]), 4) if info.get("spend") is not None else None,
             "budget_resets_at": info.get("budget_reset_at"),
             "updated_by": p.updated_by if p else "",
         }

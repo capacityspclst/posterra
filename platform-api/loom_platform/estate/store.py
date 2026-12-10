@@ -7,7 +7,7 @@ from collections import defaultdict
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db import Connection, EstateApp, EstateUse, Setting, now
@@ -200,16 +200,33 @@ def risk(app: EstateApp, people: int) -> dict[str, Any]:
 
 async def views(session: AsyncSession) -> list[dict[str, Any]]:
     apps = (await session.scalars(select(EstateApp))).all()
-    rows = (await session.scalars(select(EstateUse))).all()
-    by_app: dict[str, list[EstateUse]] = defaultdict(list)
-    for u in rows:
-        by_app[u.app_id].append(u)
-    return [view(a, by_app.get(a.id, [])) for a in apps]
+    totals = await session.execute(
+        select(
+            EstateUse.app_id,
+            func.count(func.distinct(func.nullif(EstateUse.user, ""))),
+            func.sum(EstateUse.events),
+            func.sum(EstateUse.bytes),
+        ).group_by(EstateUse.app_id)
+    )
+    by_app = {app_id: (people, events, size) for app_id, people, events, size in totals}
+    sources: dict[str, set[str]] = defaultdict(set)
+    for app_id, source in await session.execute(select(EstateUse.app_id, EstateUse.source).distinct()):
+        sources[app_id].add(source.split(":", 1)[0])
+    return [_view(a, *by_app.get(a.id, (0, 0, 0)), sources[a.id]) for a in apps]
 
 
 def view(app: EstateApp, uses: list[EstateUse]) -> dict[str, Any]:
+    return _view(
+        app,
+        len({u.user for u in uses if u.user}),
+        sum(u.events or 0 for u in uses),
+        sum(u.bytes or 0 for u in uses),
+        {u.source.split(":", 1)[0] for u in uses},
+    )
+
+
+def _view(app: EstateApp, people: int, events: int, size: int, sources: set[str]) -> dict[str, Any]:
     known = catalog.get(app.id)
-    people = {u.user for u in uses if u.user}
     return {
         "id": app.id,
         "name": app.name,
@@ -223,10 +240,10 @@ def view(app: EstateApp, uses: list[EstateUse]) -> dict[str, Any]:
         "decided_at": _iso(app.decided_at),
         "first_seen": _iso(app.first_seen),
         "last_seen": _iso(app.last_seen),
-        "people": len(people),
-        "events": sum(u.events or 0 for u in uses),
-        "bytes": sum(u.bytes or 0 for u in uses),
-        "sources": sorted({u.source.split(":", 1)[0] for u in uses} | ({"entra-app"} if app.entra_apps else set())),
+        "people": people,
+        "events": events,
+        "bytes": size,
+        "sources": sorted(sources | ({"entra-app"} if app.entra_apps else set())),
         "entra_apps": app.entra_apps or [],
         "scopes": app.scopes or [],
         "org_consent": app.org_consent,
@@ -235,7 +252,7 @@ def view(app: EstateApp, uses: list[EstateUse]) -> dict[str, Any]:
         "note": known.note if known and known.note else "",
         "domains": list(known.domains) if known else [],
         "key_id": app.key_id,
-        "risk": risk(app, len(people)),
+        "risk": risk(app, people),
     }
 
 

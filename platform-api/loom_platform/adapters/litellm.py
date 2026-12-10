@@ -108,16 +108,19 @@ class LiteLLM:
         data = await self._call("GET", "/key/info", params={"key": key})
         return (data or {}).get("info") or {}
 
-    async def list_keys(self, max_pages: int = 50) -> list[dict[str, Any]]:
+    async def list_keys(self, max_pages: int | None = 50) -> list[dict[str, Any]]:
         # The gateway pages /key/list at most 100 keys per page.
         keys: list[dict[str, Any]] = []
-        for page in range(1, max_pages + 1):
+        page = 1
+        last_page = 1
+        while page <= last_page and (max_pages is None or page <= max_pages):
             data = await self._call(
                 "GET", "/key/list", params={"return_full_object": "true", "size": 100, "page": page}
             )
             keys.extend((data or {}).get("keys") or [])
-            if page >= int((data or {}).get("total_pages") or 1):
-                break
+            if page == 1:
+                last_page = int((data or {}).get("total_pages") or 1)
+            page += 1
         return keys
 
     async def ensure_team(self, team_id: str, alias: str) -> None:

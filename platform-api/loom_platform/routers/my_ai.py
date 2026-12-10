@@ -11,13 +11,18 @@ from __future__ import annotations
 from datetime import timedelta
 from typing import Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .. import coding_keys
+from ..adapters.litellm import GatewayError
 from ..auth import Principal, current_principal
 from ..config import Settings, get_settings
-from ..db import ApiKey, EstateApp, EstateUse, Policy, PolicyDecision, PromptRecord, get_session, now
+from ..db import ApiKey, EstateApp, EstateUse, KeyRequest, Policy, PolicyDecision, PromptRecord, get_session, now
+from ..deps import adapters
+from .dev_tools import RequestIn, request_key, request_view
+from .keys import access_reasons, team_id
 
 router = APIRouter(prefix="/api/my-ai", tags=["my-ai"])
 DAYS = 30
@@ -176,6 +181,7 @@ async def my_ai(
         },
         "keys": [
             {
+                "id": k.id,
                 "name": k.name,
                 "hint": k.key_hint,
                 "status": k.status,
@@ -214,3 +220,70 @@ async def my_ai(
             "retention_days": settings.discovery_retention_days,
         },
     }
+
+
+async def _owned_key(session: AsyncSession, who: Principal, key_id: str) -> ApiKey:
+    key = await session.get(ApiKey, key_id)
+    if not key or key.owner_type != "user" or key.owner.lower() not in _names(who):
+        raise HTTPException(404, "No such key.")
+    return key
+
+
+@router.get("/keys/{key_id}/access")
+async def key_access(
+    key_id: str,
+    model: str = "",
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+    who: Principal = Depends(current_principal),
+) -> dict:
+    key = await _owned_key(session, who, key_id)
+    gateway = adapters().gateway
+    info, team = {}, {}
+    try:
+        info = await gateway.key_info(key.key_token)
+    except GatewayError:
+        pass
+    if key.workspace:
+        try:
+            team = await gateway.team_info(team_id(key.workspace))
+        except GatewayError:
+            pass
+    reasons = access_reasons(key, info)
+    if team.get("max_budget") and team.get("spend") is not None and team["spend"] >= team["max_budget"]:
+        reasons.append("workspace_budget_exhausted")
+    if model and (
+        (key.models and model not in key.models)
+        or (team.get("models") and "all-proxy-models" not in team["models"] and model not in team["models"])
+    ):
+        reasons.append("model_outside_scope")
+    req = await session.scalar(
+        select(KeyRequest)
+        .where(KeyRequest.key_id == key_id, func.lower(KeyRequest.requester) == who.username.lower())
+        .order_by(KeyRequest.created_at.desc())
+        .limit(1)
+    )
+    return {
+        "reasons": reasons,
+        "allowed_models": key.models,
+        "budget_usd": key.budget_usd,
+        "expires_at": key.expires_at,
+        "spend": info.get("spend"),
+        "reset": info.get("budget_reset_at"),
+        "checked_at": now(),
+        "workspace_usage_unknown": bool(key.workspace and not team),
+        "models": await coding_keys.offered_models(session, settings),
+        "request": request_view(req) if req else None,
+    }
+
+
+@router.post("/keys/{key_id}/requests", status_code=201)
+async def request_change(
+    key_id: str,
+    body: RequestIn,
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+    who: Principal = Depends(current_principal),
+) -> dict:
+    await _owned_key(session, who, key_id)
+    return await request_key(body.model_copy(update={"change_key_id": key_id}), session, settings, who)

@@ -27,7 +27,7 @@
 #   HELM_TIMEOUT    helm --timeout (default: 20m, 60m for dgx-spark)
 #   LOOM_BASE_DOMAIN  public base domain (default: the one the release already uses, else loom.localtest.me).
 #                   For access from other machines use <ip-with-dashes>.sslip.io.
-#   K3D_HTTP_BIND   host address for Traefik's port 80 (default: all addresses).
+#   K3D_HTTP_BIND   host address for Traefik's port 80 (personal default: 127.0.0.1).
 #                   Set it to a Tailscale or LAN IP to limit who can reach Posterra.
 #   K3D_HTTPS       1 to also publish port 443 (default: 1)
 #   K3D_NETWORK     existing Docker network to put the k3d node on, so pods
@@ -135,6 +135,9 @@ else
   else
     mkdir -p "$LOOM_DATA_DIR"
     k3d_config="$(mktemp)"
+    if [[ "$PROFILE" == personal ]]; then
+      K3D_HTTP_BIND="${K3D_HTTP_BIND:-127.0.0.1}"
+    fi
     bind="${K3D_HTTP_BIND:+$K3D_HTTP_BIND:}"
     sed -e "s#- port: 80:80#- port: ${bind}80:80#" -e "s#- port: 443:443#- port: ${bind}443:443#" \
       "$ROOT/deploy/local/k3d-cluster.yaml" > "$k3d_config"
@@ -220,7 +223,6 @@ if [[ "$OLLAMA_MODE" != "0" ]]; then
 fi
 
 # ---------------------------------------------------------------- summary
-secret() { kubectl -n "$NAMESPACE" get secret "$RELEASE-secrets" -o "jsonpath={.data.$1}" | base64 -d; }
 bold "Posterra is up"
 info "Studio (builders):       http://studio.$BASE_DOMAIN"
 info "Admin console:           http://console.$BASE_DOMAIN"
@@ -228,9 +230,9 @@ info "Gateway admin (LiteLLM): http://gateway.$BASE_DOMAIN/ui   (break-glass)"
 info "Traces (Langfuse):       http://traces.$BASE_DOMAIN"
 info "Sign-in (Keycloak):      http://auth.$BASE_DOMAIN/realms/loom/account"
 echo
-info "Posterra sign-in     loom-admin / $(secret loom-admin-password)"
-info "                 builder    / $(secret loom-builder-password)"
-info "Studio break-glass admin / $(secret langflow-superuser-password)   (everyone else signs in with Posterra)"
+for key in loom-admin-password loom-builder-password langflow-superuser-password; do
+  info "Retrieve $key privately: kubectl -n $NAMESPACE get secret $RELEASE-secrets -o jsonpath='{.data.$key}' | base64 -d"
+done
 info "Gateway UI       admin      / (master key) kubectl -n $NAMESPACE get secret $RELEASE-secrets -o jsonpath='{.data.litellm-master-key}' | base64 -d"
 echo
 [[ "$CLUSTER_TYPE" == "k3s" ]] && info "kubectl access:  export KUBECONFIG=$KUBECONFIG"

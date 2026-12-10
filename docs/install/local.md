@@ -105,9 +105,9 @@ make up
 3. Creates a k3d cluster called `loom`, with its data in `~/.loom/storage`.
 4. Builds the console image from your checkout and loads it into the cluster.
 5. Installs the Helm chart and waits until every pod is ready.
-6. Prints the URLs and the generated passwords.
+6. Prints URLs and credential retrieval commands. New personal clusters bind ingress to 127.0.0.1. Set K3D_HTTP_BIND to a specific LAN address before creating the cluster to share access. Existing cluster bindings are preserved.
 
-The end of the output looks like this. **Copy the passwords somewhere safe.**
+The end of the output looks like this. Retrieve the password privately when signing in.
 
 ```text
 Posterra is up
@@ -117,8 +117,7 @@ Posterra is up
   Traces (Langfuse):       http://traces.loom.localtest.me
   Sign-in (Keycloak):      http://auth.loom.localtest.me/realms/loom/account
 
-  Posterra sign-in     loom-admin / <password>
-                   builder    / <password>
+  Retrieve loom-admin-password privately: kubectl -n loom get secret loom-secrets -o jsonpath='{.data.loom-admin-password}' | base64 -d
 ```
 
 If you lose them, read them back at any time:
