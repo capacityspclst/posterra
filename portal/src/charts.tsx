@@ -354,7 +354,7 @@ export function BarList({
               <span className="bar-list-value num">{format(it.value)}</span>
             </div>
             <div className="bar-list-track" title={it.title}>
-              <div className="bar-list-fill" style={{ width: `${top ? Math.max(1, (100 * it.value) / top) : 0}%`, background: it.color ?? color }} />
+              <div className="bar-list-fill" style={{ width: `${top ? (100 * it.value) / top : 0}%`, background: it.color ?? color }} />
             </div>
           </>
         );

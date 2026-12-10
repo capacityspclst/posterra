@@ -218,6 +218,10 @@ def test_exporter_stats():
     stats = O.exporter_stats(text)
     assert stats["otlp_http/otlp-1"] == {"sent": 130.0, "failed": 3.0, "queue": 2.0}
     assert O.stats_for(ALL[0], stats)["sent"] == 130.0
+    assert O.stats_for(ALL[0], {}) == {}
+    queue_only = O.exporter_stats('otelcol_exporter_queue_size{exporter="otlp_http/otlp-1"} 0')
+    assert O.stats_for(ALL[0], queue_only) == {"queue": 0.0}
+    assert O.exporter_stats('otelcol_exporter_sent_bytes_total{exporter="otlp_http/otlp-1"} 16') == {}
 
 
 def test_spend_points_pseudonymise_people():

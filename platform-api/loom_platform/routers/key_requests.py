@@ -24,7 +24,7 @@ from ..config import Settings, get_settings
 from ..db import ApiKey, Connection, KeyRequest, get_session, new_id, now
 from ..deps import adapters
 from .dev_tools import request_view
-from .keys import DURATION, _check_models, _detail, _issue
+from .keys import DURATION, KeyPatch, _check_models, _detail, _issue, update_key
 
 router = APIRouter(prefix="/api/key-requests", tags=["keys"])
 # Tickets checked each time the page loads; the rest wait for the background check.
@@ -63,7 +63,15 @@ def _admin_view(r: KeyRequest, cfg: dict[str, Any], current: ApiKey | None) -> d
         "can_approve": r.status == "pending" and not waiting,
         "current_key": None
         if current is None
-        else {"id": current.id, "hint": current.key_hint, "status": current.status, "models": current.models},
+        else {
+            "id": current.id,
+            "hint": current.key_hint,
+            "status": current.status,
+            "models": current.models,
+            "budget_usd": current.budget_usd,
+            "budget_duration": current.budget_duration,
+            "expires_at": current.expires_at,
+        },
     }
 
 
@@ -108,6 +116,8 @@ async def list_requests(
     ).all()
 
     async def current(r: KeyRequest) -> ApiKey | None:
+        if r.key_id:
+            return await session.get(ApiKey, r.key_id)
         keys = await coding_keys.keys_of(session, r.requester)
         return max(keys, key=lambda x: x.created_at) if keys else None
 
@@ -150,7 +160,7 @@ async def set_itsm(
 
 
 async def _pending(session: AsyncSession, request_id: str) -> KeyRequest:
-    r = await session.get(KeyRequest, request_id)
+    r = await session.scalar(select(KeyRequest).where(KeyRequest.id == request_id).with_for_update())
     if r is None:
         raise HTTPException(404, "No such key request.")
     if r.status != "pending":
@@ -180,6 +190,35 @@ async def approve(
     if not models:
         raise HTTPException(400, "A key needs at least one alias.")
     days = settings.dev_key_days if body.expires_in_days is None else body.expires_in_days
+    if r.key_id:
+        target = await session.get(ApiKey, r.key_id)
+        if (
+            not target
+            or target.owner.lower() not in {r.requester.lower(), (r.requester_email or "").lower()}
+            or target.owner_type != "user"
+            or target.status != "active"
+        ):
+            raise HTTPException(409, "The requested key is no longer available for changes.")
+        patch = KeyPatch(
+            models=models,
+            budget_usd=body.budget_usd,
+            budget_duration=body.budget_duration,
+            expires_in_days=body.expires_in_days or None,
+        )
+        r.status, r.decided_by, r.decided_at, r.note = "updated", who.username, now(), body.note.strip()
+        await update_key(target.id, patch, session, who)
+        await coding_keys.note_ticket(
+            r,
+            settings,
+            comment="Approved. Your existing key was updated.",
+            work_note=f"Approved by {who.username}.",
+            close="done",
+        )
+        await session.commit()
+        await audit.record(
+            who.username, "keys.request_approve", f"user:{r.requester}", coding_keys.detail(r, key_id=target.id)
+        )
+        return _admin_view(r, cfg, target)
     k = ApiKey(
         id=new_id(),
         name=KEY_NAME,

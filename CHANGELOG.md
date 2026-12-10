@@ -8,6 +8,14 @@ The Posterra Admin Console shows this history on its **Releases** page, and the 
 
 ## Unreleased
 
+### Changed
+
+- Admins can filter keys needing attention and preview scope, budget and expiry edits. Personal key owners can inspect access and request an in-place change for approval.
+- The admin console charts service response times and exporter delivery, distinguishes missing measurements from zero, and opens the selected destination's setup form directly.
+- The API readiness probe checks database connectivity. The Keys page labels missing spend as unavailable, and the estate dashboard computes usage totals in the database.
+- New personal installations listen on loopback by default. Bootstrap prints private credential retrieval commands.
+- The Health page shows the collection time. Concurrent admin requests share service probes.
+
 ### Security
 
 - **Studio builders can no longer run their own Python.** Langflow now runs with `LANGFLOW_CUSTOM_COMPONENT_ADMIN_ONLY=true`: only Studio's superuser can write or edit component code, and everyone else gets the server's own copy of each approved component. Before, any builder could edit a component's code and read the Studio pod's credentials, including the Platform API's internal token. Flows that were built with edited component code need an admin to rebuild them.

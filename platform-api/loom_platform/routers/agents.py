@@ -338,8 +338,10 @@ async def _decide(
 ) -> dict[str, Any]:
     await _lock_review(session, flow_id)
     agent = await session.get(Agent, flow_id)
-    if agent is None or agent.status != "pending":
-        raise HTTPException(404, "This agent isn't waiting for a review.")
+    if agent is None:
+        raise HTTPException(404, "Agent not found.")
+    if agent.status != "pending":
+        raise HTTPException(404, f"This agent is {agent.status}. Refresh the review queue.")
     if agent.owner_sub == who.sub:
         raise HTTPException(403, "You can't review your own agent. Ask another reviewer.")
     note = body.note.strip()
@@ -352,13 +354,14 @@ async def _decide(
         raise HTTPException(409, "The review request changed. Reload it before making a decision.")
     agent.status = "approved" if approve else "rejected"
     agent.reviewed_by, agent.reviewed_at, agent.review_note = who.username, now(), note
-    await session.commit()
     await audit.record(
         who.username,
         "agents.approve" if approve else "agents.reject",
         agent.name,
         {"flow_id": flow_id, "owner": agent.owner, "note": agent.review_note, "revision": revision},
+        session=session,
     )
+    await session.commit()
     return _review_out(agent, settings, await _default_models(session, settings))
 
 

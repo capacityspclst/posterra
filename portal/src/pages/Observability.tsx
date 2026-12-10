@@ -1,3 +1,4 @@
+import { BarList } from "../charts";
 import { useState } from "react";
 import {
   api,
@@ -20,11 +21,11 @@ const SIGNAL_LABELS: Record<Signal, string> = {
   alerts: "Alerts",
 };
 
-function count(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
-  return String(Math.round(n));
-}
+const DELIVERY = {
+  sent: "Sent since collector start",
+  failed: "Failed sends since collector start",
+  queue: "Current queue size",
+} as const;
 
 // ------------------------------------------------------------- settings form
 function DestinationForm({
@@ -116,18 +117,20 @@ function ApplyNote({ result }: { result: ApplyResult | null }) {
 
 // ------------------------------------------------------------ add a destination
 function AddDestination({
+  initialType,
   catalog,
   onClose,
   onSaved,
 }: {
+  initialType: DestinationType | null;
   catalog: DestinationType[];
   onClose: () => void;
   onSaved: (r: ApplyResult) => void;
 }) {
-  const [type, setType] = useState<DestinationType | null>(null);
-  const [name, setName] = useState("");
+  const [type, setType] = useState<DestinationType | null>(initialType);
+  const [name, setName] = useState(initialType?.name ?? "");
   const [values, setValues] = useState<Record<string, string>>({});
-  const [signals, setSignals] = useState<Signal[]>([]);
+  const [signals, setSignals] = useState<Signal[]>(initialType?.signals ?? []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [test, setTest] = useState<{ ok: boolean; message: string } | null>(null);
@@ -400,18 +403,24 @@ function Alerts() {
 export default function Observability() {
   const status = useLoad(() => api.get<ObservabilityStatus>("/api/observability"), [], 30000);
   const [tab, setTab] = useState<Tab>("destinations");
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<DestinationType | "choose" | null>(null);
   const [openId, setOpenId] = useState("");
   const [applied, setApplied] = useState<ApplyResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
+  const [metric, setMetric] = useState<keyof typeof DELIVERY>("failed");
   const s = status.data;
+  const exporters = s?.destinations.filter(d => d.enabled && d.signals.some(signal => signal !== "alerts")) ?? [];
+  const measured = exporters.flatMap(d => {
+    const value = d.stats?.[metric];
+    return value == null ? [] : [{ label: d.name, value, key: d.id }];
+  }).sort((a, b) => b.value - a.value);
   const typeOf = (t: string) => s?.catalog.find((c) => c.type === t);
   const open = s?.destinations.find((d) => d.id === openId);
 
   const saved = (r: ApplyResult) => {
-    setAdding(false);
+    setAdding(null);
     setOpenId("");
     setApplied(r);
     status.reload();
@@ -446,7 +455,7 @@ export default function Observability() {
                 Open Langfuse
               </a>
             )}
-            <Button variant="primary" onClick={() => setAdding(true)} disabled={!s?.enabled}>
+            <Button variant="primary" onClick={() => setAdding("choose")} disabled={!s?.enabled}>
               Add a destination
             </Button>
           </>
@@ -475,6 +484,17 @@ export default function Observability() {
               <Badge tone="muted">Prompts and responses stay in Posterra</Badge>
             </div>
           </Card>
+          {exporters.length > 0 && (
+            <Card title="Exporter delivery" actions={
+              <select aria-label="Delivery metric" value={metric} onChange={e => setMetric(e.target.value as keyof typeof DELIVERY)}>
+                {Object.entries(DELIVERY).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+              </select>
+            }>
+              {metric !== "queue" && <p className="muted small">Counts include spans, metric points and log records.</p>}
+              {measured.length > 0 && <BarList label={DELIVERY[metric]} items={measured} format={n => n.toLocaleString()} />}
+              {exporters.filter(d => d.stats?.[metric] == null).map(d => <p key={d.id} className="muted small">{d.name} · No measurement</p>)}
+            </Card>
+          )}
           <div className="tabs">
             {(
               [
@@ -496,7 +516,7 @@ export default function Observability() {
                   </p>
                   <div className="connector-tiles">
                     {s.catalog.map((t) => (
-                      <button key={t.type} className="connector-tile" onClick={() => setAdding(true)}>
+                      <button key={t.type} className="connector-tile" onClick={() => setAdding(t)}>
                         <strong>{t.name}</strong>
                         <span className="muted small">{t.signals.map((x) => SIGNAL_LABELS[x]).join(" · ")}</span>
                       </button>
@@ -507,13 +527,13 @@ export default function Observability() {
               <div className="connection-cards">
                 {s.destinations.map((d) => {
                   const t = d.last_test;
-                  const failing = (d.stats?.failed ?? 0) > 0 || (t && !t.ok);
+                  const failing = t && !t.ok;
                   return (
                     <button key={d.id} className="card connection-card" onClick={() => setOpenId(d.id)}>
                       <div className="row spread">
                         <strong>{d.name}</strong>
                         <Badge tone={!d.enabled ? "muted" : failing ? "bad" : t ? "ok" : "warn"}>
-                          {!d.enabled ? "Off" : failing ? "Failing" : t ? "Working" : "Not tested"}
+                          {!d.enabled ? "Off" : failing ? "Last test failed" : t ? "Last test passed" : "Not tested"}
                         </Badge>
                       </div>
                       <span className="muted small">{d.type_name}</span>
@@ -524,12 +544,6 @@ export default function Observability() {
                           </Badge>
                         ))}
                       </div>
-                      {d.stats && (
-                        <span className="muted small">
-                          {count(d.stats.sent)} items sent{d.stats.failed ? `, ${count(d.stats.failed)} failed` : ""}
-                          {d.stats.queue ? `, ${count(d.stats.queue)} waiting` : ""} since the collector started
-                        </span>
-                      )}
                       {t && <span className="muted small">Tested {when(t.at)}</span>}
                     </button>
                   );
@@ -540,7 +554,7 @@ export default function Observability() {
           {tab === "alerts" && <Alerts />}
         </>
       )}
-      {adding && s && <AddDestination catalog={s.catalog} onClose={() => setAdding(false)} onSaved={saved} />}
+      {adding && s && <AddDestination initialType={adding === "choose" ? null : adding} catalog={s.catalog} onClose={() => setAdding(null)} onSaved={saved} />}
       {open && typeOf(open.type) && <EditDestination dest={open} type={typeOf(open.type)!} onClose={() => setOpenId("")} onSaved={saved} />}
     </>
   );

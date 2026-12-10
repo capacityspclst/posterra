@@ -197,6 +197,7 @@ export interface ServiceEvent {
 }
 
 export interface HealthData {
+  collected_at?: string;
   services: ServiceEntry[];
   recent_actions: ServiceAction[];
   service_actions: { enabled: boolean; protected: string[] };
@@ -381,6 +382,7 @@ export interface DiscoveredModel {
 export type KeyKind = "user" | "workspace" | "service" | "agent";
 
 export interface KeyEntry {
+  access_reasons?: string[];
   id: string;
   lineage_id?: string;
   kind: KeyKind;
@@ -393,7 +395,7 @@ export interface KeyEntry {
   models: string[];
   budget_usd: number;
   budget_duration: string;
-  spend_usd: number;
+  spend_usd: number | null;
   budget_resets_at: string | null;
   tpm_limit: number;
   rpm_limit: number;
@@ -422,7 +424,7 @@ export interface TeamEntry {
   budget_duration: string;
   tpm_limit: number;
   rpm_limit: number;
-  spend_usd: number;
+  spend_usd: number | null;
   budget_resets_at: string | null;
   updated_by: string;
 }
@@ -470,7 +472,7 @@ export interface DestinationEntry {
   created_by: string;
   updated_at: string | null;
   last_test: { at: string; ok: boolean; message: string } | null;
-  stats?: { sent: number; failed: number; queue: number };
+  stats?: { sent?: number; failed?: number; queue?: number };
 }
 
 export interface ApplyResult {
@@ -1101,7 +1103,7 @@ export interface MyAi {
     by_model: { alias: string; provider: string; calls: number; spend_usd: number }[];
     by_app: { name: string; kind: "agent" | "key" | "direct"; calls: number; spend_usd: number }[];
   };
-  keys: { name: string; hint: string; status: string; models: string[]; budget_usd: number; budget_duration: string; spent_30d_usd: number; expires_at: string | null }[];
+  keys: { id?: string; name: string; hint: string; status: string; models: string[]; budget_usd: number; budget_duration: string; spent_30d_usd: number; expires_at: string | null }[];
   policies: { name: string; description: string; mode: "enforce" | "monitor"; points: string[] }[];
   decisions: { at: string; policy: string; mode: string; action: "deny" | "redact"; reasons: string[]; model: string; target: string }[];
   apps: { name: string; status: string; label: string; last_seen: string | null; note: string }[];
@@ -1138,6 +1140,7 @@ export interface ReviewQueue {
 // Code; a platform admin approves it (with ServiceNow as the record when set).
 export type KeyRequestStatus = "pending" | "approved" | "collected" | "rejected" | "cancelled" | "expired";
 export interface KeyRequest {
+  change_request?: boolean;
   id: string;
   status: KeyRequestStatus;
   tool: string;
@@ -1172,6 +1175,11 @@ export interface CodingTools {
     expires_at: string | null;
     budget_usd: number;
     budget_duration: string;
+    id?: string;
+    access_reasons?: string[];
+    spend_usd?: number | null;
+    checked_at?: string;
+    budget_resets_at?: string;
     spent_30d_usd: number;
   } | null;
 }
@@ -1184,7 +1192,7 @@ export interface AdminKeyRequest extends KeyRequest {
   key_id: string;
   waiting_on_itsm: boolean;
   can_approve: boolean;
-  current_key: { id: string; hint: string; status: string; models: string[] } | null;
+  current_key: { budget_usd?: number; budget_duration?: string; expires_at?: string | null; id: string; hint: string; status: string; models: string[] } | null;
 }
 export interface ItsmSettings {
   connection: string;

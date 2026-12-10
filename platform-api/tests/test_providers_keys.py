@@ -521,3 +521,18 @@ async def test_list_keys_pages_through_the_gateway():
     keys = await gw.list_keys()
     assert len(keys) == 250
     assert {k["key_alias"] for k in keys} == {f"k{i}" for i in range(250)}
+
+
+async def test_admin_spend_past_default_page_limit(env):
+    client, fake = env
+    await _alias()
+    for i in range(5000):
+        fake.keys[f"other{i}"] = {"token": f"other{i}", "spend": 0}
+    async with db.sessions()() as session:
+        session.add(db.Agent(flow_id="spend-fixture", name="Usage fixture", owner="sam", key_token="last"))
+        await session.commit()
+    for value in (3.25, 0, None):
+        fake.keys["last"] = {"token": "last", "spend": value}
+        response = await client.get("/api/keys")
+        assert response.status_code == 200
+        assert next(k for k in response.json()["keys"] if k["name"] == "Usage fixture")["spend_usd"] == value

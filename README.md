@@ -181,7 +181,7 @@ You need Docker, [k3d](https://k3d.io), `kubectl`, `helm` and [Ollama](https://o
 
 ```bash
 git clone https://github.com/capacityspclst/posterra && cd posterra
-make up      # creates the k3d cluster, installs Posterra, prints URLs and passwords
+make up      # creates the k3d cluster, installs Posterra, prints URLs and credential retrieval commands
 make test    # sign-in, builder, gateway and a real model call
 ```
 

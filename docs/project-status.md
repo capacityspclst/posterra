@@ -10,3 +10,9 @@
 - Release hardening: separated read-only rehearsal from tag publishing, checked tag ancestry against main, and made the API image install locked runtime dependencies. Workflow lint, local ancestry checks, local locked install and enterprise chart packaging passed. Linux image build and publishing remain unverified.
 - Next: verify GitHub controls, Cloudflare preview isolation and an isolated fork PR. Validate the container build and compare audited dependencies with the image inventory.
 - Pending decisions: secure reporting destination, GitHub administrative rules and approval to push or open a PR. Deployment, release and publication each require separate authorization.
+
+## December 4 runtime hardening
+
+Codex wrote this work on 2026-12-04 and 2026-12-05 as uncommitted changes on `9f997ff`. On 2026-12-10 Claude Code moved it to branch `claude/runtime-hardening` from `main` at `3914dd9`. Agent review decisions keep main's advisory lock and revision check and now write the audit event in the same transaction. The work updates the installer, smoke-test diagnostics, agent review transactions, authentication and health caches, and admin queries. Focused API tests, the portal and demo builds, workflow lint, and the installer summary and port-binding checks passed. Concurrent decisions were exercised against a disposable PostgreSQL 17 instance. Hosted Linux CI and a full k3d install are pending. The founder reviews the pull request before merge.
+
+Follow-up on the same branch adds database readiness, complete gateway pagination for the admin key list with a bounded lookup time, and SQL estate aggregation. All 27 targeted tests, both portal builds, and four Helm profile renders passed. A local SQLite comparison returned identical views for 101 apps and 30,000 usage rows.

@@ -325,3 +325,18 @@ async def test_entra_consent_is_reconciled_per_tenant(api):
     assert scan.status_code == 200 and scan.json()["outcome"] == "ok"
     after = (await api.get(path, headers=ADMIN)).json()
     assert after["scopes"] == [] and not after["org_consent"]
+
+
+async def test_database_readiness_is_independent_of_liveness(api, monkeypatch):
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from loom_platform import main
+
+    assert (await api.get("/readyz")).status_code == 200
+
+    def unavailable():
+        raise SQLAlchemyError("synthetic outage")
+
+    monkeypatch.setattr(main, "sessions", unavailable)
+    assert (await api.get("/readyz")).status_code == 503
+    assert (await api.get("/healthz")).status_code == 200

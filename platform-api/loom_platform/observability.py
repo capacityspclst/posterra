@@ -848,6 +848,12 @@ async def deliver_alert(dests: list[Dest], a: Alert) -> dict[str, str]:
 
 
 # ------------------------------------------------------------- collector stats
+_EXPORT_METRICS = {
+    f"otelcol_exporter_{prefix}_{unit}": key
+    for prefix, key in (("sent", "sent"), ("send_failed", "failed"))
+    for unit in ("spans", "metric_points", "log_records")
+}
+_EXPORT_METRICS["otelcol_exporter_queue_size"] = "queue"
 _EXPORTER_LINE = re.compile(r'^(otelcol_exporter_[a-z_]+?)(?:_total)?\{[^}]*exporter="([^"]+)"[^}]*\}\s+([0-9.eE+-]+)')
 
 
@@ -860,23 +866,21 @@ def exporter_stats(metrics_text: str) -> dict[str, dict[str, float]]:
         if not m:
             continue
         metric, exporter, value = m.group(1), m.group(2), float(m.group(3))
-        s = out.setdefault(exporter, {"sent": 0.0, "failed": 0.0, "queue": 0.0})
-        if metric.startswith("otelcol_exporter_sent_"):
-            s["sent"] += value
-        elif metric.startswith("otelcol_exporter_send_failed_"):
-            s["failed"] += value
-        elif metric == "otelcol_exporter_queue_size":
-            s["queue"] += value
+        key = _EXPORT_METRICS.get(metric)
+        if key is None:
+            continue
+        counters = out.setdefault(exporter, {})
+        counters[key] = counters.get(key, 0.0) + value
     return out
 
 
 def stats_for(d: Dest, stats: dict[str, dict[str, float]]) -> dict[str, float]:
     suffix = "/" + _ident(d)
-    total = {"sent": 0.0, "failed": 0.0, "queue": 0.0}
+    total: dict[str, float] = {}
     for name, s in stats.items():
         if name.endswith(suffix):
-            for k in total:
-                total[k] += s[k]
+            for k, value in s.items():
+                total[k] = total.get(k, 0.0) + value
     return total
 
 

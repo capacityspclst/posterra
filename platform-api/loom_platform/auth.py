@@ -8,6 +8,7 @@ Posterra components inside Langflow call internal endpoints with a shared token.
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 import time
 from dataclasses import dataclass, field
@@ -19,6 +20,7 @@ from fastapi import Depends, Header, HTTPException, Request, status
 
 from .config import Settings, get_settings
 
+_jwks_lock = asyncio.Lock()
 _JWKS_TTL = 300
 _jwks_cache: dict[str, Any] = {"keys": [], "at": 0.0}
 
@@ -42,14 +44,24 @@ class Principal:
 
 
 async def _jwks(settings: Settings, force: bool = False) -> list[dict[str, Any]]:
-    age = time.monotonic() - _jwks_cache["at"]
-    if _jwks_cache["keys"] and age < _JWKS_TTL and not (force and age > 30):
+    async with _jwks_lock:
+        age = time.monotonic() - _jwks_cache["at"]
+        if _jwks_cache["keys"] and age < _JWKS_TTL and not (force and age > 30):
+            return _jwks_cache["keys"]
+        if time.monotonic() < _jwks_cache.get("retry_at", 0):
+            raise ValueError("signing keys temporarily unavailable")
+        try:
+            async with httpx.AsyncClient(timeout=10) as client:
+                r = await client.get(settings.oidc_jwks_url)
+                r.raise_for_status()
+                keys = r.json()["keys"]
+                if not isinstance(keys, list) or not keys:
+                    raise ValueError("no signing keys returned")
+        except (httpx.HTTPError, KeyError, ValueError):
+            _jwks_cache["retry_at"] = time.monotonic() + 3
+            raise
+        _jwks_cache.update(keys=keys, at=time.monotonic(), retry_at=0)
         return _jwks_cache["keys"]
-    async with httpx.AsyncClient(timeout=10) as client:
-        r = await client.get(settings.oidc_jwks_url)
-        r.raise_for_status()
-    _jwks_cache.update(keys=r.json().get("keys") or [], at=time.monotonic())
-    return _jwks_cache["keys"]
 
 
 def _pick(keys: list[dict[str, Any]], kid: str | None) -> dict[str, Any] | None:

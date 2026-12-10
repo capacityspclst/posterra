@@ -2,6 +2,8 @@
 
 Posterra sends its telemetry to the tools your operations team already uses. Admins add destinations on the console's **Observability** page; each one becomes its own pipeline in the OpenTelemetry Collector, with its own retry queue, so a slow or broken destination never holds up the others or Grafana. Design: [observability.md](../observability.md) §6, decision: [ADR-0010](../adr/0010-opentelemetry-observability.md).
 
+On **Observability**, use **Exporter delivery** to compare enabled telemetry destinations. Sent and failed counts add together spans, metric points and log records since the collector started. A failed send can later succeed on retry. Queue size shows the current backlog. **No measurement** means the collector supplied no value for that metric. The badge on a destination records the result of its most recent connection test.
+
 What every destination receives:
 
 - **Traces, metrics and logs** in OpenTelemetry format, after the ops pipeline has removed prompts, responses, tool arguments and results, and masked email addresses, card numbers, bearer tokens and API keys. People appear only as `loom.user.pseudo_id` (a keyed hash), never by name.

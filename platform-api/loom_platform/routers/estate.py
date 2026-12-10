@@ -17,7 +17,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import audit
@@ -102,7 +102,7 @@ async def get_catalog(_: Principal = Depends(require_admin)) -> dict[str, Any]:
 async def overview(session: AsyncSession = Depends(get_session), _: Principal = Depends(require_admin)) -> dict:
     apps = await store.views(session)
     apps.sort(key=lambda a: (a["status"] != "discovered", -a["risk"]["score"], -a["people"], a["name"].lower()))
-    people = {u for u in (await session.scalars(select(EstateUse.user).where(EstateUse.user != ""))).all() if u}
+    people = await session.scalar(select(func.count(EstateUse.user.distinct())).where(EstateUse.user != ""))
     scans = (await session.scalars(select(EstateScan).order_by(EstateScan.started_at.desc()).limit(10))).all()
     conns = (
         await session.scalars(select(Connection).where(Connection.type == "microsoft-graph").order_by(Connection.name))
@@ -111,7 +111,7 @@ async def overview(session: AsyncSession = Depends(get_session), _: Principal = 
     return {
         "summary": {
             "apps": len(apps),
-            "people": len(people),
+            "people": people,
             "undecided_high_risk": sum(1 for a in apps if a["status"] == "discovered" and a["risk"]["level"] == "high"),
             "onboardable": sum(1 for a in apps if a["status"] == "discovered" and a["onboard"] == "gateway"),
             "by_status": counts,

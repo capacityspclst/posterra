@@ -402,7 +402,8 @@ spec:
             periodSeconds: 3
             failureThreshold: 60
           readinessProbe:
-            httpGet: { path: /healthz, port: http }
+            httpGet: { path: /readyz, port: http }
+            timeoutSeconds: 3
             periodSeconds: 10
           livenessProbe:
             httpGet: { path: /healthz, port: http }

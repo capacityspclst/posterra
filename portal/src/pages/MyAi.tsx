@@ -2,8 +2,9 @@
 // Your calls and spend, your keys and limits, the policies that apply to you
 // and what they did on your calls, the AI apps Posterra found you using, and how
 // long your prompts are kept. Metadata only, never prompt text.
-import { api, type MyAi as MyAiData } from "../api";
-import { Alert, Badge, Card, Empty, Meter, PageHeader, tokens, useLoad, usd, when } from "../ui";
+import { useState } from "react";
+import { api, type KeyRequest, type MyAi as MyAiData } from "../api";
+import { Alert, Badge, Button, Card, Empty, Meter, PageHeader, tokens, useLoad, usd, when } from "../ui";
 import { AreaChart, money } from "../charts";
 import { CodingTools } from "./CodingTools";
 
@@ -12,6 +13,7 @@ const POINTS: Record<string, string> = { gateway: "model calls", connector: "con
 
 export function MyAiPanel() {
   const data = useLoad(() => api.get<MyAiData>("/api/my-ai"), []);
+  const [selected, setSelected] = useState("");
   const d = data.data;
   if (data.error) return <Alert>{data.error}</Alert>;
   if (!d) return <p role="status" className="muted">Loading your AI activity…</p>;
@@ -111,7 +113,7 @@ export function MyAiPanel() {
                 {d.keys.map((k) => (
                   <tr key={k.name + k.hint}>
                     <td>
-                      <strong>{k.name}</strong> <span className="muted mono small">{k.hint}</span>
+                      <strong>{k.name}</strong>{k.id && <Button onClick={() => setSelected(k.id!)}>Access and requests</Button>} <span className="muted mono small">{k.hint}</span>
                       {k.status !== "active" && (
                         <>
                           {" "}
@@ -121,11 +123,7 @@ export function MyAiPanel() {
                     </td>
                     <td className="small">{k.models.length ? k.models.join(", ") : "All you're allowed"}</td>
                     <td style={{ minWidth: 200 }}>
-                      {k.budget_usd > 0 ? (
-                        <Meter value={k.spent_30d_usd} max={k.budget_usd} label={`${usd(k.spent_30d_usd)} of ${usd(k.budget_usd)} per ${k.budget_duration}`} />
-                      ) : (
-                        <span className="num">{usd(k.spent_30d_usd)}</span>
-                      )}
+                      {usd(k.spent_30d_usd)}
                     </td>
                     <td className="small">{k.expires_at ? new Date(k.expires_at).toLocaleDateString() : "Never"}</td>
                   </tr>
@@ -136,6 +134,7 @@ export function MyAiPanel() {
         </Card>
       )}
 
+      {d.keys.filter(k => k.id && k.id === selected).map(k => <OwnerKey key={k.id} item={k} />)}
       <div className="grid grid-2">
         <Card title="Policies that apply to you">
           {d.policies.length === 0 ? (
@@ -221,4 +220,47 @@ export default function MyAi() {
       <CodingTools />
     </div>
   );
+}
+
+
+function OwnerKey({item}: {item: MyAiData["keys"][number]}) {
+  const [notices, setNotices] = useState(() => localStorage.getItem("posterra.key.notices") !== "off");
+  const [model, setModel] = useState("");
+  const [models, setModels] = useState(item.models);
+  const [budget, setBudget] = useState(String(item.budget_usd));
+  const [purpose, setPurpose] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const base = `/api/my-ai/keys/${item.id}`;
+  const info = useLoad(() => api.get<{allowed_models: string[]; budget_usd: number; expires_at: string | null; reasons: string[]; spend: number | null; checked_at: string; reset: string | null; workspace_usage_unknown: boolean; models: string[]; request: KeyRequest | null}>(`${base}/access?model=${encodeURIComponent(model)}`), [base, model], 60000);
+  const d = info.data;
+  async function send() {
+    setBusy(true);
+    setError("");
+    try {
+      await api.post(`${base}/requests`, {purpose, models, budget_usd: Number(budget)});
+      info.reload();
+    } catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  }
+  return <Card title={`Access and requests · ${item.name}`}>
+    <Alert>{error || info.error}</Alert>
+    {d && <div className="stack">
+      <label><input type="checkbox" checked={notices} onChange={e => {setNotices(e.target.checked); localStorage.setItem("posterra.key.notices", e.target.checked ? "on" : "off");}} /> Show budget and expiry reminders on this device</label>
+      {notices && ((d.budget_usd > 0 && d.spend != null && d.spend >= d.budget_usd * 0.8) || (d.expires_at && Date.parse(d.expires_at) < Date.now() + 7 * 86400000)) && <Alert tone="info">Review this key’s budget and expiry below and request a change if needed.</Alert>}
+      <label>Check model access <select value={model} onChange={e => setModel(e.target.value)}><option value="">Choose a model</option>{d.models.map(m => <option key={m}>{m}</option>)}</select></label>
+      {d.reasons.map(reason => <strong key={reason}>{reason.replaceAll("_", " ")} · {reason === "workspace_budget_exhausted" || reason === "blocked" ? "Contact your administrator" : "Review the key settings below"}</strong>)}
+      {d.workspace_usage_unknown && <small>Workspace usage unavailable</small>}
+      {d.spend == null ? "Current spend unavailable" : d.budget_usd ? <Meter value={d.spend} max={d.budget_usd} label={`${usd(d.spend)} of ${usd(d.budget_usd)} · ${usd(Math.max(0,d.budget_usd-d.spend))} remaining`} /> : "No key budget limit"}
+      <div>Allowed models: {d.allowed_models.join(", ")} · Expiry: {d.expires_at ? when(d.expires_at) : "None"}</div>
+      <small>Checked {when(d.checked_at)} {d.reset && ` · resets ${when(d.reset)}`}</small>
+      {d.request && <div>Latest request: {d.request.status} {d.request.note}</div>}
+      {item.status === "active" && d.request?.status !== "pending" && <>
+        <fieldset><legend>Requested model access</legend>{d.models.map(m => <label key={m}><input type="checkbox" checked={models.includes(m)} onChange={e => setModels(e.target.checked ? [...models,m] : models.filter(x => x !== m))} />{m} </label>)}</fieldset>
+        <label>Requested budget per {item.budget_duration} (USD) <input type="number" min="0" value={budget} onChange={e => setBudget(e.target.value)} /></label>
+        <label>Reason and requested renewal date <textarea value={purpose} onChange={e => setPurpose(e.target.value)} /></label>
+        <Button disabled={busy || models.length === 0 || purpose.trim().length < 10 || Number(budget) < 0} onClick={send}>Submit change for approval</Button>
+      </>}
+    </div>}
+  </Card>;
 }

@@ -4,7 +4,7 @@
 // Cursor or Claude Code. The snippets fill the key in until the page is left.
 import { useState } from "react";
 import { ApiError, api, type CodingTools as Info, type KeyRequest } from "../api";
-import { Alert, Badge, Button, Card, Copy, Field, useLoad, usd, when } from "../ui";
+import { Alert, Badge, Button, Card, Copy, Field, Meter, useLoad, usd, when } from "../ui";
 
 type Tool = "cline" | "continue" | "cursor" | "claude" | "other";
 const TOOLS: [Tool, string][] = [
@@ -118,6 +118,8 @@ export function CodingTools() {
   const [key, setKey] = useState("");
   const [tool, setTool] = useState<Tool>("cline");
   const [model, setModel] = useState("");
+  const [changing, setChanging] = useState(false);
+  const [notice, setNotice] = useState(() => localStorage.getItem("posterra.key.notices") !== "off");
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -162,8 +164,9 @@ export function CodingTools() {
               Revoke my key
             </Button>
           )}
+          {d.key?.id && !open && !asking && <Button onClick={() => { setChanging(true); setAsking(true); }}>Request model access, budget or renewal</Button>}
           {!open && !asking && (
-            <Button variant={d.key ? "secondary" : "primary"} disabled={busy} onClick={() => setAsking(true)}>
+            <Button variant={d.key ? "secondary" : "primary"} disabled={busy} onClick={() => { setChanging(false); setAsking(true); }}>
               {d.key ? "Request a new key" : "Request a key"}
             </Button>
           )}
@@ -188,7 +191,8 @@ export function CodingTools() {
       ) : asking ? (
         <RequestForm
           d={d}
-          replacing={!!d.key}
+          changing={changing}
+          replacing={!!d.key && !changing}
           onCancel={() => setAsking(false)}
           onDone={() => {
             setAsking(false);
@@ -203,9 +207,12 @@ export function CodingTools() {
           {d.key ? (
             <div className="small muted">
               Your key <code>{d.key.hint}</code> <Badge tone={d.key.status === "active" ? "ok" : "bad"}>{d.key.status}</Badge> · created {when(d.key.created_at)}
-              {d.key.expires_at && ` · expires ${when(d.key.expires_at)}`} · {usd(d.key.spent_30d_usd)} in the last 30 days
-              {d.key.budget_usd ? ` of a ${usd(d.key.budget_usd)} budget every ${d.key.budget_duration}` : ""}. It can use {d.key.models.join(", ")}. Need other models or a bigger budget? Ask a platform admin: they change it
-              on this key, so you keep using it.
+              {d.key.expires_at && ` · expires ${when(d.key.expires_at)}`}. Allowed models: {d.key.models.join(", ")}.
+              {d.key.access_reasons?.map(reason => <div key={reason}><Badge tone="warn">{reason.replaceAll("_", " ")}</Badge></div>)}
+              <div>{d.key.budget_usd ? d.key.spend_usd == null ? "Current budget usage unavailable" : <Meter value={d.key.spend_usd} max={d.key.budget_usd} label={`${usd(d.key.spend_usd)} of ${usd(d.key.budget_usd)} · ${usd(Math.max(0,d.key.budget_usd-d.key.spend_usd))} remaining`} /> : "No key budget limit"}</div>
+              {d.key.checked_at && <small>Checked {when(d.key.checked_at)} {d.key.budget_resets_at && ` · resets ${when(d.key.budget_resets_at)}`}</small>}
+              <div><label><input type="checkbox" checked={notice} onChange={e => { setNotice(e.target.checked); localStorage.setItem("posterra.key.notices", e.target.checked ? "on" : "off"); }} /> Show budget and expiry reminders on this device</label></div>
+              {notice && ((d.key.budget_usd > 0 && (d.key.spend_usd ?? 0) >= 0.8 * d.key.budget_usd) || (d.key.expires_at && Date.parse(d.key.expires_at) < Date.now() + 7 * 86400000)) && <Alert tone="info">Review your key’s budget and expiry. You can request a change here.</Alert>}
             </div>
           ) : (
             !req && <div className="small muted">Request a key, then follow the steps for your tool. A platform admin approves each request.</div>
@@ -254,18 +261,18 @@ function itsmName(itsm: Info["itsm"]) {
   return itsm.name.replace(/\s*\(demo\)$/i, "") || "ServiceNow";
 }
 
-function RequestForm({ d, replacing, onCancel, onDone }: { d: Info; replacing: boolean; onCancel: () => void; onDone: () => void }) {
+function RequestForm({ d, changing, replacing, onCancel, onDone }: { d: Info; changing: boolean; replacing: boolean; onCancel: () => void; onDone: () => void }) {
   const [toolName, setToolName] = useState("Cline");
   const [purpose, setPurpose] = useState("");
-  const [models, setModels] = useState<string[]>(d.offered_models.filter((m) => !m.startsWith("embed")).slice(0, 2));
-  const [budget, setBudget] = useState("");
+  const [models, setModels] = useState<string[]>(changing && d.key ? d.key.models : d.offered_models.filter((m) => !m.startsWith("embed")).slice(0, 2));
+  const [budget, setBudget] = useState(changing && d.key ? String(d.key.budget_usd) : "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const send = async () => {
     setBusy(true);
     setError("");
     try {
-      await api.post("/api/my-ai/coding-tools/requests", { tool: toolName, purpose, models, budget_usd: Number(budget || 0) });
+      await api.post("/api/my-ai/coding-tools/requests", { change_key_id: changing ? d.key?.id : undefined, tool: toolName, purpose, models, budget_usd: Number(budget || 0) });
       onDone();
     } catch (e) {
       setError((e as Error).message);
@@ -275,7 +282,7 @@ function RequestForm({ d, replacing, onCancel, onDone }: { d: Info; replacing: b
   return (
     <div className="coding-request">
       <div className="small">
-        {d.itsm.kind
+        {changing ? "Describe the change or renewal you need. An admin reviews it and your existing secret stays the same." : d.itsm.kind
           ? `Your request goes to ${itsmName(d.itsm)} as a ${d.itsm.kind === "catalog" ? "catalog request" : "ticket"} and to Posterra's platform admins. You get the key here once they approve it.`
           : "Posterra's platform admins approve each request. You get the key here once they do."}
         {replacing && " The new key replaces your current one when it's approved."}
@@ -289,7 +296,7 @@ function RequestForm({ d, replacing, onCancel, onDone }: { d: Info; replacing: b
             ))}
           </select>
         </Field>
-        <Field label="Monthly budget you expect (US$)" hint="Optional. The admin sets the actual limit.">
+        <Field label={changing ? `Requested budget per ${d.key?.budget_duration} (US$)` : "Monthly budget you expect (US$)"} hint="Optional. The admin sets the actual limit.">
           <input type="number" min={0} value={budget} onChange={(e) => setBudget(e.target.value)} placeholder="No preference" />
         </Field>
         <div className="full">
@@ -374,6 +381,7 @@ function RequestStatus({ r, itsm, busy, onCollect, onWithdraw }: { r: KeyRequest
 }
 
 const CLOSED: Record<string, string> = {
+  updated: "Your change was approved and applied to your existing key",
   rejected: "Your last key request wasn't approved",
   cancelled: "Your last key request was withdrawn",
   expired: "Your approved key wasn't collected in time, so it was switched off",

@@ -30,6 +30,8 @@ export default function Health() {
 
   const services = data?.services ?? [];
   const count = (s: ServiceStatus) => services.filter((x) => x.status === s).length;
+  const measuredLatency = services.flatMap(s => s.probe?.latency_ms == null ? [] : [{ key: s.id, label: s.name, value: s.probe.latency_ms }]).sort((a, b) => b.value - a.value);
+  const peakMemory = Math.max(1, ...services.map(s => s.memory_bytes ?? 0));
   const attention = services.filter((s) => s.status === "down" || s.status === "degraded");
 
   return (
@@ -48,10 +50,11 @@ export default function Health() {
           </>
         }
       />
+      {data?.collected_at && <p>Last checked {when(data.collected_at)}</p>}
       <Alert>{error}</Alert>
       {message && <Alert tone={message.tone}>{message.text}</Alert>}
       {data && attention.length > 0 && <Alert tone="bad">Needs attention: {attention.map((s) => s.name).join(", ")}.</Alert>}
-      {data && attention.length === 0 && count("restarting") === 0 && services.length > 0 && <Alert tone="ok">Everything is running.</Alert>}
+      {data && services.length > 0 && count("healthy") === services.length && !data.kubernetes.error && <Alert tone="ok">Everything is running.</Alert>}
 
       {data && services.length > 0 && (
         <div className="stats" style={{ marginBottom: 16 }}>
@@ -69,14 +72,8 @@ export default function Health() {
           />
           <Stat
             label="Slowest response"
-            value={(() => {
-              const l = services.map((x) => x.probe?.latency_ms ?? 0);
-              return l.length ? `${Math.max(...l)} ms` : "–";
-            })()}
-            sub={(() => {
-              const s = [...services].sort((a, b) => (b.probe?.latency_ms ?? 0) - (a.probe?.latency_ms ?? 0))[0];
-              return s?.probe?.latency_ms != null ? s.name : undefined;
-            })()}
+            value={measuredLatency.length ? `${measuredLatency[0].value} ms` : "Unavailable"}
+            sub={measuredLatency[0]?.label}
           />
           {data.nodes[0] && (
             <Stat
@@ -131,12 +128,12 @@ export default function Health() {
                       <div
                         className="bar-list-fill"
                         style={{
-                          width: `${Math.max(2, (100 * (s.memory_bytes ?? 0)) / Math.max(1, ...services.map((x) => x.memory_bytes ?? 0)))}%`,
+                          width: `${100 * (s.memory_bytes ?? 0) / peakMemory}%`,
                           background: "var(--chart-1)",
                         }}
                       />
                     </div>
-                    <span className="small muted num">{s.memory_bytes ? bytes(s.memory_bytes) : "n/a"}</span>
+                    <span className="small muted num">{s.memory_bytes != null ? bytes(s.memory_bytes) : "n/a"}</span>
                   </div>
                   <div className="row spread small muted">
                     <span>{s.desired != null ? `${s.ready}/${s.desired} ready` : "external"}</span>
@@ -225,12 +222,15 @@ export default function Health() {
               items={(Object.keys(STATUS) as ServiceStatus[]).map((k) => ({ label: STATUS[k].label, value: count(k), color: COLOR[STATUS[k].tone] }))}
             />
           </Card>
+          <Card title="Probe response time">
+            {measuredLatency.length ? <BarList label="Latest probe response time by service" items={measuredLatency} format={n => `${n} ms`} /> : <Empty>No probe timings available.</Empty>}
+          </Card>
           <Card title="Memory by service">
             <BarList
               label="Memory used by each service"
               format={(n) => bytes(n)}
               items={[...services]
-                .filter((x) => x.memory_bytes)
+                .filter((x) => x.memory_bytes != null)
                 .sort((a, b) => (b.memory_bytes ?? 0) - (a.memory_bytes ?? 0))
                 .slice(0, 6)
                 .map((x) => ({ key: x.id, label: x.name, value: x.memory_bytes ?? 0 }))}
