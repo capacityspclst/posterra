@@ -425,7 +425,8 @@ def observable_chat_bot() -> None:
         "1. Try a synthetic prompt in the Playground.\n"
         "2. Publish with a clear name and the intended workspace.\n"
         "3. Call the published endpoint once and confirm that its agent key recorded usage.\n"
-        "4. In Agents or Gateway, check model, tokens and cost. Open Grafana for latency or errors and Langfuse for model traces.\n\n"
+        "4. In Agents or Gateway, check model, tokens and cost. "
+        "Open Grafana for latency or errors and Langfuse for model traces.\n\n"
         "Use the Posterra Model component to keep model calls under gateway policy and budget.",
         -20,
         -280,
@@ -478,7 +479,8 @@ def draft_and_review_bot() -> None:
         "The first Posterra Model drafts. The second reviews the draft against the original request. "
         "Keep both stages on approved gateway aliases.\n\n"
         "Run a synthetic example, publish, and look for both calls under the published agent's key. "
-        "Compare their token usage and duration in the model traces. Treat the review output as a recommendation for a person.",
+        "Compare their token usage and duration in the model traces. "
+        "Treat the review output as a recommendation for a person.",
         -20,
         -280,
         height=280,
