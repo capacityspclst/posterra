@@ -101,6 +101,8 @@ spec:
             - --upstream-timeout={{ $.Values.oauth2Proxy.studioUpstreamTimeout }}
             {{- else if eq $app.host "console" }}
             - --upstream-timeout={{ $.Values.oauth2Proxy.consoleUpstreamTimeout }}
+            {{- else if and (eq $app.host "gateway") $.Values.oauth2Proxy.gatewayUpstreamTimeout }}
+            - --upstream-timeout={{ $.Values.oauth2Proxy.gatewayUpstreamTimeout }}
             {{- end }}
             - --http-address=0.0.0.0:4180
             - --email-domain=*
