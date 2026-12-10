@@ -402,6 +402,90 @@ def it_help_desk() -> None:
     f.dump("it-help-desk.json")
 
 
+def observable_chat_bot() -> None:
+    f = Flow(
+        "Observable chat bot",
+        "A gateway-backed chat bot with a built-in observability checklist.",
+        "Bot",
+        ["loom", "bot", "observability"],
+    )
+    chat = f.node("ChatInput", 0, 100)
+    prompt = f.prompt(
+        380,
+        100,
+        "Answer the user's request clearly and briefly. If you lack information, say so.\n\nRequest: {request}",
+    )
+    model = f.node(LOOM_MODEL, 800, 100, {"model_name": "agent-default", "max_tokens": 256})
+    out = f.node("ChatOutput", 1220, 100)
+    f.link(chat, "message", prompt, "request")
+    f.link(prompt, "prompt", model, "input_value")
+    f.link(model, "text_output", out, "input_value")
+    f.note(
+        "## Verify this bot\n\n"
+        "1. Try a synthetic prompt in the Playground.\n"
+        "2. Publish with a clear name and the intended workspace.\n"
+        "3. Call the published endpoint once and confirm that its agent key recorded usage.\n"
+        "4. In Agents or Gateway, check model, tokens and cost. Open Grafana for latency or errors and Langfuse for model traces.\n\n"
+        "Use the Posterra Model component to keep model calls under gateway policy and budget.",
+        -20,
+        -280,
+        height=310,
+    )
+    f.dump("observable-chat-bot.json")
+
+
+def draft_and_review_bot() -> None:
+    f = Flow(
+        "Draft and review bot",
+        "Draft a response, then run a separate review model call before presenting it to a human.",
+        "ClipboardCheck",
+        ["loom", "bot", "observability", "review"],
+    )
+    chat = f.node("ChatInput", 0, 140)
+    draft_prompt = f.prompt(
+        380,
+        140,
+        "Write a short draft for the request below. Do not invent facts.\n\nRequest: {request}",
+    )
+    draft = f.node(
+        LOOM_MODEL,
+        800,
+        140,
+        {"model_name": "agent-default", "temperature": 0.2, "max_tokens": 512},
+    )
+    review_prompt = f.prompt(
+        1220,
+        140,
+        "Review the draft against the original request. Identify unsupported claims and missing requirements. "
+        "Return an outcome of Ready for human review or Needs attention, followed by notes and the draft.\n\n"
+        "Original request: {request}\n\nDraft: {draft}",
+    )
+    review = f.node(
+        LOOM_MODEL,
+        1640,
+        140,
+        {"model_name": "agent-default", "temperature": 0, "max_tokens": 768},
+    )
+    out = f.node("ChatOutput", 2060, 140)
+    f.link(chat, "message", draft_prompt, "request")
+    f.link(draft_prompt, "prompt", draft, "input_value")
+    f.link(chat, "message", review_prompt, "request")
+    f.link(draft, "text_output", review_prompt, "draft")
+    f.link(review_prompt, "prompt", review, "input_value")
+    f.link(review, "text_output", out, "input_value")
+    f.note(
+        "## Draft and review\n\n"
+        "The first Posterra Model drafts. The second reviews the draft against the original request. "
+        "Keep both stages on approved gateway aliases.\n\n"
+        "Run a synthetic example, publish, and look for both calls under the published agent's key. "
+        "Compare their token usage and duration in the model traces. Treat the review output as a recommendation for a person.",
+        -20,
+        -280,
+        height=280,
+    )
+    f.dump("draft-and-review-bot.json")
+
+
 TEMPLATES = {
     "ask-your-documents": ask_your_documents,
     "assistant-with-tools": assistant_with_tools,
@@ -409,6 +493,8 @@ TEMPLATES = {
     "summarize-a-web-page": web_page_summary,
     "agent-team": agent_team,
     "it-help-desk": it_help_desk,
+    "observable-chat-bot": observable_chat_bot,
+    "draft-and-review-bot": draft_and_review_bot,
 }
 
 

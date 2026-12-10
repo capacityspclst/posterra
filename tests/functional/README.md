@@ -132,6 +132,11 @@ Agent fleet has a standalone browser check using synthetic API responses. Set
 The test verifies environment filters, linked key deduplication, Grafana
 filters, a saved workflow with a labeled model call, and the private run-stage timeline.
 
+Studio bot templates need the builder password and a working
+`agent-default` chat alias. The test imports, publishes and runs both starter
+graphs with synthetic input, checks one and two metered calls respectively,
+and removes the test endpoints and flows.
+
 Set `POSTERRA_TEST_URL` to the console origin and provide
 `POSTERRA_TEST_PASSWORD` privately through the environment.
 `POSTERRA_TEST_USER` defaults to `loom-admin`.

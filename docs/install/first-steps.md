@@ -59,6 +59,24 @@ Details for every provider: [Cloud providers and keys](../runbooks/cloud-provide
 
 Back in the console as `loom-admin`, the agent now appears in **Governance → Agents** with its owner and risk score, and its key appears in **Gateway → Keys and budgets**, where you can set a budget.
 
+### Bot templates with observability
+
+Select **Observable chat bot** for one gateway-backed model call, or
+**Draft and review bot** to see two model calls from a single run. Both use
+the Posterra Model component and start with the approved `agent-default` alias.
+
+1. Try a synthetic request in the Playground. Publish the flow in the intended
+   workspace and complete any required review.
+2. Call the published endpoint once with a unique `session_id`. Use **Agents**
+   and **Gateway → Keys and budgets** to confirm the published agent's key
+   recorded its calls, tokens and estimated cost.
+3. Use **Langfuse** to inspect model traces and **Grafana** for latency and
+   failures when those backends are enabled. The draft-and-review flow's
+   recommendation is returned to the caller for human review.
+
+If the installation uses a saved Studio catalog, a platform administrator
+can approve these two templates under **Studio → Templates** after rollout.
+
 ## 6. Put guardrails in place
 
 These pages fill up as people use Posterra. Set them up early so the records start from day one.
