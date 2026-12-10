@@ -100,6 +100,8 @@ DEFAULT_CATALOG: dict[str, list[str]] = {
         "summarize_a_web_page",
         "agent_team",
         "it_help_desk",
+        "observable_chat_bot",
+        "draft_and_review_bot",
     ],
     "providers": ["openai-compatible"],
 }
