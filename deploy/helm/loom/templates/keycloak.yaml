@@ -226,7 +226,15 @@ spec:
             {{- include "loom.secretEnv" (dict "root" . "name" "KC_BOOTSTRAP_ADMIN_PASSWORD" "key" "keycloak-admin-password") | nindent 12 }}
             {{- include "loom.secretEnv" (dict "root" . "name" "OAUTH2_PROXY_CLIENT_SECRET" "key" "oauth2-proxy-client-secret") | nindent 12 }}
             {{- include "loom.secretEnv" (dict "root" . "name" "LANGFUSE_OIDC_CLIENT_SECRET" "key" "langfuse-oidc-client-secret") | nindent 12 }}
+            {{- with $kc.users.admin.bootstrapPasswordSecret }}
+            - name: LOOM_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . | quote }}
+                  key: loom-admin-password
+            {{- else }}
             {{- include "loom.secretEnv" (dict "root" . "name" "LOOM_ADMIN_PASSWORD" "key" "loom-admin-password") | nindent 12 }}
+            {{- end }}
             {{- include "loom.secretEnv" (dict "root" . "name" "LOOM_BUILDER_PASSWORD" "key" "loom-builder-password") | nindent 12 }}
             {{- if $kc.entraId.enabled }}
             {{- include "loom.secretEnv" (dict "root" . "name" "ENTRA_CLIENT_SECRET" "key" "entra-client-secret") | nindent 12 }}

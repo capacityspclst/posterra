@@ -4,10 +4,13 @@ NAMESPACE  ?= loom
 RELEASE    ?= loom
 KUBE_VER   ?= 1.33.0
 
-.PHONY: help up down purge status test lint template validate observability
+.PHONY: help install up down purge status test lint template validate observability
 
 help: ## Show targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS=":.*## "} {printf "  %-10s %s\n", $$1, $$2}'
+
+install: ## Guided install for AKS, EKS, or a Linux VM
+	@./deploy/install.sh
 
 up: ## Create the local cluster and install Posterra (PROFILE=personal|dgx-spark, auto by default)
 	./deploy/local/bootstrap.sh
@@ -27,7 +30,7 @@ test: ## End-to-end check: sign-in, builder, gateway and a model call
 lint: ## Lint the chart and scripts
 	helm lint $(CHART) -f $(CHART)/values-personal.yaml
 	helm lint $(CHART) -f $(CHART)/values-enterprise.yaml
-	shellcheck deploy/local/*.sh
+	shellcheck deploy/install.sh deploy/local/*.sh
 
 template: ## Render every profile into ./build
 	@mkdir -p build

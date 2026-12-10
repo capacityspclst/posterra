@@ -7,6 +7,8 @@ import { api, type PoliciesOverview, type PolicyFull, type PolicyMode, type Poli
 import { Alert, Badge, Button, Card, Empty, Field, Modal, PageHeader, useLoad, when } from "../ui";
 import { BarChart, BarList, SERIES, STATUS } from "../charts";
 
+const STARTER_GUARDRAILS = ["block-secrets", "no-personal-data-to-cloud", "block-jailbreaks"];
+
 const MODE_LABEL: Record<PolicyMode, string> = { draft: "Draft", monitor: "Monitoring", enforce: "Enforcing", off: "Off" };
 const MODE_TONE: Record<PolicyMode, "ok" | "warn" | "info" | "muted"> = { draft: "muted", monitor: "info", enforce: "ok", off: "muted" };
 
@@ -37,7 +39,7 @@ function weekText(w: Record<string, number> | undefined) {
 export default function Policies() {
   const data = useLoad(() => api.get<PoliciesOverview>("/api/policies"), [], 30000);
   const [open, setOpen] = useState<string | null>(null);
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState<string | null>(null);
   const [mode, setMode] = useState<"all" | PolicyMode>("all");
   const d = data.data;
   const shownPolicies = d?.policies.filter((policy) => mode === "all" || policy.mode === mode) ?? [];
@@ -61,7 +63,7 @@ export default function Policies() {
         title="Policies"
         lead="Review and test rules that monitor, block, or redact model calls and connector actions."
         actions={
-          <Button variant="primary" onClick={() => setCreating(true)} disabled={!d}>
+          <Button variant="primary" onClick={() => setCreating("")} disabled={!d}>
             New policy
           </Button>
         }
@@ -70,6 +72,17 @@ export default function Policies() {
       {data.loading && <p className="muted" role="status">Loading policies…</p>}
       {d?.engine === "rego-cpp" && (
         <Alert tone="info">Policies run in-process here (development). In a cluster they run on the Open Policy Agent sidecar.</Alert>
+      )}
+
+      {d && (
+        <Card title="Start with a guardrail">
+          <p>Choose a template, try it on example text, then publish it to monitor before enforcing.</p>
+          <div className="row">
+            {d.templates.filter((template) => STARTER_GUARDRAILS.includes(template.id)).map((template) => (
+              <Button key={template.id} onClick={() => setCreating(template.id)}>{template.name}</Button>
+            ))}
+          </div>
+        </Card>
       )}
 
       {d && d.policies.length > 0 && (
@@ -209,12 +222,13 @@ export default function Policies() {
         </Card>
       )}
 
-      {creating && d && (
+      {creating !== null && d && (
         <NewPolicy
           templates={d.templates}
-          onClose={() => setCreating(false)}
+          initialTemplate={creating}
+          onClose={() => setCreating(null)}
           onDone={(id) => {
-            setCreating(false);
+            setCreating(null);
             setOpen(id);
           }}
         />
@@ -235,8 +249,13 @@ function ReplayLine({ r, stale }: { r: PolicyReplay; stale: boolean }) {
   );
 }
 
-function NewPolicy({ templates, onClose, onDone }: { templates: PoliciesOverview["templates"]; onClose: () => void; onDone: (id: string) => void }) {
-  const [template, setTemplate] = useState(templates[0]?.id ?? "blank");
+function NewPolicy({ templates, initialTemplate, onClose, onDone }: {
+  templates: PoliciesOverview["templates"];
+  initialTemplate: string;
+  onClose: () => void;
+  onDone: (id: string) => void;
+}) {
+  const [template, setTemplate] = useState(initialTemplate || templates[0]?.id || "blank");
   const [name, setName] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);

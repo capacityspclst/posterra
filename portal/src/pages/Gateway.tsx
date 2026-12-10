@@ -49,6 +49,7 @@ function Aliases() {
   const { data, error, reload } = useLoad(() => api.get<GatewayData>("/api/gateway"));
   const models = useLoad(() => api.get<{ servers: ModelServer[] }>("/api/models"));
   const [editing, setEditing] = useState<AliasEntry | "new" | null>(null);
+  const [addingFallback, setAddingFallback] = useState(false);
   const [tests, setTests] = useState<Record<string, TestResult | "running">>({});
   const [message, setMessage] = useState("");
 
@@ -71,9 +72,14 @@ function Aliases() {
         className="flush"
         title="Aliases"
         actions={
-          <Button variant="primary" onClick={() => setEditing("new")}>
-            New alias
-          </Button>
+          <>
+            <Button onClick={() => setAddingFallback(true)} disabled={!data || !models.data}>
+              Set up local fallback
+            </Button>
+            <Button variant="primary" onClick={() => setEditing("new")}>
+              New alias
+            </Button>
+          </>
         }
       >
         {data && data.aliases.length === 0 && <Empty>No aliases yet. Create agent-default so builders have a model to pick.</Empty>}
@@ -159,6 +165,18 @@ function Aliases() {
           </div>
         )}
       </Card>
+      {addingFallback && data && models.data && (
+        <LocalFallback
+          aliases={data.aliases}
+          servers={models.data.servers}
+          onClose={() => setAddingFallback(false)}
+          onDone={(text) => {
+            setAddingFallback(false);
+            setMessage(text);
+            reload();
+          }}
+        />
+      )}
       {editing && data && models.data && (
         <EditAlias
           alias={editing === "new" ? null : editing}
@@ -173,6 +191,67 @@ function Aliases() {
         />
       )}
     </>
+  );
+}
+
+function LocalFallback({ aliases, servers, onClose, onDone }: {
+  aliases: AliasEntry[];
+  servers: ModelServer[];
+  onClose: () => void;
+  onDone: (text: string) => void;
+}) {
+  const cloudIds = new Set(servers.filter((server) => server.kind === "cloud").flatMap((server) => server.models.map((model) => model.id)));
+  const cloudAliases = aliases.filter((alias) => alias.type === "chat" && alias.models.length > 0 && alias.models.every((model) => cloudIds.has(model.id)));
+  const localModels = servers
+    .filter((server) => server.kind !== "cloud" && server.reachable)
+    .flatMap((server) => server.models
+      .filter((model) => model.type === "chat" && model.status === "ready")
+      .map((model) => ({ ...model, server: server.name })));
+  const [primary, setPrimary] = useState(cloudAliases[0]?.name ?? "");
+  const [modelId, setModelId] = useState(localModels[0]?.id ?? "");
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const save = async () => {
+    setSaving(true);
+    setError("");
+    try {
+      const result = await api.post<{ fallback: string }>(`/api/gateway/aliases/${primary}/local-fallback`, { model_id: modelId });
+      onDone(`${primary} now tries ${result.fallback} first when the cloud route fails. Use Test on the local alias to check that the local model responds.`);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal title="Set up local fallback" onClose={onClose} footer={
+      <>
+        <Button onClick={onClose}>Close</Button>
+        <Button variant="primary" onClick={save} disabled={saving || !primary || !modelId}>
+          {saving ? "Saving…" : "Save local fallback"}
+        </Button>
+      </>
+    }>
+      <Alert>{error}</Alert>
+      <p>Keep using the same chat alias. When the provider returns a retryable error such as a quota or rate-limit error, the gateway can try your local model.</p>
+      {cloudAliases.length > 0 ? (
+        <Field label="Cloud chat alias">
+          <select value={primary} onChange={(event) => setPrimary(event.target.value)}>
+            {cloudAliases.map((alias) => <option key={alias.name}>{alias.name}</option>)}
+          </select>
+        </Field>
+      ) : <p><a href="/models#cloud">Connect a cloud provider</a> and assign a chat model to an alias first.</p>}
+      {localModels.length > 0 ? (
+        <Field label="Ready local chat model">
+          <select value={modelId} onChange={(event) => setModelId(event.target.value)}>
+            {localModels.map((model) => <option key={model.id} value={model.id}>{model.served_name} · {model.server}</option>)}
+          </select>
+        </Field>
+      ) : <p>Make a chat model available under <a href="/models">Models → Local models</a> first.</p>}
+      <p className="small muted">Posterra key budgets and model permissions still apply. If a restricted key needs access to the local alias, update it under Keys and budgets.</p>
+    </Modal>
   );
 }
 

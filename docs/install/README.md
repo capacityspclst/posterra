@@ -4,14 +4,14 @@ This guide walks you through installing Posterra from nothing to a working agent
 
 ## Choose your path
 
-| You have | Follow | Time | Cluster |
-|---|---|---|---|
-| A laptop or workstation (macOS or Linux, 16 GB+ RAM) | [Laptop or workstation](local.md) | 20 to 40 min | k3d, created for you |
-| An NVIDIA DGX Spark with a free GPU | [DGX Spark](dgx-spark.md#a-spark-with-a-free-gpu) | 1 to 2 h (model download) | k3s, installed for you |
-| A DGX Spark that already runs a vLLM server | [DGX Spark](dgx-spark.md#a-spark-that-already-runs-vllm) | 20 to 40 min | k3d, created for you |
-| AKS or another Kubernetes cluster your organisation runs | [Kubernetes (enterprise)](kubernetes.md) | half a day | yours |
-
-Not sure? Start with the laptop guide. Everything you learn there carries over: every path installs the same Helm chart, and only the values file changes.
+| Where Posterra will run | Guide |
+|---|---|
+| Azure Kubernetes Service | [Guided install on AKS](guided.md#azure-kubernetes-service-aks) |
+| Amazon Elastic Kubernetes Service | [Guided install on EKS](guided.md#amazon-elastic-kubernetes-service-eks) |
+| One Linux VM | [Guided install on a Linux VM](guided.md#one-linux-vm) |
+| Another Kubernetes cluster or a customized deployment | [Advanced Kubernetes installation](kubernetes.md) |
+| A laptop or workstation | [Local development and evaluation](local.md) |
+| An NVIDIA DGX Spark | [GPU and shared-model profiles](dgx-spark.md) |
 
 ## What you end up with
 
@@ -30,7 +30,7 @@ One Kubernetes namespace (`loom`) holds about 20 pods: sign-in, Studio, the cons
 
 ## The pages in this guide
 
-1. [Laptop or workstation](local.md): the quickest way to try Posterra.
+1. [Guided installation](guided.md): set up AKS, EKS, or a single Linux VM and choose the initial password.
 2. [DGX Spark](dgx-spark.md): local GPU models, or sharing a Spark that already serves a model.
 3. [Kubernetes (enterprise)](kubernetes.md): your own cluster, TLS, Entra ID, managed databases.
 4. [First steps](first-steps.md): sign in, check health, add people, connect a cloud model, build and publish a first agent.

@@ -4,6 +4,7 @@ import Activity from "./pages/Activity";
 import Approvals from "./pages/Approvals";
 import Connections from "./pages/Connections";
 import Discovery from "./pages/Discovery";
+import Docs from "./pages/Docs";
 import { showSetup } from "./pages/Setup";
 import { CodingTools } from "./pages/CodingTools";
 import { DEMO_ONLY, isDemo, setDemo } from "./demo";
@@ -59,7 +60,8 @@ export type PageId =
   | "users"
   | "activity"
   | "discovery"
-  | "releases";
+  | "releases"
+  | "docs";
 
 const icon = (d: string) => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -158,6 +160,12 @@ const P: Record<PageId, NavPage> = {
     keywords: "board cfo monthly summary pdf print leadership",
   },
   "my-ai": { id: "my-ai", label: "My AI", icon: icon("M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0"), keywords: "me my usage keys" },
+  docs: {
+    id: "docs",
+    label: "Docs",
+    icon: icon("M4 19V5a2 2 0 0 1 2-2h14v18H6a2 2 0 0 1 0-4h14M8 7h8M8 11h8"),
+    keywords: "documentation help getting started setup guide entra microsoft graph",
+  },
   releases: {
     id: "releases",
     label: "Releases",
@@ -167,7 +175,7 @@ const P: Record<PageId, NavPage> = {
 };
 
 export const SECTIONS: { label: string; pages: PageId[] }[] = [
-  { label: "Overview", pages: ["home", "report", "copilot", "my-ai"] },
+  { label: "Overview", pages: ["home", "report", "copilot", "my-ai", "docs"] },
   { label: "Visibility", pages: ["estate", "usage", "ledger", "value", "finops", "savings"] },
   { label: "Governance", pages: ["policies", "inventory", "approvals", "key-governance", "compliance", "discovery"] },
   { label: "Build", pages: ["models", "gateway", "studio", "connections"] },
@@ -190,12 +198,12 @@ const sectionOf = (id: PageId) => SECTIONS.find((s) => s.pages.includes(id))?.la
 // Platform admins see everything except legal discovery; compliance officers
 // see legal discovery and compliance, and reviewers see Approvals (and only
 // those, unless they're also admins). Everyone who can open the console sees
-// Releases and My AI.
+// Releases, Docs and My AI.
 function allowed(me: Me | null): PageId[] {
   const all = Object.keys(P) as PageId[];
   if (!me) return all.filter((p) => p !== "discovery");
   return all.filter((p) =>
-    p === "releases" || p === "my-ai"
+    p === "releases" || p === "my-ai" || p === "docs"
       ? true
       : p === "discovery"
         ? me.is_compliance
@@ -434,12 +442,15 @@ export default function App() {
     return (
       <main>
         <nav className="row" aria-label="Posterra pages">
-          <a href="/my-ai" aria-current={page !== "releases" ? "page" : undefined}>My AI</a>
+          <a href="/my-ai" aria-current={page === "my-ai" ? "page" : undefined}>My AI</a>
           <a href="/releases" aria-current={page === "releases" ? "page" : undefined}>
             Releases {betaPages.has("releases") && <BetaBadge />}
           </a>
+          <a href="/docs" aria-current={page === "docs" ? "page" : undefined}>Docs</a>
         </nav>
-        {page === "releases" ? (
+        {page === "docs" ? (
+          <Docs />
+        ) : page === "releases" ? (
           <Releases />
         ) : (
           <>
@@ -520,6 +531,10 @@ export default function App() {
             <span className="search-text">Go to a page or tool…</span>
             <kbd>Ctrl K</kbd>
           </button>
+          <a className="top-btn" href="/docs#install" aria-label="Install guide" title="Install guide">
+            {P.docs.icon}
+            <span className="top-label">Install guide</span>
+          </a>
           {tools.length > 0 && (
             <div className="menu-wrap" ref={toolsRef}>
               <button className="top-btn" onClick={() => setToolsMenu((v) => !v)} aria-expanded={toolsMenu} aria-haspopup="menu">
@@ -633,6 +648,7 @@ export default function App() {
               {page === "activity" && <Activity />}
               {page === "discovery" && <Discovery />}
               {page === "releases" && <Releases />}
+              {page === "docs" && <Docs />}
             </>
           )}
         </main>

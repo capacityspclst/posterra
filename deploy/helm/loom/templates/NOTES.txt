@@ -14,14 +14,18 @@ Open:
 {{- end }}
 {{- end }}
 
+{{- if .Values.keycloak.users.admin.bootstrapPasswordSecret }}
+Posterra sign-in: {{ .Values.keycloak.users.admin.username }} with the password chosen during setup.
+{{- else }}
 Credentials (generated on first install):
   kubectl -n {{ .Release.Namespace }} get secret {{ include "loom.secretName" . }} -o go-template='{{"{{"}}range $k, $v := .data{{"}}"}}{{"{{"}}$k{{"}}"}}: {{"{{"}}$v | base64decode{{"}}"}}{{"{{"}}"\n"{{"}}"}}{{"{{"}}end{{"}}"}}'
 
   Posterra sign-in:  {{ .Values.keycloak.users.admin.username }} / loom-admin-password, {{ .Values.keycloak.users.builder.username }} / loom-builder-password
   Langflow:      {{ .Values.langflow.superuser }} / langflow-superuser-password  (second login until the Phase 1 fork adds SSO)
   Gateway UI:    admin / litellm-master-key
+{{- end }}
 
 Model aliases: {{ range .Values.models.aliases }}{{ .name }} ({{ .provider }}: {{ .model }}) {{ end }}
 
-Check everything end to end:
+Check the installation:
   helm test {{ .Release.Name }} -n {{ .Release.Namespace }} --logs

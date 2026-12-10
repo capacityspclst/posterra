@@ -199,6 +199,46 @@ async def test_discovery_parsers():
 
 
 # ------------------------------------------------------------------ providers API
+async def test_guided_local_fallback_creates_and_reuses_alias(env):
+    client, fake = env
+    async with db.sessions()() as session:
+        session.add_all(
+            [
+                db.ModelServer(id="cloud", name="Cloud", kind="cloud"),
+                db.ModelServer(id="local", name="Local", kind="ollama", url="http://ollama:11434"),
+            ]
+        )
+        await session.flush()
+        session.add_all(
+            [
+                db.ProviderConfig(server_id="cloud", provider="openai"),
+                db.Model(id="chat-cloud", server_id="cloud", source="gpt", served_name="gpt", type="chat"),
+                db.Model(id="chat-local", server_id="local", source="qwen", served_name="qwen", type="chat"),
+                db.Model(id="embed-local", server_id="local", source="embed", served_name="embed", type="embedding"),
+                db.Alias(name="agent-default", type="chat", model_ids=["chat-cloud"], fallbacks=["other-local"]),
+                db.Alias(name="other-local", type="chat", model_ids=["chat-local"], fallbacks=["retired"]),
+                db.Alias(name="agent-default-local", type="chat", model_ids=["chat-cloud"]),
+            ]
+        )
+        await session.commit()
+
+    url = "/api/gateway/aliases/agent-default/local-fallback"
+    for model in ("chat-cloud", "embed-local", "missing"):
+        r = await client.post(url, json={"model_id": model})
+        assert r.status_code == 400, r.text
+
+    for _ in range(2):
+        r = await client.post(url, json={"model_id": "chat-local"})
+        assert r.status_code == 200, r.text
+        assert r.json() == {"fallback": "agent-default-local-2"}
+        assert fake.fallbacks == [{"agent-default": ["agent-default-local-2", "other-local"]}]
+
+    route = next(d for d in fake.deployments if d["model_name"] == "agent-default-local-2")
+    assert route["model_info"]["loom_model_id"] == "chat-local"
+    assert route["litellm_params"]["model"] == "ollama_chat/qwen"
+    assert (await client.get("/api/gateway")).json()["aliases"][0]["models"][0]["id"] == "chat-cloud"
+
+
 async def test_provider_lifecycle(env, monkeypatch):
     client, fake = env
 
