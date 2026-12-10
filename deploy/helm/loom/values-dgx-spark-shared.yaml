@@ -62,7 +62,13 @@ langflow:
   resources:
     requests: { cpu: 500m, memory: 2Gi }
     limits: { memory: 8Gi }
+oauth2Proxy:
+  gatewayUpstreamTimeout: 1810s
+
 litellm:
+  router:
+    # Long drafting stages can exceed LiteLLM's general 300-second timeout.
+    timeout: 1800
   resources:
     requests: { cpu: 500m, memory: 1Gi }
     limits: { memory: 4Gi }
