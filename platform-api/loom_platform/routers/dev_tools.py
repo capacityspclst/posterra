@@ -273,15 +273,10 @@ async def revoke_key(
 async def principal_for_key(session: AsyncSession, settings: Settings, key: str) -> Principal | None:
     """Who a coding-tools key belongs to, for the Connector Hub's MCP server.
     Only live, unexpired coding-tools keys count."""
-    k = (
-        await session.scalars(
-            select(ApiKey).where(
-                ApiKey.key_token == key_token(key), ApiKey.owner_type == "user", ApiKey.name == KEY_NAME
-            )
-        )
-    ).first()
-    exp = aware(k.expires_at) if k else None
-    if k is None or k.status != "active" or (exp and exp <= now()):
+    from ..ide import coding_key, key_problem
+
+    k = await coding_key(session, key)
+    if k is None or key_problem(k):
         return None
     return Principal(
         sub=f"key:{k.lineage_id or k.id}",

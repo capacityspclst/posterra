@@ -256,9 +256,10 @@ TEMPLATES: list[dict[str, Any]] = [
         "id": "block-secrets",
         "name": "Block secrets",
         "description": (
-            "Stop any model call or connector action that contains an API key, token, private key or password."
+            "Stop any model call, connector action or coding-agent action that contains an API key, "
+            "token, private key or password."
         ),
-        "points": ["connector", "gateway"],
+        "points": ["connector", "gateway", "ide"],
         "rego": """# input.detections.secrets counts each kind of secret found in the request.
 deny contains sprintf("contains a secret (%s)", [kind]) if {
 \tsome kind, n in input.detections.secrets
@@ -366,15 +367,66 @@ deny contains sprintf("%s can't make changes in %s", [input.workspace, input.con
 """,
     },
     {
+        "id": "ide-risky-commands",
+        "name": "Coding agents: no risky commands",
+        "description": (
+            "Stop coding agents from force-pushing, deleting from the root or home folder, piping downloads "
+            "into a shell, or changing cloud resources. Edit the list."
+        ),
+        "points": ["ide"],
+        "rego": """# input.kind: command, read, write, mcp, fetch or browser. input.command is the full command line.
+risky := {
+	"force-pushes to git": `git\\s+push\\s+.*(--force|-f\\b)`,
+	"deletes from the root or home folder": `rm\\s+-[a-zA-Z]*r[a-zA-Z]*f?\\s+(/|~|\\$HOME)(\\s|$)`,
+	"runs a downloaded script": `(curl|wget)[^|]*\\|\\s*(sudo\\s+)?(ba|z)?sh`,
+	"changes cloud resources": `\\b(terraform\\s+(apply|destroy)|kubectl\\s+delete|aws\\s+\\S+\\s+delete)`,
+}
+
+deny contains sprintf("this command %s", [what]) if {
+	input.kind == "command"
+	some what, pattern in risky
+	regex.match(pattern, input.command)
+}
+""",
+    },
+    {
+        "id": "ide-stay-in-workspace",
+        "name": "Coding agents: stay in the workspace",
+        "description": "Coding agents may only write files inside the folder the developer opened.",
+        "points": ["ide"],
+        "rego": """deny contains sprintf("writes outside the workspace (%s)", [input.path]) if {
+	input.kind == "write"
+	input.outside_workspace
+}
+""",
+    },
+    {
+        "id": "ide-mcp-allowed-tools",
+        "name": "Coding agents: approved MCP servers only",
+        "description": "Coding agents may only call tools on the listed MCP servers. Edit the list.",
+        "points": ["ide"],
+        "rego": """# input.tool is server/tool, for example posterra/servicenow.search_incidents
+allowed := {"posterra", "github"}
+
+deny contains sprintf("%s isn't an approved MCP server", [server]) if {
+	input.kind == "mcp"
+	server := split(input.tool, "/")[0]
+	not server in allowed
+}
+""",
+    },
+    {
         "id": "blank",
         "name": "Blank policy",
         "description": "Start from nothing.",
         "points": ["gateway"],
-        "rego": """# input: point (gateway|connector), user, workspace, key, agent, text,
+        "rego": """# input: point (gateway|connector|ide), user, workspace, key, agent, text,
 # detections {pii, secrets, jailbreak {score, signals}}
 # gateway: model, model_location (local|cloud), providers, call_type
 # connector: connection, connector, action, access (read|write),
 #   via (flow|mcp|console), agent_stage (published|draft)
+# ide: kind (command|read|write|mcp|fetch|browser), command, path,
+#   outside_workspace, tool (server/tool), url, client
 deny contains "reason" if {
 \tfalse
 }
@@ -413,5 +465,26 @@ CONNECTOR_EXAMPLE = {
     "via": "flow",
     "agent_stage": "published",
     "text": '{"object": "Opportunity", "id": "006xx0000001", "fields": {"StageName": "Closed Won"}}',
+    "detections": {"pii": {}, "secrets": {}, "jailbreak": {"score": 0.0, "signals": []}},
+}
+
+IDE_EXAMPLE = {
+    "point": "ide",
+    "user": "dana",
+    "workspace": "payments-service",
+    "key": "",
+    "agent": "",
+    "model": "",
+    "model_location": "",
+    "providers": [],
+    "call_type": "",
+    "kind": "command",
+    "command": "git push --force origin main",
+    "path": "",
+    "outside_workspace": False,
+    "tool": "",
+    "url": "",
+    "client": "claude-code-hook",
+    "text": "git push --force origin main",
     "detections": {"pii": {}, "secrets": {}, "jailbreak": {"score": 0.0, "signals": []}},
 }

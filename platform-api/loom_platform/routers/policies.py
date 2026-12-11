@@ -23,7 +23,7 @@ from .. import audit
 from ..auth import Principal, require_admin, require_internal
 from ..db import Policy, PolicyDecision, get_session, now
 from ..policy import detect, service
-from ..policy.engine import CONNECTOR_EXAMPLE, INPUT_EXAMPLE, TEMPLATES, Opa, PolicyError
+from ..policy.engine import CONNECTOR_EXAMPLE, IDE_EXAMPLE, INPUT_EXAMPLE, TEMPLATES, Opa, PolicyError
 
 router = APIRouter(tags=["policies"])
 
@@ -134,6 +134,7 @@ async def overview(
         "templates": TEMPLATES,
         "input_example": INPUT_EXAMPLE,
         "connector_example": CONNECTOR_EXAMPLE,
+        "ide_example": IDE_EXAMPLE,
     }
 
 
@@ -153,7 +154,7 @@ class PolicyIn(BaseModel):
     points: list[str] | None = None
 
 
-Points = list[Annotated[str, Field(pattern="^(gateway|connector)$")]]
+Points = list[Annotated[str, Field(pattern="^(gateway|connector|ide)$")]]
 
 
 class PolicyPatch(BaseModel):
@@ -173,7 +174,7 @@ async def create_policy(
         raise HTTPException(400, "Unknown template.")
     rego = body.rego or (tpl["rego"] if tpl else "")
     if body.points and any(x not in service.POINTS for x in body.points):
-        raise HTTPException(400, "Points are gateway and connector.")
+        raise HTTPException(400, "Points are gateway, connector and ide.")
     if not rego.strip():
         raise HTTPException(400, "Write the policy or pick a template.")
     base = _slug(body.name)
@@ -253,7 +254,8 @@ async def try_policy(
     p = await _get(session, policy_id)
     rego = p.draft if body.draft is None else body.draft
     await _compile(policy_id, rego)
-    base = CONNECTOR_EXAMPLE if body.input.get("point") == "connector" else INPUT_EXAMPLE
+    point = body.input.get("point")
+    base = CONNECTOR_EXAMPLE if point == "connector" else IDE_EXAMPLE if point == "ide" else INPUT_EXAMPLE
     raw = {**base, **body.input}
     inp = service.build_input(
         **{
@@ -268,9 +270,11 @@ async def try_policy(
                 "model_location",
                 "call_type",
                 *service.CONNECTOR_FIELDS,
+                *service.IDE_FIELDS,
             )
         },
         providers=list(raw.get("providers") or []),
+        outside_workspace=raw.get("outside_workspace") in (True, "true", "1", 1),
         text=str(raw.get("text") or ""),
     )
     try:

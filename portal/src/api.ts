@@ -755,7 +755,8 @@ export interface Ledger {
 // ---------------------------------------------------------------- Policies
 export type PolicyMode = "draft" | "monitor" | "enforce" | "off";
 // gateway: model calls. connector: Connector Hub actions (Studio agents, MCP clients, console).
-export type PolicyPoint = "gateway" | "connector";
+// ide: what a coding agent is about to do (commands, file writes, MCP tools), checked through /api/ide/actions/check.
+export type PolicyPoint = "gateway" | "connector" | "ide";
 
 export interface PolicyReplay {
   status?: "running" | "done" | "failed";
@@ -839,6 +840,7 @@ export interface PoliciesOverview {
   templates: { id: string; name: string; description: string; rego: string; points: PolicyPoint[] }[];
   input_example: Record<string, unknown>;
   connector_example: Record<string, unknown>;
+  ide_example?: Record<string, unknown>;
 }
 
 export interface PolicyTry {
@@ -853,6 +855,7 @@ export type InventoryKind =
   | "studio"
   | "app"
   | "mcp"
+  | "ide"
   | "foundry"
   | "copilot-studio"
   | "salesforce"

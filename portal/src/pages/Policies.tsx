@@ -1,5 +1,6 @@
 // Policies: Rego policies checked by the gateway before every model call and
-// by the Connector Hub before every action (Studio agents, MCP clients).
+// by the Connector Hub before every action (Studio agents, MCP clients), and
+// by coding agents before they run a command or write a file (/api/ide/actions/check).
 // Write one, try it on a sample, replay it on past calls, then publish it to
 // monitor (log only) or enforce.
 import { useEffect, useState } from "react";
@@ -12,14 +13,16 @@ const STARTER_GUARDRAILS = ["block-secrets", "no-personal-data-to-cloud", "block
 const MODE_LABEL: Record<PolicyMode, string> = { draft: "Draft", monitor: "Monitoring", enforce: "Enforcing", off: "Off" };
 const MODE_TONE: Record<PolicyMode, "ok" | "warn" | "info" | "muted"> = { draft: "muted", monitor: "info", enforce: "ok", off: "muted" };
 
-const POINT_LABEL: Record<PolicyPoint, string> = { gateway: "Model calls", connector: "Connector actions" };
+const POINTS = ["gateway", "connector", "ide"] as const;
+const POINT_LABEL: Record<PolicyPoint, string> = { gateway: "Model calls", connector: "Connector actions", ide: "Coding agent actions" };
 const POINT_HINT: Record<PolicyPoint, string> = {
   gateway: "Every chat call through the gateway, from people, apps and agents.",
   connector: "Every Connector Hub action, from Studio agents, MCP clients and the console.",
+  ide: "Commands, file writes, MCP tools and web fetches that coding agents ask Posterra about before they run them.",
 };
 
 function pointsText(points: PolicyPoint[]) {
-  return (["gateway", "connector"] as const)
+  return POINTS
     .filter((x) => points.includes(x))
     .map((x) => POINT_LABEL[x])
     .join(" and ");
@@ -61,7 +64,7 @@ export default function Policies() {
     <div className="stack">
       <PageHeader
         title="Policies"
-        lead="Review and test rules that monitor, block, or redact model calls and connector actions."
+        lead="Review and test rules that monitor, block, or redact model calls, connector actions and coding agent actions."
         actions={
           <Button variant="primary" onClick={() => setCreating("")} disabled={!d}>
             New policy
@@ -213,7 +216,7 @@ export default function Policies() {
                       <span className="small">{x.reasons.join(", ")}</span>
                     </td>
                     <td className="small">{[x.workspace, x.user || x.key, x.agent].filter(Boolean).join(" / ")}</td>
-                    <td className="small mono">{x.point === "connector" ? x.target : x.model}</td>
+                    <td className="small mono">{x.point === "gateway" ? x.model : x.target}</td>
                   </tr>
                 ))}
               </tbody>
@@ -400,7 +403,7 @@ function Editor({ id, overview, onBack }: { id: string; overview: PoliciesOvervi
               {p.unpublished_changes && p.version > 0 && " The draft below has changes that aren't live yet."}
             </span>
           </div>
-          <p className="muted small">Monitoring logs what this policy would do. Enforcement can block model calls or connector actions, and can redact model calls.</p>
+          <p className="muted small">Monitoring logs what this policy would do. Enforcement can block model calls, connector actions and coding agent actions, and can redact model calls.</p>
         </Card>
       )}
 
@@ -417,7 +420,7 @@ function Editor({ id, overview, onBack }: { id: string; overview: PoliciesOvervi
             <legend className="small" style={{ fontWeight: 600, marginBottom: 4 }}>
               Applies to
             </legend>
-            {(["gateway", "connector"] as const).map((x) => (
+            {POINTS.map((x) => (
               <label key={x} title={POINT_HINT[x]}>
                 <input
                   type="checkbox"
@@ -444,12 +447,23 @@ function Editor({ id, overview, onBack }: { id: string; overview: PoliciesOvervi
             detected types (model calls only). The input has <code>point</code>, the caller, the text, and <code>detections</code> (counts of personal data,
             secrets and a jailbreak score). Model calls add the model and where it runs (<code>model_location</code>). Connector actions add{" "}
             <code>connection</code>, <code>connector</code>, <code>action</code>, <code>access</code> (read or write), <code>via</code> (flow, mcp or console)
-            and <code>agent_stage</code>, and the text is the action&apos;s arguments.
+            and <code>agent_stage</code>, and the text is the action&apos;s arguments. Coding agent actions add <code>kind</code> (command, read, write,
+            mcp, fetch or browser), <code>command</code>, <code>path</code>, <code>outside_workspace</code>, <code>tool</code> (server/tool),{" "}
+            <code>url</code> and <code>client</code>.
           </p>
         </Card>
       )}
 
-      {p && <TryIt id={id} draft={text} example={overview.input_example} connectorExample={overview.connector_example} initial={pts[0]} />}
+      {p && (
+        <TryIt
+          id={id}
+          draft={text}
+          example={overview.input_example}
+          connectorExample={overview.connector_example}
+          ideExample={overview.ide_example ?? {}}
+          initial={pts[0]}
+        />
+      )}
 
       {p && (
         <Card
@@ -534,18 +548,37 @@ function Editor({ id, overview, onBack }: { id: string; overview: PoliciesOvervi
 }
 
 const CONNECTOR_FIELDS = ["connection", "action", "access", "via", "agent_stage"] as const;
+const IDE_FIELDS = ["kind", "command", "path", "tool", "url", "client", "workspace"] as const;
+const IDE_KIND_LABEL: Record<string, string> = {
+  command: "Run a command",
+  write: "Write a file",
+  read: "Read a file",
+  mcp: "Call an MCP tool",
+  fetch: "Fetch a web page",
+  browser: "Open a browser",
+};
+
+// What a coding agent's action is about: the text that detections and policies see.
+function ideText(v: Record<string, string>) {
+  if (v.kind === "command") return v.command;
+  if (v.kind === "mcp") return v.tool;
+  if (v.kind === "fetch" || v.kind === "browser") return v.url;
+  return v.path;
+}
 
 function TryIt({
   id,
   draft,
   example,
   connectorExample,
+  ideExample,
   initial,
 }: {
   id: string;
   draft: string;
   example: Record<string, unknown>;
   connectorExample: Record<string, unknown>;
+  ideExample: Record<string, unknown>;
   initial: PolicyPoint;
 }) {
   const [point, setPoint] = useState<PolicyPoint>(initial);
@@ -558,14 +591,25 @@ function TryIt({
   const [conn, setConnInput] = useState<Record<string, string>>(
     Object.fromEntries(["text", "workspace", "connector", ...CONNECTOR_FIELDS].map((k) => [k, String(connectorExample[k] ?? "")])),
   );
-  const v = point === "gateway" ? model : conn;
-  const set = (k: string, value: string) => (point === "gateway" ? setModelInput({ ...model, [k]: value }) : setConnInput({ ...conn, [k]: value }));
+  const [ideIn, setIdeInput] = useState<Record<string, string>>({
+    ...Object.fromEntries(IDE_FIELDS.map((k) => [k, String(ideExample[k] ?? "")])),
+    kind: String(ideExample.kind ?? "command"),
+    outside_workspace: ideExample.outside_workspace ? "true" : "",
+  });
+  const v = point === "gateway" ? model : point === "ide" ? ideIn : conn;
+  const set = (k: string, value: string) =>
+    point === "gateway"
+      ? setModelInput({ ...model, [k]: value })
+      : point === "ide"
+        ? setIdeInput({ ...ideIn, [k]: value })
+        : setConnInput({ ...conn, [k]: value });
   const [result, setResult] = useState<PolicyTry | null>(null);
   const [error, setError] = useState("");
   const run = async () => {
     setError("");
     try {
-      setResult(await api.post<PolicyTry>(`/api/policies/${id}/try`, { draft, input: { ...v, point } }));
+      const input = point === "ide" ? { ...v, text: ideText(v), outside_workspace: v.outside_workspace === "true", point } : { ...v, point };
+      setResult(await api.post<PolicyTry>(`/api/policies/${id}/try`, { draft, input }));
     } catch (e) {
       setError((e as Error).message);
       setResult(null);
@@ -589,22 +633,68 @@ function TryIt({
           >
             <option value="gateway">A model call</option>
             <option value="connector">A connector action</option>
+            <option value="ide">A coding agent action</option>
           </select>
           <Button onClick={run}>Run</Button>
         </span>
       }
     >
       <Alert>{error}</Alert>
-      <Field label={point === "gateway" ? "Prompt" : "Arguments (JSON)"}>
-        <textarea
-          value={v.text}
-          onChange={(e) => set("text", e.target.value)}
-          rows={3}
-          style={{ width: "100%" }}
-          className={point === "gateway" ? undefined : "mono"}
-        />
-      </Field>
-      {point === "gateway" ? (
+      {point === "ide" ? (
+        <div className="form-grid">
+          <Field label="The agent wants to">
+            <select value={v.kind} onChange={(e) => set("kind", e.target.value)}>
+              {Object.entries(IDE_KIND_LABEL).map(([k, label]) => (
+                <option key={k} value={k}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </Field>
+          {v.kind === "command" ? (
+            <Field label="Command">
+              <input className="mono" value={v.command} onChange={(e) => set("command", e.target.value)} />
+            </Field>
+          ) : v.kind === "mcp" ? (
+            <Field label="Tool (server/tool)">
+              <input className="mono" value={v.tool} onChange={(e) => set("tool", e.target.value)} />
+            </Field>
+          ) : v.kind === "fetch" || v.kind === "browser" ? (
+            <Field label="Address">
+              <input className="mono" value={v.url} onChange={(e) => set("url", e.target.value)} />
+            </Field>
+          ) : (
+            <Field label="File">
+              <input className="mono" value={v.path} onChange={(e) => set("path", e.target.value)} />
+            </Field>
+          )}
+          {(v.kind === "write" || v.kind === "read") && (
+            <Field label="Where">
+              <select value={v.outside_workspace} onChange={(e) => set("outside_workspace", e.target.value)}>
+                <option value="">Inside the workspace</option>
+                <option value="true">Outside the workspace</option>
+              </select>
+            </Field>
+          )}
+          <Field label="Workspace (folder or repository)">
+            <input value={v.workspace} onChange={(e) => set("workspace", e.target.value)} />
+          </Field>
+          <Field label="Client">
+            <input value={v.client} onChange={(e) => set("client", e.target.value)} />
+          </Field>
+        </div>
+      ) : (
+        <Field label={point === "gateway" ? "Prompt" : "Arguments (JSON)"}>
+          <textarea
+            value={v.text}
+            onChange={(e) => set("text", e.target.value)}
+            rows={3}
+            style={{ width: "100%" }}
+            className={point === "gateway" ? undefined : "mono"}
+          />
+        </Field>
+      )}
+      {point === "ide" ? null : point === "gateway" ? (
         <div className="form-grid">
           <Field label="Model alias">
             <input value={v.model} onChange={(e) => set("model", e.target.value)} />
@@ -686,8 +776,8 @@ function ReplayResult({ r, stale }: { r: PolicyReplay; stale: boolean }) {
   if (!r.status)
     return (
       <Empty>
-        Not replayed yet. A replay runs this draft on past model calls (from the legal record) and connector actions (from the Connector Hub&apos;s call log)
-        and shows what it would have blocked or redacted. Nothing is changed.
+        Not replayed yet. A replay runs this draft on past model calls (from the legal record), connector actions (from the Connector Hub&apos;s call log)
+        and coding agent actions, and shows what it would have blocked or redacted. Nothing is changed.
       </Empty>
     );
   if (r.status === "running") return <p className="small">Replaying the last {r.days} days…</p>;
@@ -718,6 +808,7 @@ function ReplayResult({ r, stale }: { r: PolicyReplay; stale: boolean }) {
         {r.capped && " Only the newest calls up to the replay limit were checked."}
         {r.points?.includes("connector") &&
           " The connector call log keeps no arguments, so checks on text and detections don't fire on past connector actions; checks on who called what do."}
+        {r.points?.includes("ide") && " Secrets are removed from coding agent actions before they are kept, so checks on secrets don't fire on past ones."}
       </p>
       {r.reasons?.length || r.entities?.length ? (
         <div className="grid grid-2">
@@ -768,10 +859,12 @@ function ReplayResult({ r, stale }: { r: PolicyReplay; stale: boolean }) {
             <tbody>
               {r.examples.slice(0, 50).map((e) => (
                 <tr key={`${e.source}-${e.record_id}`}>
-                  <td className="mono small">{e.source === "connector" ? `${e.via ?? "action"} #${e.record_id}` : e.record_id}</td>
+                  <td className="mono small">
+                    {e.source === "connector" ? `${e.via ?? "action"} #${e.record_id}` : e.source === "ide" ? `action #${e.record_id}` : e.record_id}
+                  </td>
                   <td className="small">{when(e.at)}</td>
                   <td className="small">{[e.workspace, e.user || e.key, e.agent].filter(Boolean).join(" / ")}</td>
-                  <td className="small mono">{e.source === "connector" ? e.target : e.model}</td>
+                  <td className="small mono">{e.source === "gateway" ? e.model : e.target}</td>
                   <td className="small">{e.deny.length ? `block: ${e.deny.join("; ")}` : `redact ${e.redact.join(", ")}`}</td>
                 </tr>
               ))}

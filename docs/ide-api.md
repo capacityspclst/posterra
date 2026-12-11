@@ -1,0 +1,115 @@
+# Coding agents API
+
+Coding agents and IDE extensions use this API to read their setup from Posterra and ask before they act. The clients include the Posterra VS Code extension, the Claude Code hook, Posterra's own agent harness and any other agent. They sign in with one thing: the developer's Posterra **coding-tools key** (requested on **My AI**, see [Coding tools](coding-tools.md)).
+
+The API is **vendor-agnostic** ([ADR-0022](adr/0022-vendor-agnostic-coding-agents.md)). Whatever model provider is behind the gateway (a local vLLM model, a cloud provider or several), clients see the same things:
+
+- **Model aliases** such as `agent-default`, which name a role. Clients never see a vendor's model name.
+- **What each alias can do**, so a client can adapt to it.
+- The gateway's OpenAI-compatible address and the Connector Hub's MCP address.
+
+This is the server side of step 2 in [vscode-extension.md](vscode-extension.md).
+
+## Where to call it
+
+Both client endpoints are served on the **gateway's address**, the same one the agent already uses for model calls. A client therefore needs only the gateway URL and the key. The gateway's sign-in proxy forwards `/api/ide/` to the Platform API. It lets exactly two routes through without a browser sign-in: `GET /api/ide/config` and `POST /api/ide/actions/check`. The Platform API then checks the key on every call.
+
+Send the key as `Authorization: Bearer sk-…`. Also send `X-Posterra-Client: <name>/<version>` (for example `posterra-vscode/0.1.0` or `claude-code-hook/0.1.0`). The name appears in the agent inventory and on each checked action.
+
+| Answer | When |
+|---|---|
+| 401 | No key; not a coding-tools key; or expired or revoked |
+| 403 | The key is switched off (agent inventory kill switch, leaver freeze or an admin block). Stop and tell the developer. |
+
+## GET /api/ide/config
+
+Everything a client needs. Read it again every `refresh_seconds` (60 by default, `LOOM_IDE_REFRESH_SECONDS`).
+
+```json
+{
+  "version": 1,
+  "user": "dana",
+  "gateway": {
+    "url": "https://gateway.example.com",
+    "openai_base_url": "https://gateway.example.com/v1",
+    "mcp_url": "https://connectors.example.com/mcp"
+  },
+  "models": [
+    {
+      "alias": "agent-default",
+      "type": "chat",
+      "description": "Everyday coding",
+      "location": "cloud",
+      "context_window": 131072,
+      "max_output_tokens": 64000,
+      "tool_calling": true,
+      "vision": null,
+      "reasoning": null,
+      "input_cost_per_mtok": 3.0,
+      "output_cost_per_mtok": 15.0,
+      "agent_check": {"ok": true, "at": "2026-12-11T10:00:00Z"}
+    }
+  ],
+  "defaults": {"plan": "agent-reasoning", "act": "agent-default", "fast": "agent-fast"},
+  "rules": "Use the payments style guide …",
+  "actions": {"check": true, "url": "https://gateway.example.com/api/ide/actions/check", "fail": "open"},
+  "budget": {"limit_usd": 40, "period": "30d", "spent_usd": 4.25, "resets_at": "2027-01-01T00:00:00Z"},
+  "key": {"hint": "sk-...6789", "expires_at": null},
+  "refresh_seconds": 60
+}
+```
+
+- **models** are the aliases on the key. `location` is `local` (the organisation's own servers), `cloud` or empty if unknown; provider names aren't included. A capability is `null` when Posterra doesn't know it. Treat `null` as "don't rely on it".
+- **defaults** says which alias to use for each role: `plan` (thinking and planning), `act` (editing and running tools) and `fast` (small, quick calls). An admin picks them. Otherwise Posterra uses `agent-reasoning`, `agent-default` and `agent-fast` when the key has them, and falls back to the `act` alias.
+- **rules** are the organisation's instructions for coding agents. Add them to the agent's system prompt or rules file.
+- **actions.check** is `true` when a live policy applies to coding agent actions. Clients may skip checks while it's `false`. **actions.fail** says what to do when Posterra can't answer a check: `open` (go ahead) or `closed` (don't).
+- **budget** comes from the gateway. `spent_usd` is `null` if the gateway didn't answer.
+
+### What each alias can do
+
+For each alias, Posterra works out its capabilities from the models behind it. A call can land on any of those models, so it takes the smallest context window, counts a capability only if every model has it, and takes the highest price. Sources, from strongest to weakest:
+
+1. **What an admin set** for the alias.
+2. **The last agent check** (tool calling only).
+3. **What the gateway knows** about the model: context window, output limit, tool calling, vision, reasoning and price.
+4. **How Posterra deployed it:** a vLLM model's `max_model_len`, and tool calling when it runs with a tool-call parser.
+
+## POST /api/ide/actions/check
+
+Ask before acting. Policies at the **Coding agent actions** point decide ([Policies](policies.md)).
+
+```json
+{"kind": "command", "command": "git push --force origin main", "workspace": "payments-service"}
+```
+
+| Field | Use |
+|---|---|
+| `kind` | `command`, `read`, `write`, `mcp`, `fetch` or `browser` |
+| `command` | The full command line (`command`) |
+| `path`, `outside_workspace` | The file, and whether it is outside the folder the developer opened (`read`, `write`) |
+| `tool`, `arguments` | `server/tool` and its arguments as JSON text (`mcp`). Arguments are checked for secrets and personal data, never stored. |
+| `url` | The address (`fetch`, `browser`) |
+| `workspace` | The folder or repository name |
+
+The answer is `{"decision": "allow" | "deny", "reasons": [...], "id": 123}`. On `deny`, don't run the action and show the reasons. Policies in monitor mode never deny; they only log what they would have done. A `503` means the policy engine couldn't answer, and the client then follows `actions.fail`.
+
+Posterra keeps each checked action for replay, for `LOOM_IDE_ACTION_DAYS` (90 by default). It stores the kind, the command, path, tool or URL (with secrets replaced), the decision, the client, the person and the workspace. Policy decisions appear on the Policies page like the others.
+
+## For platform admins
+
+| Endpoint | Does |
+|---|---|
+| `GET /api/ide/settings` | Rules, role defaults, fail mode, each chat alias's capabilities, and the clients that have checked in |
+| `PUT /api/ide/settings` | Set `rules` (up to 20,000 characters), `defaults` (`plan`, `act`, `fast`: chat aliases) and `fail` (`open` or `closed`). Audited as `ide.settings`. |
+| `PUT /api/ide/aliases/{alias}/capabilities` | Set what an alias can do. Fields left out go back to what Posterra works out. Audited as `ide.capabilities`. |
+| `POST /api/ide/aliases/{alias}/agent-check` | Runs a test through the gateway: the model must call a tool with valid JSON arguments, then use the tool's result in its answer. This is the round trip a coding agent depends on, and where many local models fail. The result sets `tool_calling` unless an admin set it. Audited as `ide.agent_check`. |
+
+Every client that reads its config or checks an action joins the **agent inventory** as a **Coding agent**: one entry per developer's key, listing the clients they use. Its spend and calls come from the key. **Switch off** blocks the key at the gateway: model calls stop, and `/api/ide/config` answers 403, so the extension stops at its next refresh.
+
+## Not yet
+
+- A console page for these settings (the API is ready).
+- The Posterra VS Code companion extension and a Claude Code `PreToolUse` hook that calls `/api/ide/actions/check`.
+- Posterra's own agent harness, built on this API with the OpenAI-compatible chat format and MCP tools only.
+- An `ask` decision (confirm with the developer) next to `allow` and `deny`.
+- Sign-in from the IDE without a key (Keycloak device code) and short-lived session keys (`POST /api/ide/session` in the original plan).

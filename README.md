@@ -244,7 +244,8 @@ Start with the [contributor guide](CONTRIBUTING.md) for a lightweight setup with
 | [Feature validation](docs/feature-validation.md) | Verified workflows, Beta status and remaining checks |
 | 🗺️ [Delivery plan](docs/mvp-plan.md) | Phases, scope and exit checks |
 | 🧾 [Decision records](docs/adr/) | 20 ADRs, from the builder choice to the licence and the VS Code extension |
-| 🧩 [Posterra Code](docs/vscode-extension.md) | Plan for a VS Code coding agent on Posterra, based on Cline |
+| 🧩 [Posterra Code](docs/vscode-extension.md) | Plan for Posterra in VS Code: a companion extension, then Posterra's own agent harness |
+| 🧑‍💻 [Coding agents API](docs/ide-api.md) | Setup, alias capabilities and action checks for coding agents, with one Posterra key |
 | 💼 [Posterra Enterprise](docs/enterprise.md) | Candidate paid features, each checked against upstream licences |
 | 🔌 [Connectors](docs/connectors/README.md) | Microsoft Graph, ServiceNow, Workday, Salesforce, REST and MCP |
 | [Guided install](docs/install/guided.md) | AKS, EKS and a Linux VM with a password you choose at setup |

@@ -39,7 +39,7 @@ async def _targets(session: AsyncSession, r: InventoryAgent) -> tuple[Agent | No
     ref = r.id.split(":", 1)[1]
     if r.kind == "studio":
         return await session.get(Agent, ref), []
-    if r.kind == "app":
+    if r.kind in ("app", "ide"):
         keys = (await session.scalars(select(ApiKey).where((ApiKey.lineage_id == ref) | (ApiKey.id == ref)))).all()
         return None, list(keys)
     return None, []
