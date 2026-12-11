@@ -30,7 +30,7 @@ from .. import audit, ide
 from ..adapters.litellm import GatewayError
 from ..auth import Principal, require_admin
 from ..config import Settings, get_settings
-from ..db import Alias, ApiKey, IdeAction, IdeClient, get_session, now
+from ..db import Alias, ApiKey, IdeAction, IdeClient, Policy, get_session, now
 from ..deps import adapters
 from ..policy import detect, service
 from ..policy.engine import PolicyError
@@ -252,12 +252,23 @@ async def _alias(session: AsyncSession, name: str) -> Alias:
     return a
 
 
-async def _admin_view(session: AsyncSession) -> dict[str, Any]:
+async def _admin_view(session: AsyncSession, settings: Settings) -> dict[str, Any]:
     aliases = (await session.scalars(select(Alias).where(Alias.type == "chat").order_by(Alias.name))).all()
     caps = await ide.capabilities(session, [a.name for a in aliases])
     clients = (await session.scalars(select(IdeClient).order_by(IdeClient.last_seen.desc()).limit(200))).all()
+    live = (
+        await session.scalars(
+            select(Policy).where(Policy.mode.in_(service.LIVE), Policy.rego != "").order_by(Policy.name)
+        )
+    ).all()
+    gateway = settings.gateway_public_url.rstrip("/")
     return {
         "settings": await ide.get_settings_row(session),
+        # What each role gets when the admin leaves it on automatic.
+        "automatic": ide.role_defaults([a.name for a in aliases], {}),
+        "gateway_url": gateway,
+        "config_url": f"{gateway}/api/ide/config",
+        "policies": [{"id": p.id, "name": p.name, "mode": p.mode} for p in live if "ide" in (p.points or [])],
         "aliases": [
             {
                 "alias": a.name,
@@ -270,6 +281,8 @@ async def _admin_view(session: AsyncSession) -> dict[str, Any]:
         ],
         "clients": [
             {
+                # The developer's entry in the agent inventory (kill switch).
+                "agent": f"ide:{c.key_lineage}",
                 "user": c.user,
                 "client": c.client,
                 "version": c.version,
@@ -285,15 +298,18 @@ async def _admin_view(session: AsyncSession) -> dict[str, Any]:
 
 @router.get("/settings")
 async def get_ide_settings(
-    session: AsyncSession = Depends(get_session), _: Principal = Depends(require_admin)
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+    _: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
-    return await _admin_view(session)
+    return await _admin_view(session, settings)
 
 
 @router.put("/settings")
 async def put_ide_settings(
     body: SettingsIn,
     session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_settings),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
     chat = {a.name for a in (await session.scalars(select(Alias).where(Alias.type == "chat"))).all()}
@@ -316,7 +332,7 @@ async def put_ide_settings(
             "rules_chars": len(value["rules"]),
         },
     )
-    return await _admin_view(session)
+    return await _admin_view(session, settings)
 
 
 @router.put("/aliases/{name}/capabilities")

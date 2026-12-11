@@ -589,6 +589,7 @@ export function demoGet(url: string) {
       key: { hint: "sk-…9f2c", status: "active", models: ["agent-default", "agent-reasoning"], created_at: ago(240), expires_at: new Date(now + 80 * 864e5).toISOString(), budget_usd: 50, budget_duration: "30d", spent_30d_usd: 18.42 },
     },
     "/api/key-requests": keyRequestsDemo,
+    "/api/ide/settings": ideSettingsDemo(),
   };
   if (p in table) return table[p];
   const detail = homeless(p);
@@ -627,4 +628,38 @@ export function demoPost(url: string, body: unknown) {
     return { id, dismissed: hide };
   }
   return undefined;
+}
+
+// Coding agents page: what admins see at /api/ide/settings.
+const ideCheck = (ok: boolean, hours: number, ms: number, steps: [string, boolean, string][]) => ({
+  ok, at: ago(hours), latency_ms: ms, steps: steps.map(([name, passed, detail]) => ({ name, ok: passed, detail })),
+});
+function ideSettingsDemo() {
+  const caps = (context_window: number | null, max_output_tokens: number | null, tool_calling: boolean | null, vision: boolean | null, reasoning: boolean | null, input: number | null, output: number | null) =>
+    ({ context_window, max_output_tokens, tool_calling, vision, reasoning, input_cost_per_mtok: input, output_cost_per_mtok: output });
+  const passed: [string, boolean, string][] = [["tool call", true, "Called get_time with valid arguments."], ["tool result", true, "Used the tool's result in its answer."]];
+  return {
+    settings: {
+      rules: "- Never commit secrets, keys or .env files.\n- Install packages from the internal registry (npm.acme.example), not public mirrors.\n- Ask before running database migrations or changing CI pipelines.\n- Customer data stays out of prompts: use the anonymised fixtures in /testdata.",
+      defaults: { plan: "agent-reasoning", act: "", fast: "" },
+      fail: "open",
+    },
+    automatic: { plan: "agent-reasoning", act: "agent-default", fast: "agent-fast" },
+    gateway_url: "https://gateway.acme.example",
+    config_url: "https://gateway.acme.example/api/ide/config",
+    policies: [{ id: "ide-risky", name: "Coding agents: no risky commands", mode: "monitor" }],
+    aliases: [
+      { alias: "agent-default", description: "General chat and coding", capabilities: caps(200000, 64000, true, true, true, 3, 15), set: {}, agent_check: ideCheck(true, 26, 3400, passed) },
+      { alias: "agent-fast", description: "Small, quick jobs", capabilities: caps(200000, 8192, true, false, false, 0.8, 4), set: {}, agent_check: null },
+      {
+        alias: "agent-local", description: "On our own servers", capabilities: caps(131072, 32768, false, false, true, 0, 0), set: { input_cost_per_mtok: 0, output_cost_per_mtok: 0 },
+        agent_check: ideCheck(false, 50, 9100, [["tool call", true, "Called get_time with valid arguments."], ["tool result", false, "Didn't use the tool's result: I don't have access to real-time data, so I can't tell you the current time."]]),
+      },
+      { alias: "agent-reasoning", description: "Hard problems and planning", capabilities: caps(200000, 64000, true, true, true, 15, 75), set: {}, agent_check: ideCheck(true, 26, 7800, passed) },
+    ],
+    clients: [
+      { agent: "ide:k-dana", user: "dana", client: "posterra-vscode", version: "0.1.0", first_seen: ago(24 * 129), last_seen: ago(0.3), checks: 1412, denied: 3 },
+      { agent: "ide:k-dana", user: "dana", client: "claude-code-hook", version: "0.1.0", first_seen: ago(24 * 60), last_seen: ago(5), checks: 386, denied: 1 },
+    ],
+  };
 }

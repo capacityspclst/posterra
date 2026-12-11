@@ -97,9 +97,11 @@ Posterra keeps each checked action for replay, for `LOOM_IDE_ACTION_DAYS` (90 by
 
 ## For platform admins
 
+The console's **Coding agents** page (under Build) shows and changes all of this: the address agents read their setup from, which live policies check actions, the default model for each role, the rules, the fail mode, what each chat alias can do with an agent check per alias, and the developers whose agents have connected, each linked to their entry on the Agents page.
+
 | Endpoint | Does |
 |---|---|
-| `GET /api/ide/settings` | Rules, role defaults, fail mode, each chat alias's capabilities, and the clients that have checked in |
+| `GET /api/ide/settings` | Rules, role defaults (and what `automatic` picks for each role), fail mode, the gateway and config addresses, the live policies at the `ide` point, each chat alias's capabilities, and the clients that have checked in (each with its inventory id, `ide:<key>`) |
 | `PUT /api/ide/settings` | Set `rules` (up to 20,000 characters), `defaults` (`plan`, `act`, `fast`: chat aliases) and `fail` (`open` or `closed`). Audited as `ide.settings`. |
 | `PUT /api/ide/aliases/{alias}/capabilities` | Set what an alias can do. Fields left out go back to what Posterra works out. Audited as `ide.capabilities`. |
 | `POST /api/ide/aliases/{alias}/agent-check` | Runs a test through the gateway: the model must call a tool with valid JSON arguments, then use the tool's result in its answer. This is the round trip a coding agent depends on, and where many local models fail. The result sets `tool_calling` unless an admin set it. Audited as `ide.agent_check`. |
@@ -108,7 +110,6 @@ Every client that reads its config or checks an action joins the **agent invento
 
 ## Not yet
 
-- A console page for these settings (the API is ready).
 - The Posterra VS Code companion extension and a Claude Code `PreToolUse` hook that calls `/api/ide/actions/check`.
 - Posterra's own agent harness, built on this API with the OpenAI-compatible chat format and MCP tools only.
 - An `ask` decision (confirm with the developer) next to `allow` and `deny`.

@@ -14,6 +14,7 @@ The Posterra Admin Console shows this history on its **Releases** page, and the 
 - **Policies on coding agent actions.** A new **Coding agent actions** point checks commands, file writes, MCP tools and web fetches that agents send to `POST /api/ide/actions/check`. Checked actions are kept, with secrets replaced, for replay. New templates: no risky commands, stay in the workspace, approved MCP servers only. Block secrets now applies here too.
 - **Agent checks for aliases.** Admins can test whether an alias can drive a coding agent: it must call a tool and then use the tool's result. Admins can also set an alias's capabilities when Posterra can't work them out.
 - **Coding agents in the inventory.** Each developer whose coding agents use the API appears as a **Coding agent**, with spend from their key. **Switch off** blocks the key, and their agents stop at the next call.
+- **Coding agents page.** A new console page under Build sets up coding agents: the default model for planning, editing and quick calls, the rules every agent follows, and whether agents go ahead or stop when Posterra can't answer an action check. It shows what each chat alias can do (context window, tool calling, images, reasoning, price), runs the agent check, lets admins correct a capability, lists the live policies that check agent actions, and lists the developers whose agents have connected, with a link to each one's kill switch.
 
 ### Changed
 

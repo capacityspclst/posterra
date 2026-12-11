@@ -6,6 +6,7 @@ import Connections from "./pages/Connections";
 import Discovery from "./pages/Discovery";
 import Docs from "./pages/Docs";
 import { showSetup } from "./pages/Setup";
+import { CodingAgents } from "./pages/CodingAgents";
 import { CodingTools } from "./pages/CodingTools";
 import { DEMO_ONLY, isDemo, setDemo } from "./demo";
 import { DemoBanner } from "./demo/Banner";
@@ -54,6 +55,7 @@ export type PageId =
   | "my-ai"
   | "models"
   | "gateway"
+  | "coding-agents"
   | "studio"
   | "connections"
   | "observability"
@@ -131,6 +133,12 @@ const P: Record<PageId, NavPage> = {
   },
   models: { id: "models", label: "Models", icon: icon("M4 7l8-4 8 4-8 4-8-4zm0 5l8 4 8-4M4 17l8 4 8-4"), keywords: "ollama vllm providers deploy" },
   gateway: { id: "gateway", label: "Gateway", icon: ICONS.calls, keywords: "aliases keys budgets litellm" },
+  "coding-agents": {
+    id: "coding-agents",
+    label: "Coding agents",
+    icon: icon("M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"),
+    keywords: "ide vscode claude code cline continue cursor developers rules harness",
+  },
   studio: { id: "studio", label: "Studio", icon: icon("M4 5h7v7H4zM13 5h7v4h-7zM13 11h7v8h-7zM4 14h7v5H4z"), keywords: "components templates langflow" },
   connections: {
     id: "connections",
@@ -178,7 +186,7 @@ export const SECTIONS: { label: string; pages: PageId[] }[] = [
   { label: "Overview", pages: ["home", "report", "copilot", "my-ai", "docs"] },
   { label: "Visibility", pages: ["estate", "usage", "ledger", "value", "finops", "savings"] },
   { label: "Governance", pages: ["policies", "inventory", "approvals", "key-governance", "compliance", "discovery"] },
-  { label: "Build", pages: ["models", "gateway", "studio", "connections"] },
+  { label: "Build", pages: ["models", "gateway", "coding-agents", "studio", "connections"] },
   { label: "Operations", pages: ["aiops", "health", "observability", "activity", "users", "releases"] },
 ];
 
@@ -641,6 +649,7 @@ export default function App() {
               {page === "my-ai" && <MyAi />}
               {page === "models" && <Models />}
               {page === "gateway" && <Gateway keyRequests={badges.keys} onKeyRequestsChange={loadKeyRequests} />}
+              {page === "coding-agents" && <CodingAgents go={go} />}
               {page === "studio" && <Studio />}
               {page === "connections" && <Connections />}
               {page === "observability" && <Observability />}
