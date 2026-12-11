@@ -49,7 +49,7 @@ async function loadFleet() {
       : agent.kind === "studio" ? keys.find((candidate) => candidate.flow_id === agent.id.slice(7))
       : undefined;
     const usage = typeof linkedKey === "string" ? byId.get(`key:${linkedKey}`) ?? agent : agent;
-    return { agent, key, usage, environment: environment(agent), imported: !["studio", "app", "mcp"].includes(agent.kind) };
+    return { agent, key, usage, environment: environment(agent), imported: !["studio", "app", "mcp", "ide"].includes(agent.kind) };
   });
   return { fleet, serviceKeys: [...byLineage.values()].filter((key) => key.kind === "service"),
     grafana: me.tools?.find((tool) => tool.id === "grafana")?.url, error: result.gateway_error };

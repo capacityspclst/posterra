@@ -530,9 +530,9 @@ async def test_policies_at_connector_actions(api):
         assert everything["points"] == ["gateway"]
         assert (await try_(api, "entra-id", "find_users", query="sam")).status_code == 200
 
-        # Block secrets applies at both points; the arguments are checked
+        # Block secrets applies at every point; the arguments are checked
         p = await publish({"name": "Block secrets", "template": "block-secrets"}, mode="monitor")
-        assert p["points"] == ["connector", "gateway"]
+        assert p["points"] == ["connector", "gateway", "ide"]
         assert (await try_(api, "entra-id", "find_users", query="AKIAIOSFODNN7EXAMPLE")).status_code == 200
         await api.post(f"/api/policies/{p['id']}/mode", json={"mode": "enforce"}, headers=ADMIN)
         r = await try_(api, "entra-id", "find_users", query="AKIAIOSFODNN7EXAMPLE")

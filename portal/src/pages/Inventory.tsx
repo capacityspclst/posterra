@@ -24,6 +24,7 @@ const KIND_LABEL: Record<InventoryKind, string> = {
   studio: "Studio agent",
   app: "App with a Posterra key",
   mcp: "MCP client",
+  ide: "Coding agent",
   foundry: "Azure AI Foundry",
   "copilot-studio": "Copilot Studio",
   salesforce: "Salesforce Agentforce",
@@ -39,6 +40,7 @@ const KIND_COUNT: Record<InventoryKind, string> = {
   studio: "Studio",
   app: "apps with keys",
   mcp: "MCP",
+  ide: "coding agents",
   foundry: "Foundry",
   "copilot-studio": "Copilot Studio",
   salesforce: "Agentforce",
@@ -489,7 +491,7 @@ function AgentDetail({ a, onClose, onChanged }: { a: InventoryAgent; onClose: ()
       onClose={onClose}
       footer={
         <>
-          {a.kind !== "studio" && a.kind !== "app" && a.kind !== "mcp" && (
+          {a.kind !== "studio" && a.kind !== "app" && a.kind !== "mcp" && a.kind !== "ide" && (
             <Button
               variant="ghost"
               disabled={busy !== ""}
@@ -624,6 +626,8 @@ function AgentDetail({ a, onClose, onChanged }: { a: InventoryAgent; onClose: ()
           <p className="small muted">
             {a.kind === "studio" || a.kind === "app"
               ? "Blocks its gateway keys"
+              : a.kind === "ide"
+                ? "Blocks this person's coding-tools key, so their coding agents stop at the next call"
               : a.kind === "mcp"
                 ? "Stops this person's MCP clients using Posterra's connections"
                 : "Records the decision. Posterra can't reach this agent, so turn it off where it runs too"}

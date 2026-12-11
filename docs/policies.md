@@ -2,7 +2,7 @@
 
 The **Policies** page in the Posterra Admin Console holds the rules Posterra checks before every chat call through the gateway and before every Connector Hub action, whether a Studio agent, an MCP client (Claude Desktop, Cursor and the like) or the console runs it. A policy can **block** a call with a reason, **redact** personal data or secrets from a model call, or run in **monitor** mode and only log what it would have done. Before a policy goes live, Posterra **replays** it against past calls and shows exactly which ones it would have blocked or redacted. This is roadmap item 4 (release 0.5).
 
-Each policy says where it applies: **model calls** (the gateway), **connector actions** (the Connector Hub), or both. The same Rego and the same built-in checks run at both.
+Each policy says where it applies: **model calls** (the gateway), **connector actions** (the Connector Hub), **coding agent actions** (what a coding agent asks about before it runs a command or writes a file), or any mix. The same Rego and the same built-in checks run at all three.
 
 ## How a call is checked
 
@@ -27,6 +27,17 @@ If the Platform API can't answer, `platform.policy.failOpen` decides here too: r
 
 Policies decide whether an action runs, not whether it is offered. MCP clients and agents still see an action a policy will refuse, and get the policy's reason when they call it.
 
+## How a coding agent action is checked
+
+Coding agents ask before they act: the Posterra VS Code extension, a Claude Code hook or Posterra's own harness posts the action to `POST /api/ide/actions/check` with the developer's coding-tools key ([Coding agents API](ide-api.md)).
+
+1. The action is a command line, a file read or write (and whether it is outside the workspace), an MCP tool call with its arguments, or a web fetch.
+2. The built-in checks scan it, so "Block secrets" also stops `export AWS_SECRET_ACCESS_KEY=…` in a terminal.
+3. An enforcing **deny** answers `deny` with the reasons, and the agent doesn't run the action. Redaction doesn't apply.
+4. Posterra keeps every checked action for replay, with secrets replaced (`LOOM_IDE_ACTION_DAYS`, 90 days). Decisions are logged like the others, with the action (`command: git push --force …`).
+
+If Posterra can't answer, the client does what the admin chose: go ahead (`open`, the default) or stop (`closed`).
+
 ## Writing a policy
 
 A policy is a Rego v1 module. Posterra writes the `package` line (`loom.policies.<name>`) and `import rego.v1`; you write the rules:
@@ -50,7 +61,7 @@ The input:
 
 | Field | What it is |
 |---|---|
-| `point` | `gateway` (a model call) or `connector` (a Connector Hub action) |
+| `point` | `gateway` (a model call), `connector` (a Connector Hub action) or `ide` (a coding agent action) |
 | `user`, `key`, `workspace`, `agent` | Who's calling: as the gateway key says, or for an action the person (MCP client, console) or the Studio agent and the workspaces it may use, comma-separated |
 | `model` | The model alias asked for |
 | `model_location` | `cloud` if the alias or any of its fallbacks can reach a cloud provider, `local` if it only reaches local models |
@@ -60,8 +71,11 @@ The input:
 | `connection`, `connector` | Connector actions: the connection's id and its type (`salesforce`, `servicenow`, `workday`, `microsoft-graph`, `rest`, `mcp`) |
 | `action`, `access` | The action's name, and `read` or `write` (it changes data) |
 | `via`, `agent_stage` | `flow` (a Studio agent), `mcp` (an MCP client) or `console`; for agents, `published` or `draft` |
+| `kind` | Coding agent actions: `command`, `read`, `write`, `mcp`, `fetch` or `browser` |
+| `command`, `path`, `outside_workspace` | The full command line; the file, and `true` if it is outside the folder the developer opened |
+| `tool`, `url`, `client` | The MCP tool as `server/tool`, the address, and the client that asked (`posterra-vscode`, `claude-code-hook`, ...) |
 
-For a connector action, `text` is the arguments as JSON and the model fields are empty. For a model call, the connector fields are empty.
+For a connector action, `text` is the arguments as JSON and the model fields are empty. For a coding agent action, `text` is the command, path, tool and arguments, or address. Fields that don't apply at a point are empty.
 
 ```rego
 # MCP clients can look things up but not change anything.
@@ -71,15 +85,15 @@ deny contains sprintf("MCP clients can't run %s on %s", [input.action, input.con
 }
 ```
 
-Templates to start from: block secrets (both points), no personal data to cloud models, block jailbreak attempts, never send card numbers, models allowed per workspace (model calls), MCP clients can only read, draft agents can't make changes, connector writes allowed per workspace (connector actions), and a blank policy.
+Templates to start from: block secrets (all points), no personal data to cloud models, block jailbreak attempts, never send card numbers, models allowed per workspace (model calls), MCP clients can only read, draft agents can't make changes, connector writes allowed per workspace (connector actions), no risky commands, stay in the workspace, approved MCP servers only (coding agent actions), and a blank policy.
 
-**Try it** runs the draft on a model call or a connector action you describe, and shows what was detected and the redacted text.
+**Try it** runs the draft on a model call, a connector action or a coding agent action you describe, and shows what was detected and the redacted text.
 
 ## Replay, then publish
 
 Edits, including where a policy applies, are saved as a draft; the published version keeps running until you publish again.
 
-- **Replay** runs the draft on the last 1, 7 or 30 days of calls at its points: model calls from the legal record and connector actions from the Connector Hub's call log (the newest 20,000 of each at most, `LOOM_POLICY_REPLAY_MAX_RECORDS`). The call log keeps no arguments, so rules on `text` or `detections` can't fire on past actions; rules on who called what can. It shows how many calls it would block or redact, why, which people and workspaces it would affect, and up to 200 example calls by id. Calls whose content retention already purged are counted but can't be checked. The page never shows prompt text. Compliance officers can hold or export the example calls by id in Legal discovery.
+- **Replay** runs the draft on the last 1, 7 or 30 days of calls at its points: model calls from the legal record, connector actions from the Connector Hub's call log and coding agent actions (the newest 20,000 of each at most, `LOOM_POLICY_REPLAY_MAX_RECORDS`). The call log keeps no arguments, so rules on `text` or `detections` can't fire on past actions; rules on who called what can. Coding agent actions are kept with secrets replaced, so rules on secrets can't fire on them either. It shows how many calls it would block or redact, why, which people and workspaces it would affect, and up to 200 example calls by id. Calls whose content retention already purged are counted but can't be checked. The page never shows prompt text. Compliance officers can hold or export the example calls by id in Legal discovery.
 - **Publish** needs a replay of that exact draft at those points, or a deliberate "publish without a replay", which the audit log records. Publish to **monitor** first to watch real traffic, then switch to **enforce**. **Turn off** stops a policy without deleting it.
 
 Every create, edit, replay, publish, mode change and delete is in the audit log (`policy.*`), with a hash of the policy text.

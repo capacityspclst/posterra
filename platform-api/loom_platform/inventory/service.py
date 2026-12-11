@@ -29,6 +29,7 @@ from ..db import (
     ApiKey,
     Connection,
     ConnectorCall,
+    IdeClient,
     InventoryAgent,
     PolicyDecision,
     PromptRecord,
@@ -52,7 +53,7 @@ IMPORTED = (
     "workday",
     "other",
 )
-KINDS = ("studio", "app", "mcp", *IMPORTED)
+KINDS = ("studio", "app", "mcp", "ide", *IMPORTED)
 
 # What an agent can read or change through a connector type, for the risk score.
 DATA_CLASSES = {
@@ -156,6 +157,27 @@ async def sync(session: AsyncSession) -> None:
             "last": aware(last),
         }
 
+    # Coding agents that read their setup from Posterra (/api/ide/config):
+    # one entry per coding-tools key, so the kill switch blocks that key.
+    clients: dict[str, list[IdeClient]] = defaultdict(list)
+    for c in (await session.scalars(select(IdeClient).where(IdeClient.last_seen >= since))).all():
+        clients[c.key_lineage].append(c)
+    for lineage, rows in clients.items():
+        keys = (
+            await session.scalars(select(ApiKey).where((ApiKey.lineage_id == lineage) | (ApiKey.id == lineage)))
+        ).all()
+        live = any(k.status != "revoked" for k in keys)
+        user = max(rows, key=lambda c: aware(c.last_seen) or since).user
+        seen[f"ide:{lineage}"] = {
+            "kind": "ide",
+            "name": f"Coding agents of {user}",
+            "workspace": "",
+            "owner": user,
+            "description": "Uses " + ", ".join(sorted({c.client for c in rows})) + " with a coding-tools key",
+            "status": "active" if live else "retired",
+            "last": max(aware(c.last_seen) or since for c in rows),
+        }
+
     t = now()
     for rid, v in seen.items():
         row = existing.get(rid)
@@ -226,7 +248,16 @@ async def signals(session: AsyncSession, rows: list[InventoryAgent]) -> dict[str
     out = {r.id: Signals() for r in rows}
     agents = {a.flow_id: a for a in (await session.scalars(select(Agent))).all()}
     name_to_id = {a.name: f"studio:{fid}" for fid, a in agents.items() if a.status == "published"}
-    keys = (await session.scalars(select(ApiKey).where(ApiKey.owner_type.in_(("service", "workspace"))))).all()
+    from ..coding_keys import KEY_NAME
+
+    keys = (
+        await session.scalars(
+            select(ApiKey).where(
+                ApiKey.owner_type.in_(("service", "workspace"))
+                | ((ApiKey.owner_type == "user") & (ApiKey.name == KEY_NAME))
+            )
+        )
+    ).all()
     key_lineage = {k.id: k.lineage_id or k.id for k in keys}
 
     # Model calls through the gateway
@@ -251,8 +282,9 @@ async def signals(session: AsyncSession, rows: list[InventoryAgent]) -> dict[str
         )
     )
     for agent_id, key_id, provider, alias, status, n, cost, last in (await session.execute(q)).all():
-        rid = f"studio:{agent_id}" if agent_id else f"key:{key_lineage.get(key_id, key_id)}" if key_id else ""
-        s = out.get(rid)
+        lineage = key_lineage.get(key_id, key_id) if key_id else ""
+        rid = f"studio:{agent_id}" if agent_id else f"key:{lineage}" if lineage else ""
+        s = out.get(rid) or out.get(f"ide:{lineage}" if lineage and not agent_id else "")
         if s is None:
             continue
         s.calls += n
@@ -327,7 +359,7 @@ async def signals(session: AsyncSession, rows: list[InventoryAgent]) -> dict[str
             s.can_write |= {c.name for c in writable if not c.workspaces or r.workspace in (c.workspaces or [])}
             if a is not None:
                 s.budget_usd = a.budget_usd or 0.0
-        elif r.kind == "app":
+        elif r.kind in ("app", "ide"):
             lineage = r.id.split(":", 1)[1]
             budgets = [k.budget_usd for k in keys if (k.lineage_id or k.id) == lineage and k.status != "revoked"]
             s.budget_usd = max(budgets) if budgets else 0.0
@@ -381,7 +413,7 @@ def risk(r: InventoryAgent, s: Signals, attest_days: int) -> tuple[int, str, lis
         reasons.append((15, f"Spent ${s.spend_usd:,.0f} in {WINDOW_DAYS} days"))
     elif s.spend_usd >= 100:
         reasons.append((8, f"Spent ${s.spend_usd:,.0f} in {WINDOW_DAYS} days"))
-    if s.budget_usd == 0.0 and r.kind in ("studio", "app"):
+    if s.budget_usd == 0.0 and r.kind in ("studio", "app", "ide"):
         reasons.append((5, "No spending limit on its key"))
     total = s.calls + s.actions
     rate = (s.failed + s.action_failures) / total if total else 0.0

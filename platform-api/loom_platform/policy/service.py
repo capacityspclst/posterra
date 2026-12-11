@@ -19,6 +19,7 @@ from ..db import (
     Alias,
     Connection,
     ConnectorCall,
+    IdeAction,
     Model,
     ModelServer,
     Policy,
@@ -36,8 +37,12 @@ log = logging.getLogger("loom.policy")
 LIVE = ("enforce", "monitor")
 # gateway: model calls through the LiteLLM gateway. connector: Connector Hub
 # actions, from Studio agents (via flow), MCP clients (via mcp) and the console.
-POINTS = ("gateway", "connector")
+# ide: what a coding agent is about to do (POST /api/ide/actions/check).
+POINTS = ("gateway", "connector", "ide")
 CONNECTOR_FIELDS = ("connection", "connector", "action", "access", "via", "agent_stage")
+# ide point: kind (command|read|write|mcp|fetch|browser), the command, path,
+# MCP tool or URL, and the client that asked (posterra-vscode, claude-code-hook, ...)
+IDE_FIELDS = ("kind", "command", "path", "tool", "url", "client")
 SYNC_SECONDS = 5.0
 LOCATION_SECONDS = 30.0
 MAX_EXAMPLES = 200
@@ -149,11 +154,13 @@ def build_input(
     providers: list[str] | None = None,
     call_type: str = "",
     findings: detect.Findings | None = None,
-    **connector: str,
+    outside_workspace: bool = False,
+    **fields: str,
 ) -> dict[str, Any]:
-    """The policy input. At the connector point, `connector` adds connection,
+    """The policy input. At the connector point, `fields` adds connection,
     connector, action, access (read|write), via (flow|mcp|console) and
-    agent_stage (published|draft, for Studio agents)."""
+    agent_stage (published|draft, for Studio agents). At the ide point it adds
+    kind, command, path, tool, url and client, and outside_workspace is set."""
     f = findings or detect.scan(text)
     return {
         "point": point,
@@ -165,7 +172,9 @@ def build_input(
         "model_location": model_location,
         "providers": providers or [],
         "call_type": call_type,
-        **{k: str(connector.get(k, "")) for k in CONNECTOR_FIELDS},
+        **{k: str(fields.get(k, "")) for k in CONNECTOR_FIELDS},
+        **{k: str(fields.get(k, "")) for k in IDE_FIELDS},
+        "outside_workspace": bool(outside_workspace),
         "text": text[: detect.MAX_TEXT],
         "detections": f.as_input(),
     }
@@ -210,6 +219,9 @@ async def decide(session: AsyncSession, inp: dict[str, Any]) -> Decision:
 
 
 def decision_target(inp: dict[str, Any]) -> str:
+    if inp.get("point") == "ide":
+        what = inp.get("command") or inp.get("tool") or inp.get("url") or inp.get("path") or ""
+        return f"{inp.get('kind', '')}: {what}"
     return f"{inp['connection']}.{inp['action']}" if inp.get("connection") else ""
 
 
@@ -283,6 +295,26 @@ def call_input(c: ConnectorCall, connector: str) -> dict[str, Any]:
     )
 
 
+def ide_input(a: IdeAction) -> dict[str, Any]:
+    """A past coding-agent action as policy input. Secrets were replaced
+    before it was stored, so checks on secrets don't fire on replay."""
+    command = a.target if a.kind == "command" else ""
+    url = a.target if a.kind in ("fetch", "browser") else ""
+    return build_input(
+        point="ide",
+        text=a.target,
+        user=a.user,
+        workspace=a.workspace,
+        outside_workspace=a.outside_workspace,
+        kind=a.kind,
+        command=command,
+        path=a.path,
+        tool=a.tool,
+        url=url,
+        client=a.client,
+    )
+
+
 async def _replay_items(days: int, points: list[str]) -> tuple[list[dict[str, Any]], int, bool, datetime]:
     """Past calls at the policy's points, newest first: (items, purged, capped, oldest)."""
     cap = get_settings().policy_replay_max_records
@@ -338,6 +370,26 @@ async def _replay_items(days: int, points: list[str]) -> tuple[list[dict[str, An
                         "model": "",
                         "target": decision_target(inp),
                         "via": c.via,
+                        "input": inp,
+                    }
+                )
+        if "ide" in points:
+            q3 = select(IdeAction).where(IdeAction.at >= since).order_by(IdeAction.at.desc()).limit(cap + 1)
+            actions = list((await session.scalars(q3)).all())
+            capped |= len(actions) > cap
+            for a in actions[:cap]:
+                inp = ide_input(a)
+                items.append(
+                    {
+                        "source": "ide",
+                        "record_id": a.id,
+                        "at": a.at,
+                        "user": a.user,
+                        "key": "",
+                        "workspace": a.workspace,
+                        "agent": a.client,
+                        "model": "",
+                        "target": decision_target(inp),
                         "input": inp,
                     }
                 )

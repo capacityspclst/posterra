@@ -99,6 +99,11 @@ class Settings(BaseSettings):
     dev_key_days: int = 90
     # Days the developer has to collect an approved key before it is revoked.
     dev_key_collect_days: int = 7
+    # Coding agents and the Posterra IDE extension (docs/ide-api.md): how
+    # often clients read their setup again, and how long the actions they
+    # asked Posterra about are kept for policy replay.
+    ide_refresh_seconds: int = 60
+    ide_action_days: int = 90
     # ITSM hand-off of key requests: a ServiceNow connection (id or name).
     # With a catalog item (its sys_id) each request orders it, and Posterra
     # waits for that item's approval before an admin can approve; without one,

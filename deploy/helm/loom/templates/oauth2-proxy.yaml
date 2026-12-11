@@ -19,15 +19,20 @@ auth annotations). Sign-in is always through Keycloak.
 {{- end }}
 {{- if .Values.litellm.enabled }}
 {{- $gatewayUpstreams := list (include "loom.litellmUrl" .) }}
+{{- $gatewaySkip := list "^/health/liveliness$" "^/v1/" "^/chat/completions" "^/completions" "^/embeddings" "^/models" }}
 {{- if include "loom.platformEnabled" . }}
 {{- /* Opens LiteLLM's admin UI with the Posterra sign-in (no master key to type). */}}
 {{- $gatewayUpstreams = append $gatewayUpstreams (printf "%s/loom-sso/" (include "loom.platformUrl" .)) }}
+{{- /* Coding agents read their setup and check actions with their Posterra key
+       on the gateway's address (docs/ide-api.md). The Platform API checks the key. */}}
+{{- $gatewayUpstreams = append $gatewayUpstreams (printf "%s/api/ide/" (include "loom.platformUrl" .)) }}
+{{- $gatewaySkip = concat $gatewaySkip (list "GET=^/api/ide/config$" "POST=^/api/ide/actions/check$") }}
 {{- end }}
 {{- $apps = append $apps (dict
     "host" "gateway"
     "upstreams" $gatewayUpstreams
     "groups" .Values.litellm.adminGroups
-    "skipAuthRoutes" (list "^/health/liveliness$" "^/v1/" "^/chat/completions" "^/completions" "^/embeddings" "^/models")) }}
+    "skipAuthRoutes" $gatewaySkip) }}
 {{- end }}
 {{- if include "loom.platformEnabled" . }}
 {{- /* Other gateways send OpenTelemetry usage to /ingest/usage/ with their own ingest token. */}}

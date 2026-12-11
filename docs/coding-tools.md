@@ -83,4 +83,4 @@ Coding prompts contain source code. They're kept like every other call, under th
 
 ## What's next
 
-This is step 1 of the plan in [vscode-extension.md](vscode-extension.md): stock tools, governed at the gateway and the Connector Hub. Policies on what the agent *does* (terminal commands, file writes) come next, through the agents' own hooks or a small Posterra companion extension.
+This is step 1 of the plan in [vscode-extension.md](vscode-extension.md): stock tools, governed at the gateway and the Connector Hub. The same key also reads the agent's setup and checks what the agent *does* (terminal commands, file writes, MCP tools) against policies through the [coding agents API](ide-api.md). The Posterra companion extension and a Claude Code hook that use it come next.

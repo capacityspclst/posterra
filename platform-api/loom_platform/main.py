@@ -35,6 +35,7 @@ from .routers import (
     gateway,
     health,
     hub,
+    ide,
     inventory,
     key_governance,
     key_requests,
@@ -155,6 +156,7 @@ def create_app() -> FastAPI:
         copilot.router,
         my_ai.router,
         dev_tools.router,
+        ide.router,
         tool_sign_in.router,
     ):
         app.include_router(r)

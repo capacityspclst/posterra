@@ -70,6 +70,9 @@ class Alias(Base):
     description: Mapped[str] = mapped_column(Text, default="")
     model_ids: Mapped[list[Any]] = mapped_column(default=list)
     fallbacks: Mapped[list[Any]] = mapped_column(default=list)
+    # What coding agents need to know about the alias (docs/ide-api.md): an
+    # admin's overrides ("set") and the last agent check ("agent_check").
+    capabilities: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True, default=dict)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
 
 
@@ -863,6 +866,50 @@ class PolicyDecision(Base):
     model: Mapped[str] = mapped_column(String(300), default="")
     # Connector point: connection.action
     target: Mapped[str] = mapped_column(String(300), default="")
+
+
+class IdeClient(Base):
+    """A coding agent or IDE extension that reads its setup from Posterra with
+    a coding-tools key: one row per key lineage and client name."""
+
+    __tablename__ = "ide_clients"
+    # <key lineage id>:<client name>
+    id: Mapped[str] = mapped_column(String(200), primary_key=True)
+    key_lineage: Mapped[str] = mapped_column(String(40), index=True)
+    user: Mapped[str] = mapped_column(String(200), default="")
+    # posterra-vscode, claude-code-hook, posterra-harness, cline, ...
+    client: Mapped[str] = mapped_column(String(80), default="")
+    version: Mapped[str] = mapped_column(String(40), default="")
+    first_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+    checks: Mapped[int] = mapped_column(Integer, default=0)
+    denied: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class IdeAction(Base):
+    """One action a coding agent asked Posterra about before running it: a
+    terminal command, a file write, an MCP tool. Kept for replay. Secrets
+    found in the text are replaced before it is stored."""
+
+    __tablename__ = "ide_actions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+    user: Mapped[str] = mapped_column(String(200), default="")
+    key_lineage: Mapped[str] = mapped_column(String(40), default="")
+    client: Mapped[str] = mapped_column(String(80), default="")
+    workspace: Mapped[str] = mapped_column(String(200), default="")
+    # command | read | write | mcp | fetch | browser
+    kind: Mapped[str] = mapped_column(String(20))
+    # The command, path, tool or URL, with secrets replaced
+    target: Mapped[str] = mapped_column(Text, default="")
+    path: Mapped[str] = mapped_column(Text, default="")
+    tool: Mapped[str] = mapped_column(String(300), default="")
+    outside_workspace: Mapped[bool] = mapped_column(Boolean, default=False)
+    # allow | deny
+    decision: Mapped[str] = mapped_column(String(10), default="allow")
+    reasons: Mapped[list[Any]] = mapped_column(default=list)
+    # Monitor-mode policies that would have denied it
+    monitored: Mapped[list[Any]] = mapped_column(default=list)
 
 
 class InventoryAgent(Base):

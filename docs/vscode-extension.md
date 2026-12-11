@@ -1,6 +1,8 @@
 # Posterra Code: a VS Code extension for Posterra, based on Cline
 
-**Status:** Staged plan, step 1 done · **Date:** 2026-12-01, updated 2026-12-02 · **Decision record:** [ADR-0020](adr/0020-loom-code-extension-from-cline.md)
+**Status:** Staged plan, step 1 done, step 2 server side done · **Date:** 2026-12-01, updated 2026-12-11 · **Decision records:** [ADR-0020](adr/0020-loom-code-extension-from-cline.md), [ADR-0022](adr/0022-vendor-agnostic-coding-agents.md)
+
+> **Update, 2026-12-11: vendor-agnostic, with a Posterra harness.** Every Posterra coding client signs in with one Posterra-issued key, whatever model provider is behind the gateway. Clients see role aliases and what each alias can do, never vendor model names ([ADR-0022](adr/0022-vendor-agnostic-coding-agents.md)). The server side of step 2 is built: `GET /api/ide/config`, `POST /api/ide/actions/check`, IDE action policies with replay, alias capabilities with an agent check, and coding agents in the inventory with the kill switch ([ide-api.md](ide-api.md)). It works with the coding-tools key, so `POST /api/ide/session` waits for sign-in from the IDE. Next: the companion extension and a Claude Code hook on this API. After that, Posterra's own agent harness on the same API takes the place of the Cline fork in step 3, which stays an option.
 
 > **Update, 2026-12-02: governance layer first, fork last.** Most of the value below (approved models, budgets, the prompt record, Connector Hub tools) doesn't need a fork, and developers keep the agent they already use. So Posterra builds it in three steps, and forks Cline only when customers ask for it:
 >
