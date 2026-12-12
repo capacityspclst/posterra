@@ -28,7 +28,7 @@ Every demo build writes `version.json` next to `index.html`:
 { "commit": "621ff55…", "built_at": "2026-12-12T20:15:00.000Z" }
 ```
 
-The commit comes from the build service (`WORKERS_CI_COMMIT_SHA` on Cloudflare Workers Builds, `CF_PAGES_COMMIT_SHA` on Pages, `GITHUB_SHA` in Actions) or, for a local build, from `git rev-parse HEAD`. The file is served with `Cache-Control: no-store`, so it always names the build being served. Check a hosted demo with `curl https://demo.thebayesgroup.com/version.json`.
+The commit comes from the build service (`WORKERS_CI_COMMIT_SHA` on Cloudflare Workers Builds, `CF_PAGES_COMMIT_SHA` on Pages, `GITHUB_SHA` in Actions) or, for a local build, from `git rev-parse HEAD`. A value from the build service that isn't a commit id (a deploy-hook build on Workers Builds can pass the branch name) is ignored in favour of `git rev-parse HEAD`. The file is served with `Cache-Control: no-store`, so it always names the build being served. Check a hosted demo with `curl https://demo.thebayesgroup.com/version.json`.
 
 A demo uploaded by hand stays on the commit it was built from. Connecting the Worker to the repository (below) is what keeps it current. A monitor that compares `version.json` with `main` catches a demo that has fallen behind, whether the build broke or was never connected.
 
