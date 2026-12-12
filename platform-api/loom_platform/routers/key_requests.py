@@ -37,6 +37,12 @@ class ApproveIn(BaseModel):
     budget_duration: str | None = Field(default=None, pattern=DURATION)
     expires_in_days: int | None = Field(default=None, ge=0, le=3650)
     note: str = Field(default="", max_length=2000)
+    # Approve in Posterra while the ITSM ticket still waits for its approval.
+    # Needs a reason, which goes on the ticket and in the audit log.
+    override_reason: str = Field(default="", max_length=500)
+
+
+OVERRIDE_MIN = 10
 
 
 class RejectIn(BaseModel):
@@ -61,6 +67,8 @@ def _admin_view(r: KeyRequest, cfg: dict[str, Any], current: ApiKey | None) -> d
         "key_id": r.key_id,
         "waiting_on_itsm": waiting,
         "can_approve": r.status == "pending" and not waiting,
+        # An admin can approve ahead of ITSM, with a reason.
+        "can_override": r.status == "pending" and waiting,
         "current_key": None
         if current is None
         else {
@@ -184,8 +192,18 @@ async def approve(
         await session.commit()
         if r.status != "pending":
             raise HTTPException(409, f"{r.ticket} was {r.status} in ServiceNow, so this request is closed.")
-        if coding_keys.waiting_on_itsm(r, cfg):
-            raise HTTPException(409, f"{r.ticket} is still waiting for its approval in ServiceNow.")
+    override = ""
+    if coding_keys.waiting_on_itsm(r, cfg):
+        override = body.override_reason.strip()
+        if len(override) < OVERRIDE_MIN:
+            raise HTTPException(
+                409,
+                f"{r.ticket} is still waiting for its approval in ServiceNow. To approve in Posterra now, "
+                f"give a reason of at least {OVERRIDE_MIN} characters; it goes on the ticket and in the audit log.",
+            )
+    ahead = (
+        f" Approved in Posterra before {r.ticket} was approved in ServiceNow. Reason: {override}" if override else ""
+    )
     models = await _check_models(session, body.models if body.models is not None else r.models)
     if not models:
         raise HTTPException(400, "A key needs at least one alias.")
@@ -211,10 +229,11 @@ async def approve(
             r,
             settings,
             comment="Approved. Your existing key was updated.",
-            work_note=f"Approved by {who.username}.",
+            work_note=f"Approved by {who.username}.{ahead}",
             close="done",
         )
         await session.commit()
+        await _record_override(who.username, r, override)
         await audit.record(
             who.username, "keys.request_approve", f"user:{r.requester}", coding_keys.detail(r, key_id=target.id)
         )
@@ -255,10 +274,11 @@ async def approve(
         comment="Approved. Collect your key on My AI in Posterra within "
         f"{settings.dev_key_collect_days} days." + (f" Note: {r.note}" if r.note else ""),
         work_note=f"Approved in Posterra by {who.username}. Key {k.key_hint} issued for {', '.join(models)}, "
-        f"{budget}. The key itself is never put in this ticket.",
+        f"{budget}. The key itself is never put in this ticket.{ahead}",
         close="done",
     )
     await session.commit()
+    await _record_override(who.username, r, override)
     await audit.record(
         who.username,
         "keys.issue",
@@ -267,6 +287,16 @@ async def approve(
     )
     await audit.record(who.username, "keys.request_approve", f"user:{r.requester}", coding_keys.detail(r, key_id=k.id))
     return _admin_view(r, cfg, k)
+
+
+async def _record_override(username: str, r: KeyRequest, reason: str) -> None:
+    if reason:
+        await audit.record(
+            username,
+            "keys.request_override_itsm",
+            f"user:{r.requester}",
+            {**coding_keys.detail(r), "reason": reason},
+        )
 
 
 @router.post("/{request_id}/reject")

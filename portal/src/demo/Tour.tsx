@@ -37,11 +37,11 @@ export const TOUR: Step[] = [
     body: "Staff sign in with their company account. They see their own use, the limits and policies that apply to them, and their coding-tools key with its budget. There is nothing to buy and nothing to expense.",
   },
   {
-    page: "gateway",
-    hash: "#keys",
+    page: "approvals",
+    hash: "#key-requests",
     stage: "2 · Bring it in",
     title: "Key requests: no more personal API keys",
-    body: "Developers ask for a key on My AI, and the request opens a ServiceNow ticket. Once it's approved there, a platform admin issues the key here. Admins can change a key's models and budget later without the developer getting a new key.",
+    body: "Developers ask for a key on My AI, and the request opens a ServiceNow ticket. Once it's approved there, a platform admin issues the key here. If it can't wait, the admin can approve first and say why on the ticket. Models and budget can change later without the developer getting a new key.",
   },
   {
     page: "policies",

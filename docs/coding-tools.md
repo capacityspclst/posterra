@@ -35,11 +35,18 @@ Good to know:
 
 ### Approving requests
 
-Requests wait on **Gateway → Keys and budgets**, under **Key requests** (the Gateway item in the sidebar shows how many are ready to decide). For each one you see who asked, for which tool and why, the models and budget they asked for, their ServiceNow ticket, and any key they already have.
+Requests wait on **Governance → Approvals**, under **Coding-tools keys** (the Approvals item in the sidebar counts the ones ready to decide; each ServiceNow ticket links to `/approvals#key-requests`). You never need the LiteLLM admin UI for this. For each one you see who asked, for which tool and why, the models and budget they asked for, their ServiceNow ticket, and any key they already have.
 
 - **Approve and issue key:** choose the models, budget, budget period and how long the key lasts (they start at what the developer asked for, or the defaults below). Posterra issues the key, keeps it encrypted until the developer collects it once on My AI, and closes the ticket with a work note. The key itself never goes into the ticket. A key nobody collects within `collectDays` is revoked.
 - **Don't approve:** say why. The developer sees the note on My AI and the ticket is closed with it.
+- **Approve without waiting…** shows while a catalog request is still waiting for its ServiceNow approval. Give a reason of at least 10 characters (for example, the service desk approved by phone). Posterra issues the key as above, adds *Approved in Posterra before RITM… was approved in ServiceNow. Reason: …* to the ticket's work note, closes the ticket, and records `keys.request_override_itsm` with the reason in the audit log. Use it when ServiceNow is down or slow, not as the normal path.
 - Only platform admins can approve or issue keys. Builders can only request.
+
+Without ServiceNow (ITSM set to *None*), requests wait only for an admin here.
+
+### Admin console and My workspace
+
+Admins, compliance officers and reviewers switch between two views at the top of the console: **Admin console** (or *Compliance* or *Reviews*, for their role) and **My workspace**. My workspace is exactly what every other user sees: My AI (their own use, coding-tools key and agents), Releases and Docs. The console's pages don't include My AI any more. The browser remembers the last view. Everyone else only has My workspace, with no switch.
 
 ### Changing a key's models and budget
 
@@ -47,9 +54,9 @@ Use **Edit** on the key in the **Keys** table (a user key named *coding tools*).
 
 ### ITSM (ServiceNow)
 
-Click **ITSM** on the Key requests card (or set the chart values below) and choose a ServiceNow connection:
+Click **ITSM settings** on the Coding-tools keys card on Approvals (or set the chart values below) and choose a ServiceNow connection:
 
-- **With a catalog item** (recommended): each request orders that item for the developer through the Service Catalog API, so your normal ServiceNow approvals run (manager, cost centre, security). Posterra checks the requested item's approval every couple of minutes and when you open the page. While it waits, Posterra's **Approve** is disabled; if it is rejected or closed in ServiceNow, the request closes in Posterra too. Turn off *Wait for the item's approval* to let admins decide without it.
+- **With a catalog item** (recommended): each request orders that item for the developer through the Service Catalog API, so your normal ServiceNow approvals run (manager, cost centre, security). Posterra checks the requested item's approval every couple of minutes and when you open the page. While it waits, Posterra's **Approve** is replaced by **Approve without waiting…**, which needs a reason (above); if it is rejected or closed in ServiceNow, the request closes in Posterra too. Turn off *Wait for the item's approval* to let admins decide without it.
 - **Without a catalog item:** each request opens an incident instead, which Posterra resolves or cancels when an admin decides.
 - **None:** requests stay in Posterra.
 
@@ -71,13 +78,13 @@ Under `platform.codingTools`:
 | `itsm.catalogItem` | `""` | sys_id of the catalog item to order. Empty: open an incident |
 | `itsm.waitForApproval` | `true` | Wait for the catalog item's approval before admins can approve |
 
-The ITSM values are the starting point; what an admin saves on the Keys page wins. The `dgx-spark` and `personal` profiles point at the mock ServiceNow's *Posterra AI key* item, which approves itself after 30 seconds.
+The ITSM values are the starting point; what an admin saves under **ITSM settings** on Approvals wins. The `dgx-spark` and `personal` profiles point at the mock ServiceNow's *Posterra AI key* item, which approves itself after 30 seconds.
 
 Builders (`loom-builders`) can open the console to see their own My AI page and nothing else (`platform.selfServiceGroups`).
 
 ### Audit
 
-Every step is in the audit log: `keys.request`, `keys.request_cancel`, `keys.request_approve`, `keys.issue`, `keys.request_reject`, `keys.collect`, `keys.request_expire`, `keys.update` (models or budget changed), `keys.block` and `keys.revoke`. Changes to the ITSM setting are `keys.request_itsm`.
+Every step is in the audit log: `keys.request`, `keys.request_cancel`, `keys.request_approve`, `keys.issue`, `keys.request_reject`, `keys.collect`, `keys.request_expire`, `keys.update` (models or budget changed), `keys.block` and `keys.revoke`. An approval ahead of ServiceNow adds `keys.request_override_itsm` with the reason. Changes to the ITSM setting are `keys.request_itsm`.
 
 Coding prompts contain source code. They're kept like every other call, under the same retention and legal holds.
 
