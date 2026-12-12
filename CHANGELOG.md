@@ -19,6 +19,7 @@ The Posterra Admin Console shows this history on its **Releases** page, and the 
 
 ### Changed
 
+- **Posterra Code setup on My AI.** My AI has a **Posterra Code** tab (now the first) with the gateway address and key to sign in with. Posterra Code 0.1.1 accepts the `…/v1` address other tools use, and its "no coding agents API" message names the address it tried.
 - **Admin console and My workspace.** Admins, compliance officers and reviewers switch between their console and **My workspace** in the header. My workspace is exactly what other users see (My AI, Releases, Docs), now with a proper header, page tabs and a sign-out. My AI is no longer a console page. The browser remembers the last view.
 - **Key requests on Approvals.** Developers' coding-tools key requests moved from Gateway → Keys and budgets to **Governance → Approvals**, and the Approvals count includes them. ServiceNow tickets link there. While a catalog request still waits for its ServiceNow approval, an admin can **approve without waiting** by giving a reason, which goes on the ticket and in the audit log (`keys.request_override_itsm`) ([docs/coding-tools.md](docs/coding-tools.md)).
 - The key request form on My AI says what is missing before **Send request** works (a purpose of at least 10 characters and at least one model) and that the approver can add other models.

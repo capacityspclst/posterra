@@ -10,7 +10,7 @@ The source is in [`clients/vscode`](../clients/vscode). It uses the [coding agen
 
 1. Request a **coding-tools key** on **My AI** in Posterra. An admin approves it.
 2. Install the extension (see [Install](#install)) and open **Posterra Code** from the activity bar.
-3. Choose **Sign in with a Posterra key**. Enter your organisation's gateway address, then the key. VS Code keeps the key in its secret storage.
+3. Choose **Sign in with a Posterra key**. Enter your organisation's gateway address, then the key. VS Code keeps the key in its secret storage. The address is the gateway itself (My AI shows it on the **Posterra Code** tab), not the `…/v1` OpenAI base URL other tools use; Posterra Code removes a trailing `/v1` if you paste one.
 
 ### Working with the agent
 

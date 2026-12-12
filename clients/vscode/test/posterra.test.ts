@@ -34,6 +34,11 @@ test("gateway addresses are cleaned up", () => {
   assert.equal(normalizeUrl(" http://10.0.0.5:4000// "), "http://10.0.0.5:4000");
   assert.equal(normalizeUrl("https://user:pw@gw.example"), "");
   assert.equal(normalizeUrl(""), "");
+  // the OpenAI base URL other tools use, or the config URL, still find the gateway
+  assert.equal(normalizeUrl("http://gateway.example/v1"), "http://gateway.example");
+  assert.equal(normalizeUrl("https://gw.example/v1/"), "https://gw.example");
+  assert.equal(normalizeUrl("https://gw.example/api/ide/config"), "https://gw.example");
+  assert.equal(normalizeUrl("https://example.com/posterra/v1"), "https://example.com/posterra");
   assert.equal(normalizeUrl("not a url at all"), "");
 });
 

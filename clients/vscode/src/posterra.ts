@@ -44,7 +44,10 @@ export function normalizeUrl(raw: string): string {
   try {
     const u = new URL(url);
     if (u.username || u.password) return "";
-    return `${u.protocol}//${u.host}${u.pathname.replace(/\/+$/, "")}`;
+    // People paste the OpenAI base URL (…/v1) other tools use, or the config
+    // URL itself; Posterra Code wants the gateway address in front of both.
+    const path = u.pathname.replace(/\/+$/, "").replace(/\/(v1|api\/ide\/config)$/i, "");
+    return `${u.protocol}//${u.host}${path}`;
   } catch {
     return "";
   }
@@ -114,7 +117,7 @@ export class Posterra {
     if (res.status === 404) {
       throw new PosterraError(
         "bad-response",
-        "This Posterra doesn't have the coding agents API yet. Ask your admin to upgrade Posterra.",
+        `Posterra Code found no coding agents API at ${normalizeUrl(this.url())}. Check the gateway address (My AI shows it under Posterra Code); if it's right, ask your admin to upgrade Posterra.`,
         404,
       );
     }
