@@ -2,6 +2,8 @@
 
 **Posterra Code** is Posterra's own coding agent for VS Code. A developer signs in with their Posterra coding-tools key. The agent then works through the organisation's Posterra: the models behind the gateway, the developer's budget, the organisation's rules for coding agents and the policies on what agents may do. It never holds a model provider's key and never sees a vendor's model name. It sees role aliases such as `agent-default` and what each one can do ([ADR-0022](adr/0022-vendor-agnostic-coding-agents.md)).
 
+> **Proposed next ([posterra-code-next.md](posterra-code-next.md), [ADR-0023](adr/0023-posterra-code-skills-and-personal-mode.md)):** skills as the main thing a user picks, no model picker by default, guidance levels for novices, and a personal mode that works directly with Anthropic or OpenAI when there is no Posterra gateway. Not built yet.
+
 The source is in [`clients/vscode`](../clients/vscode). It uses the [coding agents API](ide-api.md) and the gateway's OpenAI-compatible chat API with tools, and nothing else.
 
 ## For developers
