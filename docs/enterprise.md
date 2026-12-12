@@ -61,7 +61,7 @@ Licence checks: ✅ clean as described · ⚠️ clean only with the stated care
 
 | Feature | What the buyer gets | Built where | Licence check |
 |---|---|---|---|
-| **Org-wide Posterra Code control** | Managed rules, skills, MCP servers and model lockdown for thousands of developers, and rollout rings | Platform API `/api/ide/*` in `ee/`. The extension stays Apache-2.0. | ✅ Cline is Apache-2.0. ⚠️ Rebrand fully (no Cline name or logo), keep its LICENSE, and mark changed files. |
+| **Org-wide Posterra Code control at scale** | Rollout rings, per-team policy packs, skill analytics across teams, and the Posterra Code mode lock through device management, for thousands of developers. The basic organisation skill library (publish, approve, limit to groups) and the extension, including personal mode, stay in the Apache-2.0 core ([ADR-0023](adr/0023-posterra-code-skills-and-personal-mode.md)). | Platform API `/api/ide/*` additions in `ee/`. The extension stays Apache-2.0. | ✅ Cline is Apache-2.0. ⚠️ Rebrand fully (no Cline name or logo), keep its LICENSE, and mark changed files. |
 | **IDE action policies at scale** | Enforce policies on terminal, file and MCP actions, with replay and per-team packs | OPA target `ide` | ✅ |
 | **Secret and IP scanning before send** | Blocks keys, credentials and marked code (for example `@confidential` paths) before they reach a model | Posterra detectors | ✅ |
 | **Developer analytics** | Adoption, accepted changes, cost per pull request and per team | Platform API on OpenTelemetry data | ✅ |
