@@ -260,9 +260,12 @@ async def test_servicenow_catalog_request_waits_for_its_approval(api):
     assert item["variables"]["posterra_request"] == req["id"] and "payments" in item["description"]
 
     [p] = (await api.get("/api/key-requests", headers=ADMIN)).json()["pending"]
-    assert p["waiting_on_itsm"] and not p["can_approve"]
+    assert p["waiting_on_itsm"] and not p["can_approve"] and p["can_override"]
     r = await api.post(f"/api/key-requests/{req['id']}/approve", json={}, headers=ADMIN)
     assert r.status_code == 409 and "waiting for its approval" in r.json()["detail"]
+    # A reason that's too short doesn't override
+    r = await api.post(f"/api/key-requests/{req['id']}/approve", json={"override_reason": "ok"}, headers=ADMIN)
+    assert r.status_code == 409 and "give a reason" in r.json()["detail"]
 
     item["approval"] = "approved"  # the approver in ServiceNow
     r = await api.post(f"/api/key-requests/{req['id']}/approve", json={}, headers=ADMIN)
@@ -277,6 +280,33 @@ async def test_servicenow_catalog_request_waits_for_its_approval(api):
     calls = (await api.get("/api/connector-calls", headers=ADMIN)).json()
     assert {c["action"] for c in calls} >= {"order_item", "get_requested_item", "update_requested_item"}
     assert all(c["outcome"] == "ok" for c in calls)
+
+
+async def test_admin_can_approve_ahead_of_servicenow_with_a_reason(api):
+    await servicenow(api, "posterra-ai-key")
+    req = (await api.post("/api/my-ai/coding-tools/requests", json=ASK, headers=SAM)).json()
+    item = ritm(req["ticket"])
+    assert item["approval"] == "requested"
+    # Only platform admins approve keys, override or not
+    r = await api.post(
+        f"/api/key-requests/{req['id']}/approve", json={"override_reason": "Urgent for the release"}, headers=DEV
+    )
+    assert r.status_code == 403
+    r = await api.post(
+        f"/api/key-requests/{req['id']}/approve",
+        json={"override_reason": "ServiceNow approver is away; agreed with the team lead"},
+        headers=ADMIN,
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "approved"
+    assert item["state"] == "3"  # Posterra closes the item as done
+    notes = " ".join(n["text"] for n in item["work_notes"])
+    assert "before " + req["ticket"] + " was approved in ServiceNow" in notes
+    assert "approver is away" in notes and "sk-dev0abcdefgh" not in notes
+    events = (await api.get("/api/audit?action=keys.request_override_itsm", headers=ADMIN)).json()
+    assert len(events) == 1 and events[0]["detail"]["reason"].startswith("ServiceNow approver is away")
+    key = (await api.post(f"/api/my-ai/coding-tools/requests/{req['id']}/collect", headers=SAM)).json()["key"]
+    assert key == "sk-dev0abcdefgh"
 
 
 async def test_servicenow_rejection_closes_the_request(api):

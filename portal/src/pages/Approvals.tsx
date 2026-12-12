@@ -1,10 +1,12 @@
-// Approvals: agents waiting for a reviewer before they are first published.
+// Approvals: agents waiting for a reviewer before they are first published,
+// and (for platform admins) developers' requests for a coding-tools key.
 // Reviewers see what the builder sent (description and components) and what
 // publishing would give it (models and budget), then approve or say what to
 // change. Admins turn the requirement on or off here.
 import { useState } from "react";
 import { api, type AgentReview, type ReviewQueue } from "../api";
 import { Alert, Badge, Button, Card, Empty, PageHeader, useLoad, usd, when } from "../ui";
+import KeyRequests from "./KeyRequests";
 
 const DECISION: Record<string, { label: string; tone: "ok" | "bad" | "info" | "muted" }> = {
   approved: { label: "Approved", tone: "info" },
@@ -12,7 +14,7 @@ const DECISION: Record<string, { label: string; tone: "ok" | "bad" | "info" | "m
   rejected: { label: "Not approved", tone: "bad" },
 };
 
-export default function Approvals({ onChange }: { onChange?: () => void }) {
+export default function Approvals({ isAdmin = false, onChange }: { isAdmin?: boolean; onChange?: () => void }) {
   const q = useLoad(() => api.get<ReviewQueue>("/api/agents/reviews"));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -36,8 +38,14 @@ export default function Approvals({ onChange }: { onChange?: () => void }) {
     <>
       <PageHeader
         title="Approvals"
-        lead="Agents waiting for a reviewer before they are published. Check what each one is for and what it's built from, then approve it or say what to change. Approved agents go live when their builder clicks Publish again."
+        lead={
+          isAdmin
+            ? "Requests waiting for a decision: developers asking for a coding-tools key, and agents waiting for a reviewer before they are published."
+            : "Agents waiting for a reviewer before they are published. Check what each one is for and what it's built from, then approve it or say what to change. Approved agents go live when their builder clicks Publish again."
+        }
       />
+      {isAdmin && <KeyRequests onChange={onChange} />}
+      {isAdmin && <h2 className="section-title">Agents</h2>}
       <Alert>{q.error || error}</Alert>
       {d && (
         <Card

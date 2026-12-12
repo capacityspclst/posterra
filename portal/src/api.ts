@@ -1195,6 +1195,8 @@ export interface AdminKeyRequest extends KeyRequest {
   key_id: string;
   waiting_on_itsm: boolean;
   can_approve: boolean;
+  /** Still waiting on ServiceNow, but an admin may approve ahead of it with a reason. */
+  can_override?: boolean;
   current_key: { budget_usd?: number; budget_duration?: string; expires_at?: string | null; id: string; hint: string; status: string; models: string[] } | null;
 }
 export interface ItsmSettings {

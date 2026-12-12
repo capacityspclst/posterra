@@ -261,6 +261,8 @@ function itsmName(itsm: Info["itsm"]) {
   return itsm.name.replace(/\s*\(demo\)$/i, "") || "ServiceNow";
 }
 
+const MIN_PURPOSE = 10;
+
 function RequestForm({ d, changing, replacing, onCancel, onDone }: { d: Info; changing: boolean; replacing: boolean; onCancel: () => void; onDone: () => void }) {
   const [toolName, setToolName] = useState("Cline");
   const [purpose, setPurpose] = useState("");
@@ -268,6 +270,12 @@ function RequestForm({ d, changing, replacing, onCancel, onDone }: { d: Info; ch
   const [budget, setBudget] = useState(changing && d.key ? String(d.key.budget_usd) : "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const purposeLength = purpose.trim().length;
+  // Say what's missing instead of leaving Send greyed out with no reason.
+  const missing = [
+    purposeLength < MIN_PURPOSE && (purposeLength ? `${MIN_PURPOSE - purposeLength} more characters in what you'll use it for` : "what you'll use it for"),
+    !models.length && "at least one model",
+  ].filter(Boolean) as string[];
   const send = async () => {
     setBusy(true);
     setError("");
@@ -300,12 +308,12 @@ function RequestForm({ d, changing, replacing, onCancel, onDone }: { d: Info; ch
           <input type="number" min={0} value={budget} onChange={(e) => setBudget(e.target.value)} placeholder="No preference" />
         </Field>
         <div className="full">
-          <Field label="What you'll use it for">
+          <Field label="What you'll use it for" hint={`At least ${MIN_PURPOSE} characters, so the approver knows what the key is for.`}>
             <textarea rows={3} value={purpose} onChange={(e) => setPurpose(e.target.value)} placeholder="For example: refactoring the payments service and writing its tests" />
           </Field>
         </div>
         <div className="full">
-          <Field label="Models">
+          <Field label="Models" hint="The approver can add other models when they approve.">
             <div className="checks">
               {d.offered_models.map((m) => (
                 <label key={m}>
@@ -321,10 +329,15 @@ function RequestForm({ d, changing, replacing, onCancel, onDone }: { d: Info; ch
         <Button onClick={onCancel} disabled={busy}>
           Cancel
         </Button>
-        <Button variant="primary" onClick={send} disabled={busy || purpose.trim().length < 10 || !models.length}>
+        <Button variant="primary" onClick={send} disabled={busy || missing.length > 0}>
           Send request
         </Button>
       </div>
+      {missing.length > 0 && (
+        <div className="small muted" role="status" style={{ textAlign: "right" }}>
+          To send, add {missing.join(" and ")}.
+        </div>
+      )}
     </div>
   );
 }

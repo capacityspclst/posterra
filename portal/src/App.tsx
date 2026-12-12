@@ -23,7 +23,7 @@ import Inventory, { MyAgents } from "./pages/Inventory";
 import Savings from "./pages/Savings";
 import Compliance from "./pages/Compliance";
 import Copilot from "./pages/Copilot";
-import MyAi, { MyAiPanel } from "./pages/MyAi";
+import { MyAiPanel } from "./pages/MyAi";
 import Gateway from "./pages/Gateway";
 import Health from "./pages/Health";
 import Home from "./pages/Home";
@@ -183,7 +183,7 @@ const P: Record<PageId, NavPage> = {
 };
 
 export const SECTIONS: { label: string; pages: PageId[] }[] = [
-  { label: "Overview", pages: ["home", "report", "copilot", "my-ai", "docs"] },
+  { label: "Overview", pages: ["home", "report", "copilot", "docs"] },
   { label: "Visibility", pages: ["estate", "usage", "ledger", "value", "finops", "savings"] },
   { label: "Governance", pages: ["policies", "inventory", "approvals", "key-governance", "compliance", "discovery"] },
   { label: "Build", pages: ["models", "gateway", "coding-agents", "studio", "connections"] },
@@ -206,7 +206,7 @@ const sectionOf = (id: PageId) => SECTIONS.find((s) => s.pages.includes(id))?.la
 // Platform admins see everything except legal discovery; compliance officers
 // see legal discovery and compliance, and reviewers see Approvals (and only
 // those, unless they're also admins). Everyone who can open the console sees
-// Releases, Docs and My AI.
+// Releases, Docs and My AI. My AI is only in My workspace (below).
 function allowed(me: Me | null): PageId[] {
   const all = Object.keys(P) as PageId[];
   if (!me) return all.filter((p) => p !== "discovery");
@@ -345,13 +345,118 @@ function Palette({ pages, onGo, onClose, tools }: { pages: PageId[]; onGo: (id: 
   );
 }
 
+// Admins, compliance officers and reviewers have two views, switched in the
+// header: the console for their role, and My workspace, which is exactly what
+// every other user sees (My AI, Releases, Docs). Everyone else only has My
+// workspace. The last choice is kept per browser.
+type View = "admin" | "workspace";
+const WORKSPACE_PAGES: PageId[] = ["my-ai", "releases", "docs"];
+const VIEW_KEY = "posterra.view";
+
+function storedView(): View {
+  try {
+    return localStorage.getItem(VIEW_KEY) === "workspace" ? "workspace" : "admin";
+  } catch {
+    return "admin";
+  }
+}
+
+// My AI is personal, so it is always My workspace; Releases and Docs open in
+// whichever view you are in; every other page is the console.
+const viewFor = (id: PageId, current: View): View => (id === "my-ai" ? "workspace" : WORKSPACE_PAGES.includes(id) ? current : "admin");
+
+const isStaff = (me: Me | null) => !!me && (me.is_admin || me.is_compliance || !!me.is_reviewer);
+const consoleName = (me: Me) => (me.is_admin ? "Admin console" : me.is_compliance ? "Compliance" : "Reviews");
+
+function ViewSwitch({ me, view, count, onChange }: { me: Me; view: View; count: number; onChange: (v: View) => void }) {
+  return (
+    <div className="view-switch" role="group" aria-label="Choose a view">
+      <button type="button" aria-pressed={view === "admin"} onClick={() => onChange("admin")}>
+        <span className="vs-long">{consoleName(me)}</span>
+        <span className="vs-short">{me.is_admin ? "Admin" : consoleName(me)}</span>
+        {count > 0 && view !== "admin" && (
+          <span className="nav-count" aria-label={`${count} waiting for you`}>
+            {count}
+          </span>
+        )}
+      </button>
+      <button type="button" aria-pressed={view === "workspace"} onClick={() => onChange("workspace")}>
+        <span className="vs-long">My workspace</span>
+        <span className="vs-short">Workspace</span>
+      </button>
+    </div>
+  );
+}
+
+function AccountMenu({ me, go }: { me: Me; go: (id: PageId) => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useClickAway(open, () => setOpen(false));
+  const staff = isStaff(me);
+  const pick = (fn: () => void) => () => {
+    setOpen(false);
+    fn();
+  };
+  return (
+    <div className="menu-wrap" ref={ref}>
+      <button className="avatar-btn" onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-haspopup="menu" aria-label="Account menu">
+        <span className="avatar">{initials(me)}</span>
+      </button>
+      {open && (
+        <div className="menu" role="menu">
+          <div className="menu-head">
+            <div style={{ fontWeight: 600 }}>{me.name || me.username}</div>
+            <div className="muted small">{me.is_admin ? "Platform admin" : me.is_compliance ? "Compliance officer" : me.is_reviewer ? "Reviewer" : me.username}</div>
+          </div>
+          <a role="menuitem" href={me.studio_url}>
+            Open Posterra Studio <span className="muted">↗</span>
+          </a>
+          {me.is_admin && (
+            <button
+              role="menuitem"
+              onClick={pick(() => {
+                showSetup();
+                go("home");
+              })}
+            >
+              Setup checklist
+            </button>
+          )}
+          {staff && !DEMO_ONLY && (
+            <button role="menuitem" onClick={pick(() => setDemo(!isDemo()))}>
+              {isDemo() ? "Leave demo mode" : "Show demo data"}
+            </button>
+          )}
+          <button role="menuitem" onClick={pick(() => go("releases"))}>
+            What's new <span className="muted small">Posterra {me.version}</span>
+          </button>
+          {!DEMO_ONLY && (
+            <>
+              <div className="menu-sep" />
+              <a role="menuitem" href="/oauth2/sign_out?rd=/">
+                Sign out
+              </a>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function App() {
   const dark = useDarkMode();
-  const [page, setPage] = useState<PageId>(pageFromPath());
+  const [page, setPage] = useState<PageId>(() => {
+    if (window.location.pathname === "/" && storedView() === "workspace") {
+      window.history.replaceState({}, "", "/my-ai");
+      return "my-ai";
+    }
+    return pageFromPath();
+  });
+  const [view, setView] = useState<View>(() => viewFor(page, storedView()));
+  const lastConsolePage = useRef<PageId | null>(null);
   const [me, setMe] = useState<Me | null>(null);
   const [error, setError] = useState("");
   const [palette, setPalette] = useState(false);
-  const [userMenu, setUserMenu] = useState(false);
   const [toolsMenu, setToolsMenu] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(() => {
@@ -362,7 +467,6 @@ export default function App() {
     }
   });
   const [badges, setBadges] = useState<{ agents: number; alerts: number; approvals: number; keys: number }>({ agents: 0, alerts: 0, approvals: 0, keys: 0 });
-  const userRef = useClickAway(userMenu, () => setUserMenu(false));
   const toolsRef = useClickAway(toolsMenu, () => setToolsMenu(false));
 
   useEffect(() => {
@@ -370,7 +474,7 @@ export default function App() {
       .get<Me>("/api/me")
       .then(setMe)
       .catch((e) => setError(e.message));
-    const onPop = () => setPage(pageFromPath());
+    const onPop = () => show(pageFromPath());
     window.addEventListener("popstate", onPop);
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
@@ -417,11 +521,14 @@ export default function App() {
       .catch(() => undefined);
   }, [me]);
 
+  function show(id: PageId) {
+    setPage(id);
+    setView((v) => viewFor(id, v));
+  }
   const go = (id: PageId, hash = "") => {
     window.history.pushState({}, "", `/${id}${hash}`);
-    setPage(id);
+    show(id);
     setNavOpen(false);
-    setUserMenu(false);
     window.scrollTo(0, 0);
   };
 
@@ -437,25 +544,82 @@ export default function App() {
   };
 
   const pages = allowed(me);
+  const staff = isStaff(me);
+  const consoleHome = (): PageId => (me?.is_admin ? "home" : pages.includes("compliance") ? "compliance" : "approvals");
   useEffect(() => {
-    if (me && pages.length && !pages.includes(page)) setPage(pages.includes("compliance") ? "compliance" : pages.includes("approvals") ? "approvals" : pages[0]);
+    if (me && pages.length && !pages.includes(page)) show(!staff ? "my-ai" : consoleHome());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me]);
+  useEffect(() => {
+    if (!WORKSPACE_PAGES.includes(page)) lastConsolePage.current = page;
+  }, [page]);
+  useEffect(() => {
+    if (!staff) return;
+    try {
+      localStorage.setItem(VIEW_KEY, view);
+    } catch {
+      /* per-browser convenience only */
+    }
+  }, [view, staff]);
+  const switchView = (v: View) => {
+    if (v === "workspace") go("my-ai");
+    else {
+      setView("admin");
+      const last = lastConsolePage.current;
+      go(last && pages.includes(last) ? last : consoleHome());
+    }
+  };
+  const waiting = badges.approvals + badges.keys;
 
   useEffect(() => {
     document.title = `${P[page]?.label ?? "Admin"} · Posterra`;
   }, [page]);
 
-  if (me && !me.is_admin && !me.is_compliance && !me.is_reviewer) {
-    return (
-      <main>
-        <nav className="row" aria-label="Posterra pages">
-          <a href="/my-ai" aria-current={page === "my-ai" ? "page" : undefined}>My AI</a>
-          <a href="/releases" aria-current={page === "releases" ? "page" : undefined}>
-            Releases {betaPages.has("releases") && <BetaBadge />}
-          </a>
-          <a href="/docs" aria-current={page === "docs" ? "page" : undefined}>Docs</a>
+  const tools = me?.tools ?? [];
+  const brandMark = <img src={dark ? "/theme/loom-mark-dark.svg" : "/theme/loom-mark.svg"} alt="" />;
+  const switcher = me && staff && <ViewSwitch me={me} view={view} count={waiting} onChange={switchView} />;
+
+  const workspace = me && (!staff || view === "workspace") && (
+    <div className="ws">
+      <header className="topbar ws-top">
+        <a
+          className="ws-brand"
+          href="/my-ai"
+          onClick={(e) => {
+            e.preventDefault();
+            go("my-ai");
+          }}
+        >
+          {brandMark}
+          <span className="wordmark">posterra</span>
+        </a>
+        <div className="ws-right">
+          {switcher}
+          <AccountMenu me={me} go={go} />
+        </div>
+      </header>
+      <main className="ws-main">
+        {isDemo() && <DemoBanner />}
+        <nav className="tabs ws-tabs" aria-label="Your pages">
+          {WORKSPACE_PAGES.map((id) => {
+            const current = id === "my-ai" ? !WORKSPACE_PAGES.includes(page) || page === id : page === id;
+            return (
+              <a
+                key={id}
+                href={`/${id}`}
+                className={`tab ${current ? "active" : ""}`}
+                aria-current={current ? "page" : undefined}
+                onClick={(e) => {
+                  e.preventDefault();
+                  go(id);
+                }}
+              >
+                {P[id].label} {betaPages.has(id) && <BetaBadge />}
+              </a>
+            );
+          })}
         </nav>
+        <Alert>{error}</Alert>
         {page === "docs" ? (
           <Docs />
         ) : page === "releases" ? (
@@ -474,18 +638,17 @@ export default function App() {
           </>
         )}
       </main>
-    );
-  }
+    </div>
+  );
 
-  const tools = me?.tools ?? [];
-  return (
+  const adminConsole = (
     <div className={`shell ${collapsed ? "collapsed" : ""} ${navOpen ? "nav-open" : ""}`}>
       <div className="nav-scrim" onClick={() => setNavOpen(false)} />
       <nav className="sidebar" aria-label="Admin sections">
         <div className="brand">
-          <img src={dark ? "/theme/loom-mark-dark.svg" : "/theme/loom-mark.svg"} alt="" />
+          {brandMark}
           <span className="wordmark">posterra</span>
-          <span className="brand-sub">Admin</span>
+          <span className="brand-sub">{me ? consoleName(me).replace(" console", "") : "Admin"}</span>
         </div>
         {SECTIONS.map((s) => {
           const visible = s.pages.filter((id) => pages.includes(id));
@@ -495,7 +658,7 @@ export default function App() {
               <div className="nav-section-label">{s.label}</div>
               {visible.map((id) => {
                 const p = P[id];
-                const count = id === "inventory" ? badges.agents : id === "approvals" ? badges.approvals : id === "gateway" ? badges.keys : 0;
+                const count = id === "inventory" ? badges.agents : id === "approvals" ? waiting : 0;
                 return (
                   <button
                     key={id}
@@ -534,12 +697,13 @@ export default function App() {
             <strong>{P[page]?.label}</strong>
             {betaPages.has(page) && <BetaBadge />}
           </div>
+          {switcher}
           <button className="search-btn" onClick={() => setPalette(true)} aria-label="Go to a page (Ctrl K)">
             {ICONS.search}
             <span className="search-text">Go to a page or tool…</span>
             <kbd>Ctrl K</kbd>
           </button>
-          <a className="top-btn" href="/docs#install" aria-label="Install guide" title="Install guide">
+          <a className="top-btn top-install" href="/docs#install" aria-label="Install guide" title="Install guide">
             {P.docs.icon}
             <span className="top-label">Install guide</span>
           </a>
@@ -577,56 +741,10 @@ export default function App() {
               {badges.alerts > 0 && <span className="top-dot" />}
             </button>
           )}
-          <div className="menu-wrap" ref={userRef}>
-            <button className="avatar-btn" onClick={() => setUserMenu((v) => !v)} aria-expanded={userMenu} aria-haspopup="menu" aria-label="Account menu">
-              <span className="avatar">{initials(me)}</span>
-            </button>
-            {userMenu && me && (
-              <div className="menu" role="menu">
-                <div className="menu-head">
-                  <div style={{ fontWeight: 600 }}>{me.name || me.username}</div>
-                  <div className="muted small">{me.is_admin ? "Platform admin" : me.is_compliance ? "Compliance officer" : "Reviewer"}</div>
-                </div>
-                <button role="menuitem" onClick={() => go("my-ai")}>
-                  My AI
-                </button>
-                <a role="menuitem" href={me.studio_url}>
-                  Open Posterra Studio <span className="muted">↗</span>
-                </a>
-                {me.is_admin && (
-                  <button
-                    role="menuitem"
-                    onClick={() => {
-                      showSetup();
-                      go("home");
-                    }}
-                  >
-                    Setup checklist
-                  </button>
-                )}
-                {!DEMO_ONLY && (
-                  <button role="menuitem" onClick={() => setDemo(!isDemo())}>
-                    {isDemo() ? "Leave demo mode" : "Show demo data"}
-                  </button>
-                )}
-                <button role="menuitem" onClick={() => go("releases")}>
-                  What's new <span className="muted small">Posterra {me.version}</span>
-                </button>
-                {!DEMO_ONLY && (
-                  <>
-                    <div className="menu-sep" />
-                    <a role="menuitem" href="/oauth2/sign_out?rd=/">
-                      Sign out
-                    </a>
-                  </>
-                )}
-              </div>
-            )}
-          </div>
+          {me && <AccountMenu me={me} go={go} />}
         </header>
         <main>
           {isDemo() && <DemoBanner />}
-          {isDemo() && <Tour go={go} />}
           <Alert>{error}</Alert>
           {pages.includes(page) && (
             <>
@@ -641,14 +759,21 @@ export default function App() {
               {page === "finops" && <FinOps go={go} />}
               {page === "policies" && <Policies />}
               {page === "inventory" && <Inventory />}
-              {page === "approvals" && <Approvals onChange={loadApprovals} />}
+              {page === "approvals" && (
+                <Approvals
+                  isAdmin={!!me?.is_admin}
+                  onChange={() => {
+                    loadApprovals();
+                    if (me?.is_admin) loadKeyRequests();
+                  }}
+                />
+              )}
               {page === "savings" && <Savings go={go} />}
               {page === "compliance" && <Compliance />}
               {page === "key-governance" && <KeyGovernance go={go} />}
               {page === "copilot" && <Copilot />}
-              {page === "my-ai" && <MyAi />}
               {page === "models" && <Models />}
-              {page === "gateway" && <Gateway keyRequests={badges.keys} onKeyRequestsChange={loadKeyRequests} />}
+              {page === "gateway" && <Gateway keyRequests={badges.keys} openApprovals={() => go("approvals", "#key-requests")} />}
               {page === "coding-agents" && <CodingAgents go={go} />}
               {page === "studio" && <Studio />}
               {page === "connections" && <Connections />}
@@ -662,7 +787,15 @@ export default function App() {
           )}
         </main>
       </div>
-      {palette && <Palette pages={pages} tools={tools} onGo={go} onClose={() => setPalette(false)} />}
     </div>
+  );
+
+  // The tour stays mounted while the view changes under it.
+  return (
+    <>
+      {workspace || (me || error ? adminConsole : null)}
+      {isDemo() && <Tour go={go} />}
+      {palette && <Palette pages={pages} tools={tools} onGo={go} onClose={() => setPalette(false)} />}
+    </>
   );
 }
