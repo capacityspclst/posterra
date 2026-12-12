@@ -20,6 +20,18 @@ npm run build:demo     # writes portal/dist-demo/
 
 CI builds it on every pull request, so it can't silently break.
 
+## Which version is live
+
+Every demo build writes `version.json` next to `index.html`:
+
+```json
+{ "commit": "621ff55…", "built_at": "2026-12-12T20:15:00.000Z" }
+```
+
+The commit comes from the build service (`WORKERS_CI_COMMIT_SHA` on Cloudflare Workers Builds, `CF_PAGES_COMMIT_SHA` on Pages, `GITHUB_SHA` in Actions) or, for a local build, from `git rev-parse HEAD`. The file is served with `Cache-Control: no-store`, so it always names the build being served. Check a hosted demo with `curl https://demo.thebayesgroup.com/version.json`.
+
+A demo uploaded by hand stays on the commit it was built from. Connecting the Worker to the repository (below) is what keeps it current. A monitor that compares `version.json` with `main` catches a demo that has fallen behind, whether the build broke or was never connected.
+
 ## The guided tour
 
 The demo opens with a short tour the first time someone visits. It has nine steps, from AI estate to the executive report, and each one opens a page and says what to look at. To send someone straight into the tour, use a link ending in `?tour`, for example `https://demo.thebayesgroup.com/?tour`. The **Take the tour** button in the demo banner starts it again. The steps and their wording are in `portal/src/demo/Tour.tsx`.

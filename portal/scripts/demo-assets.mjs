@@ -1,5 +1,7 @@
 // After `vite build --mode demo`: copy the theme (served by the Platform API in
-// a real install) next to the static demo, and add Cloudflare Pages headers.
+// a real install) next to the static demo, add Cloudflare headers, and write
+// version.json so a monitor can tell which commit the hosted demo was built from.
+import { execFileSync } from "node:child_process";
 import { cpSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,9 +18,24 @@ writeFileSync(
     "  Referrer-Policy: strict-origin-when-cross-origin",
     "  X-Frame-Options: SAMEORIGIN",
     "  Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; frame-ancestors 'self'",
+    "/version.json",
+    "  Cache-Control: no-store",
     "/assets/*",
     "  Cache-Control: public, max-age=31536000, immutable",
     "",
   ].join("\n"),
 );
-console.log(`Static demo ready in ${out}`);
+// Cloudflare Workers Builds, Cloudflare Pages and GitHub Actions each name the
+// commit they build; a local build asks Git.
+function commit() {
+  const env = process.env.WORKERS_CI_COMMIT_SHA || process.env.CF_PAGES_COMMIT_SHA || process.env.GITHUB_SHA;
+  if (env) return env;
+  try {
+    return execFileSync("git", ["rev-parse", "HEAD"], { cwd: here, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  } catch {
+    return "unknown";
+  }
+}
+const version = { commit: commit(), built_at: new Date().toISOString() };
+writeFileSync(join(out, "version.json"), JSON.stringify(version, null, 2) + "\n");
+console.log(`Static demo ready in ${out} (commit ${version.commit})`);

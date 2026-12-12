@@ -336,7 +336,7 @@ export default function Report({ go }: { go: (id: PageId) => void }) {
         {decide.length ? (
           <ol className="report-decisions">
             {decide.map((d) => (
-              <li key={d.page}>
+              <li key={d.text}>
                 <span>{d.text}</span>
                 <button className="link-btn no-print" onClick={() => go(d.page)}>
                   Open
