@@ -17,7 +17,7 @@ const LEVEL_TEXT: Record<BudgetView["level"], string> = {
   over: "Budget used up",
 };
 
-export function SpendBadge({ budget, taskCost }: { budget: BudgetView; taskCost: number | null }) {
+export function SpendBadge({ budget, taskCost, personal = false }: { budget: BudgetView; taskCost: number | null; personal?: boolean }) {
   const [open, setOpen] = useState(false);
   const pct = budget.percent === null ? null : Math.min(100, budget.percent);
   return (
@@ -45,7 +45,11 @@ export function SpendBadge({ budget, taskCost }: { budget: BudgetView; taskCost:
           </div>
           <p>{budget.detail}</p>
           {taskCost !== null && <p className="muted small">This task so far: about {money(taskCost)}.</p>}
-          <p className="muted small">Spend comes from your Posterra gateway and updates as you work.</p>
+          <p className="muted small">
+            {personal
+              ? "Spend is worked out on this computer from token counts and the model catalog's prices."
+              : "Spend comes from your Posterra gateway and updates as you work."}
+          </p>
           <div className="badge-pop-actions">
             <button type="button" className="link small" onClick={() => post({ type: "refresh" })}>
               Refresh now
@@ -69,7 +73,7 @@ function Header({ state }: { state: PanelState }) {
         <Mark />
         <span>Posterra Code</span>
       </div>
-      {showBadge && <SpendBadge budget={state.budget} taskCost={state.task ? state.task.cost : null} />}
+      {showBadge && <SpendBadge budget={state.budget} taskCost={state.task ? state.task.cost : null} personal={state.personal !== null} />}
       {c.state === "switched-off" && <span className="badge lvl-over">Switched off</span>}
     </header>
   );
@@ -107,7 +111,15 @@ function Banner({ state }: { state: PanelState }) {
       <div className="banner error" role="alert">
         {Icon.warn()}
         <div>
-          <strong>Your budget is used up.</strong> The gateway refuses model calls until it resets, or until your admin raises it.
+          {state.personal ? (
+            <>
+              <strong>Your monthly budget is used up.</strong> Posterra Code pauses model calls until next month. Raise the budget in its settings to keep going.
+            </>
+          ) : (
+            <>
+              <strong>Your budget is used up.</strong> The gateway refuses model calls until it resets, or until your admin raises it.
+            </>
+          )}
         </div>
       </div>
     );
@@ -122,7 +134,11 @@ function Welcome({ state }: { state: PanelState }) {
     <div className="welcome">
       <Mark size={48} />
       <h2>Posterra Code</h2>
-      <p>A coding agent that works through your organisation's Posterra: its models, budget, rules and policies, with one Posterra key.</p>
+      <p>
+        {state.locked
+          ? "A coding agent that works through your organisation's Posterra: its models, budget, rules and policies, with one Posterra key."
+          : "A coding agent for VS Code. Sign in through your organisation's Posterra, or with your own Anthropic, OpenAI or Google Gemini key."}
+      </p>
       {problem && (
         <div className="banner error" role="alert">
           {Icon.warn()}
@@ -135,11 +151,20 @@ function Welcome({ state }: { state: PanelState }) {
         </p>
       ) : (
         <button type="button" className="btn primary big" onClick={() => post({ type: "signIn" })}>
-          Sign in with a Posterra key
+          {state.locked ? "Sign in with a Posterra key" : "Sign in"}
         </button>
       )}
       <p className="muted small">
-        You need your organisation's gateway address and a coding-tools key. Request the key on <strong>My AI</strong> in Posterra.
+        {state.locked ? (
+          <>
+            You need your organisation's gateway address and a coding-tools key. Request the key on <strong>My AI</strong> in Posterra.
+          </>
+        ) : (
+          <>
+            For your organisation's Posterra, you need its gateway address and a coding-tools key from <strong>My AI</strong>. A key of your own
+            stays in VS Code's secret storage and goes only to its provider.
+          </>
+        )}
       </p>
     </div>
   );
@@ -164,10 +189,17 @@ function Empty({ state }: { state: PanelState }) {
         <li>
           <strong>Plan</strong> uses <code>{plan?.alias ?? "—"}</code> to explore and propose. <strong>Act</strong> uses <code>{act?.alias ?? "—"}</code> to change files and run commands.
         </li>
-        {state.checksOn && (
+        {state.personal ? (
           <li>
-            {Icon.shield()} Your organisation's policies check each action before it runs.
+            {Icon.shield()} Using your {state.personal.provider} key. Risky commands and files that may hold secrets always ask first: that's local
+            guidance, not an organisation's policy.
           </li>
+        ) : (
+          state.checksOn && (
+            <li>
+              {Icon.shield()} Your organisation's policies check each action before it runs.
+            </li>
+          )
         )}
         {state.hubTools > 0 && (
           <li>
@@ -217,6 +249,7 @@ function TaskBar({ state }: { state: PanelState }) {
 function modelLabel(m: ModelInfo, isDefault: boolean): string {
   const bits = [m.alias];
   if (m.location === "local") bits.push("local");
+  if (m.input_cost_per_mtok === null && m.output_cost_per_mtok === null) bits.push("price unknown");
   if (m.tool_calling === false || m.agent_check?.ok === false) bits.push("⚠ tools");
   if (isDefault) bits.push("default");
   return bits.join(" · ");

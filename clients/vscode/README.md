@@ -2,6 +2,8 @@
 
 A coding agent for VS Code that works through your organisation's **Posterra**. You sign in with one Posterra key. Whatever models your organisation runs behind Posterra, local or in the cloud, the agent uses them through the gateway, within your budget, rules and policies.
 
+No Posterra? Sign in with your own **Anthropic**, **OpenAI** or **Google Gemini** key, or any OpenAI-compatible service such as OpenRouter, Ollama or LM Studio. Posterra Code picks a sensible model for planning and for editing, and tracks what you spend against a monthly budget you set.
+
 ## What it does
 
 - **Agent in the side bar.** Describe a task. The agent reads and searches your code, edits files, runs commands and reports back. You approve edits and commands as it goes, or let chosen kinds of action run on their own.
@@ -15,11 +17,21 @@ A coding agent for VS Code that works through your organisation's **Posterra**. 
 
 ## Getting started
 
+With your organisation's Posterra:
+
 1. Request a **coding-tools key** on **My AI** in Posterra. An admin approves it.
-2. Open **Posterra Code** from the activity bar and choose **Sign in with a Posterra key**.
+2. Open **Posterra Code** from the activity bar, choose **Sign in**, then **Posterra**.
 3. Enter your organisation's gateway address (for example `https://gateway.example.com`), then the key. The key is kept in VS Code's secret storage.
 
-Admins can preset the address for everyone with the `posterra.gatewayUrl` setting.
+Admins can preset the address for everyone with the `posterra.gatewayUrl` setting, and set `posterra.mode` to `organisation` to turn off sign-in with personal keys.
+
+With your own key:
+
+1. Open **Posterra Code**, choose **Sign in**, then **Anthropic**, **OpenAI**, **Google Gemini** or **Another OpenAI-compatible service**.
+2. Paste your API key. It's kept in VS Code's secret storage and sent only to that service.
+3. Optionally set a monthly budget in `posterra.personal.monthlyBudget`.
+
+In personal mode, spend is worked out on your computer from token counts and the extension's price list, and Posterra Code pauses when it reaches your budget. Risky commands and files that may hold secrets always ask first. That's guidance on your computer, not an organisation's policy.
 
 ## Settings
 
@@ -34,12 +46,15 @@ Admins can preset the address for everyone with the `posterra.gatewayUrl` settin
 | `posterra.maxRequestsPerTask` | 50 | Model calls per message before the agent pauses |
 | `posterra.commandTimeoutSeconds` | 600 | Time limit for a command |
 | `posterra.connectors.enabled` | on | Offer Connector Hub tools |
+| `posterra.mode` | `any` | `organisation`: sign in only through Posterra |
+| `posterra.personal.monthlyBudget` | 0 | Personal mode: monthly budget in US dollars (0 for none) |
+| `posterra.personal.prices` | `{}` | Personal mode: your own prices per million tokens, by model ID |
 
-Anything outside your workspace folder always asks, and policies check every action whatever you allow.
+Anything outside your workspace folder always asks, and with Posterra, policies check every action whatever you allow.
 
 ## Privacy
 
-The extension talks only to your organisation's Posterra: the gateway for models, `/api/ide/*` for settings and checks, and the Connector Hub. It sends no telemetry anywhere else. What Posterra records about your calls is up to your organisation.
+With Posterra, the extension talks only to your organisation's Posterra: the gateway for models, `/api/ide/*` for settings and checks, and the Connector Hub. What Posterra records about your calls is up to your organisation. With your own key, it talks only to the service you signed in to. It sends no telemetry anywhere.
 
 ## Licence
 

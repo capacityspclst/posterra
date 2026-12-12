@@ -73,13 +73,15 @@ function resetText(at: string | null, now: number): string {
 /**
  * The badge for a key's budget. `pending` is spend this extension has seen since
  * the gateway last reported, worked out from token counts, so the badge moves
- * as you work instead of once a minute.
+ * as you work instead of once a minute. `local` is personal mode: the spend is
+ * this computer's own estimate against a monthly budget the developer set.
  */
 export function budgetView(
   budget: Budget | null | undefined,
   pending = 0,
   thresholds: readonly number[] = DEFAULT_THRESHOLDS,
   now = Date.now(),
+  local = false,
 ): BudgetView {
   const limit = budget?.limit_usd && budget.limit_usd > 0 ? budget.limit_usd : null;
   const reported = budget?.spent_usd;
@@ -104,15 +106,20 @@ export function budgetView(
       limit: null,
       percent: null,
       label: money(spent),
-      detail: `${money(spent)} spent. Your key has no budget limit.${resetText(budget?.resets_at ?? null, now)}`,
+      detail: local
+        ? `${money(spent)} spent this month, worked out on this computer from token counts. Set a monthly budget in Posterra Code's settings to keep an eye on it.`
+        : `${money(spent)} spent. Your key has no budget limit.${resetText(budget?.resets_at ?? null, now)}`,
     };
   }
   const percent = (spent / limit) * 100;
   const level = levelFor(percent, thresholds);
   const shown = Math.floor(percent);
   const left = Math.max(0, limit - spent);
-  const lead =
-    level === "over"
+  const lead = local
+    ? level === "over"
+      ? `Monthly budget used up: ${money(spent)} of ${money(limit)}. Posterra Code pauses model calls until next month, or raise the budget in its settings.`
+      : `${money(spent)} of your ${money(limit)} monthly budget used (${shown}%), ${money(left)} left. Worked out on this computer from token counts; your provider's bill is the final word.`
+    : level === "over"
       ? `Budget used up: ${money(spent)} of ${money(limit)}${per}. Model calls are refused until it resets.`
       : `${money(spent)} of ${money(limit)}${per} used (${shown}%), ${money(left)} left.`;
   return {
