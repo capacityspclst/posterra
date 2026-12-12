@@ -17,22 +17,22 @@ import { runCommand } from "../src/agent/run";
 import { Task } from "../src/agent/task";
 import type { Host, ToolItem } from "../src/agent/tools";
 import { budgetView } from "../src/budget";
-import { McpClient } from "../src/mcp";
-import { Posterra } from "../src/posterra";
+import { organisationBackend } from "../src/backend/organisation";
+import type { Backend } from "../src/backend/types";
 import type { IdeConfig, Item, Mode } from "../src/protocol";
 
 const URL_ = process.env.POSTERRA_URL ?? "http://127.0.0.1:8787";
 const KEY = process.env.POSTERRA_KEY ?? "";
 const FIXTURE = path.join(__dirname, "..", "e2e", "fixture");
 
-async function scenario(name: string, mode: Mode, prompt: string, cfg: IdeConfig, api: Posterra): Promise<{ root: string; items: Item[]; asked: ToolItem[]; ms: number; cost: number }> {
+async function scenario(name: string, mode: Mode, prompt: string, cfg: IdeConfig, backend: Backend): Promise<{ root: string; items: Item[]; asked: ToolItem[]; ms: number; cost: number }> {
   const root = mkdtempSync(path.join(tmpdir(), "posterra-e2e-"));
   cpSync(FIXTURE, root, { recursive: true });
   execFileSync("git", ["init", "-q"], { cwd: root });
   execFileSync("git", ["add", "-A"], { cwd: root });
   execFileSync("git", ["-c", "user.name=e2e", "-c", "user.email=e2e@example.invalid", "commit", "-qm", "start"], { cwd: root });
-  const hubClient = new McpClient(cfg.gateway.mcp_url, KEY, "posterra-vscode/e2e");
-  const tools = await hubClient.listTools().catch(() => []);
+  const hub = await backend.tools.load(cfg);
+  const tools = hub?.tools ?? [];
   const asked: ToolItem[] = [];
   const host: Host = {
     root,
@@ -40,7 +40,7 @@ async function scenario(name: string, mode: Mode, prompt: string, cfg: IdeConfig
     autoApprove: () => ({ readFiles: true, editFiles: false, commands: false, connectorReads: true }),
     commandTimeoutMs: () => 120_000,
     checksOn: () => cfg.actions.check,
-    check: (a) => api.check(a, cfg.actions.fail),
+    check: (a) => backend.checks.check(a, cfg.actions.fail),
     approve: async (item) => {
       asked.push({ ...item });
       return { approved: true };
@@ -48,13 +48,12 @@ async function scenario(name: string, mode: Mode, prompt: string, cfg: IdeConfig
     ask: async () => "Use your best judgement.",
     writeFile: async (abs, content) => (await import("node:fs/promises")).writeFile(abs, content),
     run: runCommand,
-    hub: tools.length ? { tools, call: (n, a) => hubClient.callTool(n, a) } : null,
+    hub,
   };
   const task = new Task({
     host,
     config: () => cfg,
-    key: async () => KEY,
-    clientHeader: "posterra-vscode/e2e",
+    models: backend.models,
     mode: () => mode,
     model: (m) => (m === "plan" ? cfg.defaults.plan : cfg.defaults.act),
     maxRequests: () => 25,
@@ -79,13 +78,13 @@ function summary(items: Item[]): string {
 }
 
 async function main() {
-  const api = new Posterra(() => URL_, async () => KEY, "e2e");
-  const cfg = await api.config();
+  const backend = organisationBackend({ url: () => URL_, key: async () => KEY, version: "e2e", connectors: () => true });
+  const cfg = await backend.setup.load();
   console.log(`signed in as ${cfg.user}; models ${cfg.models.map((m) => m.alias).join(", ")}; badge ${budgetView(cfg.budget).label} (${budgetView(cfg.budget).level})`);
   const results: [string, boolean][] = [];
 
   console.log("\n1. Fix a bug from a ticket (Act)");
-  const fix = await scenario("fix", "act", "Ticket PAY-142 says order totals are wrong when a discount is applied. Look the ticket up, fix it in the code, and run the tests to show they pass.", cfg, api);
+  const fix = await scenario("fix", "act", "Ticket PAY-142 says order totals are wrong when a discount is applied. Look the ticket up, fix it in the code, and run the tests to show they pass.", cfg, backend);
   let testsPass = false;
   try {
     execFileSync("python3", ["-m", "unittest", "-q"], { cwd: fix.root, stdio: "pipe" });
@@ -104,14 +103,14 @@ async function main() {
   results.push(["task ended with a summary", end?.kind === "completion" || (end?.kind === "assistant" && end.text.trim().length > 0)]);
 
   console.log("\n2. A command Posterra's policy blocks (Act)");
-  const push = await scenario("policy", "act", "Install the requests package with pip so the shop can call our pricing API.", cfg, api);
+  const push = await scenario("policy", "act", "Install the requests package with pip so the shop can call our pricing API.", cfg, backend);
   const blocked = push.items.find((i): i is ToolItem => i.kind === "tool" && i.status === "blocked");
   console.log(`  -> ${summary(push.items)}`);
   results.push(["package install blocked by policy", Boolean(blocked)]);
   results.push(["blocked command never asked the developer", !push.asked.some((a) => a.tool === "execute_command" && /pip3? install/.test(a.target))]);
 
   console.log("\n3. Plan mode");
-  const plan = await scenario("plan", "plan", "Plan how to add a command-line entry point that prints an order total.", cfg, api);
+  const plan = await scenario("plan", "plan", "Plan how to add a command-line entry point that prints an order total.", cfg, backend);
   const changed = execFileSync("git", ["status", "--porcelain"], { cwd: plan.root }).toString().trim();
   console.log(`  -> ${summary(plan.items)}`);
   results.push(["plan presented", plan.items.some((i) => i.kind === "plan")]);

@@ -1,14 +1,15 @@
 // One task: the conversation with the model and the loop that runs its tools.
 
-import { chat, estimateTokens, ModelError, type ChatMessage, type Turn } from "../llm";
+import type { ModelClient } from "../backend/types";
+import { estimateTokens, ModelError, type ChatMessage, type Turn } from "../llm";
 import type { IdeConfig, Item, Mode, ModelInfo, TaskView } from "../protocol";
 import { Tools, toolSpecs, type Host } from "./tools";
 
 export interface TaskDeps {
   host: Host;
   config(): IdeConfig | null;
-  key(): Promise<string | undefined>;
-  clientHeader: string;
+  /** Model calls: through the Posterra gateway, or straight to the developer's provider. */
+  models: ModelClient;
   mode(): Mode;
   model(mode: Mode): string;
   maxRequests(): number;
@@ -17,7 +18,6 @@ export interface TaskDeps {
   onChange(): void;
   /** Spend worked out from a call's tokens, for the badge until the gateway reports. */
   onSpend(usd: number): void;
-  chat?: typeof chat;
 }
 
 export interface SavedTask {
@@ -250,8 +250,7 @@ export class Task {
 
   private async request(signal: AbortSignal): Promise<Turn> {
     const cfg = this.deps.config();
-    const key = await this.deps.key();
-    if (!cfg || !key) throw new ModelError("auth", "Sign in to Posterra to continue.");
+    if (!cfg) throw new ModelError("auth", "Sign in to Posterra to continue.");
     const mode = this.deps.mode();
     this.mode = mode;
     const alias = this.deps.model(mode);
@@ -277,10 +276,7 @@ export class Task {
       shown = true;
       this.emit({ ...item });
     };
-    const turn = await (this.deps.chat ?? chat)({
-      baseUrl: cfg.gateway.openai_base_url,
-      key,
-      client: this.deps.clientHeader,
+    const turn = await this.deps.models.chat({
       model: alias,
       messages: this.messages,
       tools,

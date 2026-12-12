@@ -127,10 +127,15 @@ POSTERRA_URL=http://127.0.0.1:8787 POSTERRA_KEY=sk-test-posterra-e2e node out-te
 | Agent loop: the conversation, tool calls, context trimming, cost | `src/agent/task.ts` |
 | Tools: read, list, search, write, edit, run, ask, finish, plan, Connector Hub; policy check, then approval | `src/agent/tools.ts`, `src/agent/files.ts`, `src/agent/run.ts` |
 | Instructions: mode, environment, organisation and workspace rules | `src/agent/prompt.ts` |
+| Where it runs: five interfaces (setup, model calls, action checks, spend, tools), and the organisation version that uses Posterra ([ADR-0023](adr/0023-posterra-code-skills-and-personal-mode.md)) | `src/backend/types.ts`, `src/backend/organisation.ts` |
 | Posterra API, model calls, MCP | `src/posterra.ts`, `src/llm.ts`, `src/mcp.ts` |
 | The badge's levels and text | `src/budget.ts` |
 | VS Code: panel, diff view, status bar, history, sign-in | `src/controller.ts`, `src/host.ts`, `src/history.ts` |
 | The panel (React) | `webview/` |
+
+The agent loop, the tools and the controller use only the five interfaces in `src/backend/types.ts`, never Posterra directly. Personal mode (phase 2 of [posterra-code-next.md](posterra-code-next.md)) adds a second implementation beside `organisation.ts`.
+
+`clients/vscode` imports nothing from the rest of the repository, so it can move to its own repository when it is published. Its releases are tagged on their own, as `posterra-code-v<version>` (for example `posterra-code-v0.1.1`), apart from Posterra's `v<version>` tags.
 
 The panel renders model output with its own small Markdown renderer, which builds React elements and never inserts HTML. The panel's content security policy allows only the extension's own script and styles.
 

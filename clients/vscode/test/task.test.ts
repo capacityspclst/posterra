@@ -7,7 +7,8 @@ import { systemPrompt } from "../src/agent/prompt";
 import { runCommand } from "../src/agent/run";
 import { costOf, fitContext, Task, type TaskDeps } from "../src/agent/task";
 import type { Decision, Host, ToolItem } from "../src/agent/tools";
-import type { ChatMessage, ChatRequest, Turn } from "../src/llm";
+import type { ModelRequest } from "../src/backend/types";
+import type { ChatMessage, Turn } from "../src/llm";
 import type { ActionCheck, CheckResult } from "../src/posterra";
 import type { IdeConfig, Item, Mode } from "../src/protocol";
 
@@ -57,12 +58,12 @@ interface Harness {
   items: () => Item[];
   checks: ActionCheck[];
   approvals: ToolItem[];
-  requests: ChatRequest[];
+  requests: ModelRequest[];
   spent: number[];
 }
 
 function harness(
-  script: (Turn | ((req: ChatRequest) => Turn))[],
+  script: (Turn | ((req: ModelRequest) => Turn))[],
   opts: {
     mode?: Mode;
     approve?: (item: ToolItem) => Decision;
@@ -76,7 +77,7 @@ function harness(
   writeFileSync(path.join(root, "app.py"), "def add(a, b):\n    return a - b\n");
   const checks: ActionCheck[] = [];
   const approvals: ToolItem[] = [];
-  const requests: ChatRequest[] = [];
+  const requests: ModelRequest[] = [];
   const spent: number[] = [];
   const host: Host = {
     root,
@@ -101,8 +102,6 @@ function harness(
   const deps: TaskDeps = {
     host,
     config: () => CONFIG,
-    key: async () => "sk-dev",
-    clientHeader: "posterra-vscode/test",
     mode: () => opts.mode ?? "act",
     model: () => "agent-default",
     maxRequests: () => opts.maxRequests ?? 50,
@@ -110,11 +109,13 @@ function harness(
     onItem: () => {},
     onChange: () => {},
     onSpend: (usd) => spent.push(usd),
-    chat: async (req) => {
-      requests.push({ ...req, messages: req.messages.map((m) => ({ ...m })) as ChatMessage[] });
-      const step = script[i++];
-      if (!step) return say("(script ended)");
-      return typeof step === "function" ? step(req) : step;
+    models: {
+      chat: async (req) => {
+        requests.push({ ...req, messages: req.messages.map((m) => ({ ...m })) as ChatMessage[] });
+        const step = script[i++];
+        if (!step) return say("(script ended)");
+        return typeof step === "function" ? step(req) : step;
+      },
     },
   };
   const task = new Task(deps);
