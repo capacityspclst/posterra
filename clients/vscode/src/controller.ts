@@ -1,5 +1,5 @@
-// Ties it together: the Posterra connection and its refresh, the spend badge,
-// the current task, the panel (webview) and the status bar.
+// Ties it together: the connection (through a Backend) and its refresh, the
+// spend badge, the current task, the panel (webview) and the status bar.
 
 import * as path from "node:path";
 import * as vscode from "vscode";
@@ -8,11 +8,12 @@ import { attachMentions } from "./agent/mentions";
 import { systemPrompt, workspaceRules } from "./agent/prompt";
 import { newId, Task, type TaskDeps } from "./agent/task";
 import type { Hub } from "./agent/tools";
-import { budgetView, cleanThresholds, type BudgetView } from "./budget";
+import { organisationBackend } from "./backend/organisation";
+import type { Backend } from "./backend/types";
+import { cleanThresholds, type BudgetView } from "./budget";
 import { History } from "./history";
 import { DiffContent, VsHost } from "./host";
-import { McpClient, type McpTool } from "./mcp";
-import { CLIENT_NAME, normalizeUrl, Posterra, PosterraError, type ActionCheck } from "./posterra";
+import { normalizeUrl, PosterraError, type ActionCheck } from "./posterra";
 import type { AutoApprove, Connection, FromPanel, IdeConfig, Item, Mode, PanelState, ToPanel } from "./protocol";
 
 const KEY_SECRET = "posterra.key";
@@ -27,8 +28,6 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
   private view: vscode.WebviewView | undefined;
   private config: IdeConfig | null = null;
   private connection: Connection = { state: "signed-out", gatewayUrl: "" };
-  private lastReported: number | null = null;
-  private pending = 0;
   private task: Task | null = null;
   private hub: Hub | null = null;
   private hubAt = 0;
@@ -40,7 +39,7 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
   private saveTimer: NodeJS.Timeout | undefined;
   private stateTimer: NodeJS.Timeout | undefined;
   private fileCache: { at: number; files: string[] } | null = null;
-  private readonly api: Posterra;
+  private readonly backend: Backend;
   private readonly history: History;
   private readonly host: VsHost;
   private readonly status: vscode.StatusBarItem;
@@ -52,11 +51,12 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
     diffs: DiffContent,
   ) {
     this.version = String(ctx.extension.packageJSON.version ?? "0.0.0");
-    this.api = new Posterra(
-      () => settings().get<string>("gatewayUrl", ""),
-      () => Promise.resolve(ctx.secrets.get(KEY_SECRET)),
-      this.version,
-    );
+    this.backend = organisationBackend({
+      url: () => settings().get<string>("gatewayUrl", ""),
+      key: () => Promise.resolve(ctx.secrets.get(KEY_SECRET)),
+      version: this.version,
+      connectors: () => settings().get<boolean>("connectors.enabled", true),
+    });
     this.history = new History(ctx);
     this.host = new VsHost(diffs, {
       autoApprove: () => this.autoApprove(),
@@ -146,17 +146,12 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
       this.pushState();
     }
     try {
-      const cfg = await this.api.config();
-      const spent = cfg.budget.spent_usd;
-      if (spent !== null && spent !== this.lastReported) {
-        // The gateway caught up with what this window estimated.
-        this.pending = 0;
-        this.lastReported = spent;
-      }
+      const cfg = await this.backend.setup.load();
+      this.backend.spend.update(cfg);
       this.config = cfg;
       this.connection = { state: "ready", gatewayUrl, user: cfg.user, keyHint: cfg.key.hint };
       this.refreshedAt = Date.now();
-      if (full || Date.now() - this.hubAt > 10 * 60_000) void this.loadHub(cfg, key);
+      if (full || Date.now() - this.hubAt > 10 * 60_000) void this.loadHub(cfg);
     } catch (err) {
       const e = err instanceof PosterraError ? err : new PosterraError("offline", String(err));
       if (e.kind === "switched-off") {
@@ -173,25 +168,15 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
     this.pushState();
   }
 
-  private async loadHub(cfg: IdeConfig, key: string): Promise<void> {
+  private async loadHub(cfg: IdeConfig): Promise<void> {
     this.hubAt = Date.now();
-    if (!settings().get<boolean>("connectors.enabled", true) || !cfg.gateway.mcp_url) {
-      this.hub = null;
-      return;
-    }
-    try {
-      const client = new McpClient(cfg.gateway.mcp_url, key, `${CLIENT_NAME}/${this.version}`);
-      const tools: McpTool[] = await client.listTools();
-      this.hub = tools.length ? { tools, call: (name, args) => client.callTool(name, args) } : null;
-    } catch {
-      this.hub = null; // the Hub is optional: coding works without it
-    }
+    this.hub = await this.backend.tools.load(cfg);
     this.pushState();
   }
 
   private async check(action: ActionCheck) {
     try {
-      return await this.api.check(action, this.config?.actions.fail ?? "open");
+      return await this.backend.checks.check(action, this.config?.actions.fail ?? "open");
     } catch (err) {
       if (err instanceof PosterraError && err.kind === "switched-off") {
         this.connection = { state: "switched-off", gatewayUrl: this.gatewayUrl(), problem: err.message };
@@ -281,7 +266,7 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
   }
 
   private budget(): BudgetView {
-    return budgetView(this.config?.budget, this.pending, cleanThresholds(settings().get("budget.colorThresholds")));
+    return this.backend.spend.view(this.config, cleanThresholds(settings().get("budget.colorThresholds")));
   }
 
   // ---------------------------------------------------------------- tasks
@@ -294,8 +279,7 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
     return {
       host: this.host,
       config: () => this.config,
-      key: () => Promise.resolve(this.ctx.secrets.get(KEY_SECRET)),
-      clientHeader: `${CLIENT_NAME}/${this.version}`,
+      models: this.backend.models,
       mode: () => this.mode(),
       model: (m) => this.model(m),
       maxRequests: () => settings().get<number>("maxRequestsPerTask", 50),
@@ -314,7 +298,7 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
         this.queueSave();
       },
       onSpend: (usd) => {
-        this.pending += usd;
+        this.backend.spend.add(usd);
         this.pushState();
       },
     };

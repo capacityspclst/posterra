@@ -64,6 +64,7 @@ Everything a client needs. Read it again every `refresh_seconds` (60 by default,
 - **rules** are the organisation's instructions for coding agents. Add them to the agent's system prompt or rules file.
 - **actions.check** is `true` when a live policy applies to coding agent actions. Clients may skip checks while it's `false`. **actions.fail** says what to do when Posterra can't answer a check: `open` (go ahead) or `closed` (don't).
 - **budget** comes from the gateway. `spent_usd` is `null` if the gateway didn't answer.
+- **version** is the version of this answer's shape. Within a version, Posterra only adds fields: it never removes or renames one, or changes what one means. A client must ignore fields it doesn't know. A change that would break a client gets a new `version`, and Posterra keeps serving the old one for at least one minor release, so an extension released on its own schedule (or from its own repository later) keeps working.
 
 ### What each alias can do
 
