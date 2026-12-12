@@ -187,8 +187,8 @@ def _ticket_text(r: KeyRequest, settings: Settings) -> str:
             f"Budget: {budget}",
             f"What for: {r.purpose}",
             "",
-            "A Posterra platform admin approves or rejects it on the Keys page: "
-            f"{settings.console_public_url.rstrip('/')}/gateway#keys . Posterra issues the key only then, "
+            "A Posterra platform admin approves or rejects it on the Approvals page: "
+            f"{settings.console_public_url.rstrip('/')}/approvals#key-requests . Posterra issues the key only then, "
             "never through this ticket, and closes the ticket.",
         ]
     )

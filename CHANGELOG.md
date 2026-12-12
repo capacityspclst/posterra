@@ -19,6 +19,9 @@ The Posterra Admin Console shows this history on its **Releases** page, and the 
 
 ### Changed
 
+- **Admin console and My workspace.** Admins, compliance officers and reviewers switch between their console and **My workspace** in the header. My workspace is exactly what other users see (My AI, Releases, Docs), now with a proper header, page tabs and a sign-out. My AI is no longer a console page. The browser remembers the last view.
+- **Key requests on Approvals.** Developers' coding-tools key requests moved from Gateway → Keys and budgets to **Governance → Approvals**, and the Approvals count includes them. ServiceNow tickets link there. While a catalog request still waits for its ServiceNow approval, an admin can **approve without waiting** by giving a reason, which goes on the ticket and in the audit log (`keys.request_override_itsm`) ([docs/coding-tools.md](docs/coding-tools.md)).
+- The key request form on My AI says what is missing before **Send request** works (a purpose of at least 10 characters and at least one model) and that the approver can add other models.
 - Admins can filter keys needing attention and preview scope, budget and expiry edits. Personal key owners can inspect access and request an in-place change for approval.
 - The admin console charts service response times and exporter delivery, distinguishes missing measurements from zero, and opens the selected destination's setup form directly.
 - The API readiness probe checks database connectivity. The Keys page labels missing spend as unavailable, and the estate dashboard computes usage totals in the database.

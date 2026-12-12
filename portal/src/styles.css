@@ -1810,6 +1810,106 @@ main {
     padding: 18px 16px 40px;
   }
 }
+/* ---------- view switch (admin console | my workspace) and the workspace layout */
+.view-switch {
+  display: inline-flex;
+  flex: none;
+  padding: 2px;
+  gap: 2px;
+  border: 1px solid hsl(var(--border));
+  border-radius: 9px;
+  background: hsl(var(--muted));
+}
+.view-switch button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: hsl(var(--muted-foreground));
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.view-switch button:hover {
+  color: hsl(var(--foreground));
+}
+.view-switch button[aria-pressed="true"] {
+  background: hsl(var(--card));
+  color: hsl(var(--foreground));
+  box-shadow: 0 1px 2px hsl(230 40% 8% / 0.12);
+}
+.view-switch button:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 1px;
+}
+.view-switch .nav-count {
+  margin-left: 0;
+}
+.view-switch .vs-short {
+  display: none;
+}
+.ws {
+  min-height: 100vh;
+}
+.ws-top {
+  padding: 0 max(24px, calc((100vw - 1100px) / 2));
+}
+.ws-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: inherit;
+  text-decoration: none;
+}
+.ws-brand img {
+  width: 26px;
+  height: 26px;
+}
+.ws-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ws-main {
+  max-width: 1100px;
+  margin: 0 auto;
+}
+.ws-tabs {
+  margin-bottom: 22px;
+}
+.ws-tabs .tab {
+  text-decoration: none;
+}
+.ws-main > h1 {
+  margin: 0;
+}
+@media (max-width: 860px) {
+  .ws-top {
+    padding: 0 12px;
+  }
+}
+@media (max-width: 600px) {
+  .view-switch .vs-long {
+    display: none;
+  }
+  .view-switch .vs-short {
+    display: inline;
+  }
+  .view-switch button {
+    padding: 0 8px;
+  }
+  .top-install {
+    display: none;
+  }
+}
+
 @media (min-width: 861px) {
   .menu-toggle {
     display: none;
@@ -2232,6 +2332,22 @@ main {
 .review-decide textarea {
   flex: 1;
   min-width: 0;
+}
+#key-requests {
+  scroll-margin-top: calc(var(--topbar-h) + 16px);
+}
+/* approving a key request before its ServiceNow approval is through */
+.override {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid hsl(var(--loom-warning) / 0.45);
+  border-radius: var(--radius);
+  background: hsl(var(--loom-warning) / 0.06);
+  display: grid;
+  gap: 10px;
+}
+.override .actions {
+  justify-content: flex-end;
 }
 @media (max-width: 720px) {
   .review-facts {
