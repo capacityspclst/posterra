@@ -90,6 +90,26 @@ jobs:
       - name: Starter templates use only approved components
         run: python3 scripts/check_templates.py
 
+  vscode:
+    name: VS Code extension
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: clients/vscode
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+      - name: Type check, unit tests and package
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+          npm run package
+
   smoke:
     name: k3d smoke test (personal profile)
     runs-on: ubuntu-latest

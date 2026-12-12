@@ -1,0 +1,46 @@
+// Posterra Code: a coding agent that works through your organisation's Posterra.
+
+import * as vscode from "vscode";
+import { Controller } from "./controller";
+import { DIFF_SCHEME, DiffContent } from "./host";
+
+export function activate(ctx: vscode.ExtensionContext): void {
+  const diffs = new DiffContent();
+  const controller = new Controller(ctx, diffs);
+  const focus = () => vscode.commands.executeCommand("posterra.chat.focus");
+  ctx.subscriptions.push(
+    controller,
+    vscode.workspace.registerTextDocumentContentProvider(DIFF_SCHEME, diffs),
+    vscode.window.registerWebviewViewProvider("posterra.chat", controller, { webviewOptions: { retainContextWhenHidden: true } }),
+    vscode.commands.registerCommand("posterra.focus", focus),
+    vscode.commands.registerCommand("posterra.newTask", async () => {
+      await focus();
+      controller.startNew();
+    }),
+    vscode.commands.registerCommand("posterra.history", async () => {
+      await focus();
+      controller.showHistory();
+    }),
+    vscode.commands.registerCommand("posterra.signIn", () => controller.signIn()),
+    vscode.commands.registerCommand("posterra.signOut", () => controller.signOut()),
+    vscode.commands.registerCommand("posterra.refresh", () => controller.refresh(true)),
+    vscode.commands.registerCommand("posterra.undoTask", () => controller.undoTask()),
+    vscode.commands.registerCommand("posterra.openSettings", () =>
+      vscode.commands.executeCommand("workbench.action.openSettings", "@ext:posterra.posterra-code"),
+    ),
+    vscode.commands.registerCommand("posterra.addSelection", async () => {
+      const editor = vscode.window.activeTextEditor;
+      const mention = editor ? controller.selectionMention(editor) : null;
+      if (!mention) {
+        void vscode.window.showInformationMessage("Select some code in a file inside the workspace first.");
+        return;
+      }
+      await focus();
+      // The panel may be loading: give it a moment before inserting.
+      setTimeout(() => controller.insert(mention), 150);
+    }),
+  );
+  void controller.start();
+}
+
+export function deactivate(): void {}

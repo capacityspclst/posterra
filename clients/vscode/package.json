@@ -1,0 +1,162 @@
+{
+  "name": "posterra-code",
+  "displayName": "Posterra Code",
+  "description": "A coding agent that works through your organisation's Posterra: one Posterra key, any model behind it, with your budget, rules and policies.",
+  "version": "0.1.0",
+  "publisher": "posterra",
+  "license": "Apache-2.0",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/capacityspclst/posterra.git",
+    "directory": "clients/vscode"
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "AI",
+    "Programming Languages",
+    "Other"
+  ],
+  "keywords": [
+    "posterra",
+    "agent",
+    "coding agent",
+    "ai",
+    "governance"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "Posterra Code reads, edits and runs commands in your workspace, so it only runs in trusted folders."
+    },
+    "virtualWorkspaces": false
+  },
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "posterra",
+          "title": "Posterra Code",
+          "icon": "media/posterra-activity.svg"
+        }
+      ]
+    },
+    "views": {
+      "posterra": [
+        {
+          "type": "webview",
+          "id": "posterra.chat",
+          "name": "Agent"
+        }
+      ]
+    },
+    "commands": [
+      { "command": "posterra.newTask", "title": "New task", "category": "Posterra", "icon": "$(add)" },
+      { "command": "posterra.history", "title": "Task history", "category": "Posterra", "icon": "$(history)" },
+      { "command": "posterra.signIn", "title": "Sign in with a Posterra key", "category": "Posterra" },
+      { "command": "posterra.signOut", "title": "Sign out", "category": "Posterra" },
+      { "command": "posterra.refresh", "title": "Refresh settings and spend", "category": "Posterra", "icon": "$(refresh)" },
+      { "command": "posterra.addSelection", "title": "Add selection to Posterra Code", "category": "Posterra" },
+      { "command": "posterra.undoTask", "title": "Undo this task's file changes", "category": "Posterra" },
+      { "command": "posterra.openSettings", "title": "Settings", "category": "Posterra", "icon": "$(gear)" }
+    ],
+    "menus": {
+      "view/title": [
+        { "command": "posterra.newTask", "when": "view == posterra.chat", "group": "navigation@1" },
+        { "command": "posterra.history", "when": "view == posterra.chat", "group": "navigation@2" },
+        { "command": "posterra.openSettings", "when": "view == posterra.chat", "group": "navigation@3" },
+        { "command": "posterra.refresh", "when": "view == posterra.chat", "group": "more@1" },
+        { "command": "posterra.signOut", "when": "view == posterra.chat", "group": "more@2" }
+      ],
+      "editor/context": [
+        { "command": "posterra.addSelection", "when": "editorHasSelection", "group": "posterra@1" }
+      ],
+      "commandPalette": [
+        { "command": "posterra.addSelection", "when": "editorHasSelection" }
+      ]
+    },
+    "keybindings": [
+      { "command": "posterra.addSelection", "key": "ctrl+alt+p", "mac": "cmd+alt+p", "when": "editorHasSelection" }
+    ],
+    "configuration": {
+      "title": "Posterra Code",
+      "properties": {
+        "posterra.gatewayUrl": {
+          "type": "string",
+          "default": "",
+          "scope": "machine-overridable",
+          "markdownDescription": "Your organisation's Posterra gateway address, for example `https://gateway.example.com`. Ask your Posterra admin, or copy it from **My AI** in Posterra."
+        },
+        "posterra.autoApprove.readFiles": {
+          "type": "boolean",
+          "default": true,
+          "description": "Let the agent read and search files inside the workspace without asking. Reads outside the workspace always ask."
+        },
+        "posterra.autoApprove.editFiles": {
+          "type": "boolean",
+          "default": false,
+          "description": "Let the agent create and change files inside the workspace without asking. Changes outside the workspace always ask."
+        },
+        "posterra.autoApprove.commands": {
+          "type": "boolean",
+          "default": false,
+          "description": "Let the agent run terminal commands without asking. Posterra's policies still check every command."
+        },
+        "posterra.autoApprove.connectorReads": {
+          "type": "boolean",
+          "default": true,
+          "description": "Let the agent use Connector Hub tools that only read, without asking. Tools that make changes always ask."
+        },
+        "posterra.budget.colorThresholds": {
+          "type": "array",
+          "items": { "type": "number", "minimum": 1, "maximum": 99 },
+          "default": [50, 75, 90],
+          "markdownDescription": "When the spend badge changes color, as percentages of your budget: green below the first, yellow below the second, orange below the third, and red from the third up to the budget."
+        },
+        "posterra.maxRequestsPerTask": {
+          "type": "number",
+          "default": 50,
+          "minimum": 1,
+          "maximum": 500,
+          "description": "How many model calls the agent may make for one message before it stops and asks you to continue."
+        },
+        "posterra.commandTimeoutSeconds": {
+          "type": "number",
+          "default": 600,
+          "minimum": 5,
+          "description": "Stop a command the agent ran after this many seconds."
+        },
+        "posterra.connectors.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Offer your Connector Hub connections to the agent as tools."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "watch": "node scripts/build.mjs --watch",
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p webview",
+    "test": "node scripts/build.mjs --tests && node --test out-test/*.test.cjs",
+    "package": "npm run typecheck && npm run build && vsce package --no-dependencies --out dist/posterra-code.vsix"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "@types/react": "19.1.17",
+    "@types/react-dom": "19.1.11",
+    "@types/vscode": "1.90.0",
+    "@vscode/vsce": "4.1.1",
+    "esbuild": "0.28.2",
+    "react": "19.1.10",
+    "react-dom": "19.1.10",
+    "typescript": "5.9.3"
+  }
+}

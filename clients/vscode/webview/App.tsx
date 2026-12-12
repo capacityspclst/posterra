@@ -1,0 +1,577 @@
+// The agent panel.
+
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { money, type BudgetView } from "../src/budget";
+import type { AutoApprove, Item, ModelInfo, PanelState } from "../src/protocol";
+import { Icon, Mark } from "./icons";
+import { ItemView } from "./items";
+import { post, save, saved } from "./vscode";
+
+const LEVEL_TEXT: Record<BudgetView["level"], string> = {
+  none: "No budget limit",
+  unknown: "Spend unavailable",
+  ok: "Well within budget",
+  notice: "Over half the budget used",
+  warn: "Nearing the budget",
+  critical: "Almost at the budget",
+  over: "Budget used up",
+};
+
+export function SpendBadge({ budget, taskCost }: { budget: BudgetView; taskCost: number | null }) {
+  const [open, setOpen] = useState(false);
+  const pct = budget.percent === null ? null : Math.min(100, budget.percent);
+  return (
+    <div className="badge-wrap">
+      <button
+        type="button"
+        className={`badge lvl-${budget.level}`}
+        aria-expanded={open}
+        aria-label={`Spend: ${budget.detail}`}
+        title={budget.detail}
+        onClick={() => setOpen(!open)}
+      >
+        <span className="badge-dot" aria-hidden="true" />
+        <span className="badge-label">{budget.label}</span>
+        {pct !== null && (
+          <span className="badge-bar" aria-hidden="true">
+            <span style={{ width: `${Math.max(3, pct)}%` }} />
+          </span>
+        )}
+      </button>
+      {open && (
+        <div className="badge-pop" role="dialog" aria-label="Spend">
+          <div className={`badge-pop-title lvl-${budget.level}`}>
+            <span className="badge-dot" aria-hidden="true" /> {LEVEL_TEXT[budget.level]}
+          </div>
+          <p>{budget.detail}</p>
+          {taskCost !== null && <p className="muted small">This task so far: about {money(taskCost)}.</p>}
+          <p className="muted small">Spend comes from your Posterra gateway and updates as you work.</p>
+          <div className="badge-pop-actions">
+            <button type="button" className="link small" onClick={() => post({ type: "refresh" })}>
+              Refresh now
+            </button>
+            <button type="button" className="link small" onClick={() => setOpen(false)}>
+              Close
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Header({ state }: { state: PanelState }) {
+  const c = state.connection;
+  const showBadge = c.state === "ready" || c.state === "offline";
+  return (
+    <header className="top">
+      <div className="brand">
+        <Mark />
+        <span>Posterra Code</span>
+      </div>
+      {showBadge && <SpendBadge budget={state.budget} taskCost={state.task ? state.task.cost : null} />}
+      {c.state === "switched-off" && <span className="badge lvl-over">Switched off</span>}
+    </header>
+  );
+}
+
+function Banner({ state }: { state: PanelState }) {
+  const c = state.connection;
+  if (c.state === "offline") {
+    return (
+      <div className="banner warn" role="status">
+        {Icon.warn()}
+        <div>
+          <div>{c.problem}</div>
+          <button type="button" className="link small" onClick={() => post({ type: "retry" })}>
+            Try again
+          </button>
+        </div>
+      </div>
+    );
+  }
+  if (c.state === "switched-off") {
+    return (
+      <div className="banner error" role="alert">
+        {Icon.lock()}
+        <div>
+          <strong>Your Posterra admin switched this key off.</strong>
+          <div>{c.problem}</div>
+          <div className="small">The agent has stopped. Ask your admin to switch it back on.</div>
+        </div>
+      </div>
+    );
+  }
+  if (c.state === "ready" && state.budget.level === "over") {
+    return (
+      <div className="banner error" role="alert">
+        {Icon.warn()}
+        <div>
+          <strong>Your budget is used up.</strong> The gateway refuses model calls until it resets, or until your admin raises it.
+        </div>
+      </div>
+    );
+  }
+  return null;
+}
+
+function Welcome({ state }: { state: PanelState }) {
+  const c = state.connection;
+  const problem = c.state === "signed-out" ? c.problem : undefined;
+  return (
+    <div className="welcome">
+      <Mark size={48} />
+      <h2>Posterra Code</h2>
+      <p>A coding agent that works through your organisation's Posterra: its models, budget, rules and policies, with one Posterra key.</p>
+      {problem && (
+        <div className="banner error" role="alert">
+          {Icon.warn()}
+          <div>{problem}</div>
+        </div>
+      )}
+      {c.state === "connecting" ? (
+        <p className="muted">
+          <span className="spinner" aria-hidden="true" /> Connecting to {c.gatewayUrl}…
+        </p>
+      ) : (
+        <button type="button" className="btn primary big" onClick={() => post({ type: "signIn" })}>
+          Sign in with a Posterra key
+        </button>
+      )}
+      <p className="muted small">
+        You need your organisation's gateway address and a coding-tools key. Request the key on <strong>My AI</strong> in Posterra.
+      </p>
+    </div>
+  );
+}
+
+function Empty({ state }: { state: PanelState }) {
+  const act = state.models.find((m) => m.alias === state.model.act);
+  const plan = state.models.find((m) => m.alias === state.model.plan);
+  const ideas = ["Explain how this project is organised", "Find and fix the failing tests", "Add tests for the code I have open"];
+  return (
+    <div className="empty">
+      <h2>What should we work on{state.workspace ? ` in ${state.workspace}` : ""}?</h2>
+      {!state.workspace && <p className="muted">Open a folder so the agent can read and change your code.</p>}
+      <div className="ideas">
+        {ideas.map((i) => (
+          <button type="button" key={i} className="idea" onClick={() => post({ type: "send", text: i })}>
+            {i}
+          </button>
+        ))}
+      </div>
+      <ul className="facts">
+        <li>
+          <strong>Plan</strong> uses <code>{plan?.alias ?? "—"}</code> to explore and propose. <strong>Act</strong> uses <code>{act?.alias ?? "—"}</code> to change files and run commands.
+        </li>
+        {state.checksOn && (
+          <li>
+            {Icon.shield()} Your organisation's policies check each action before it runs.
+          </li>
+        )}
+        {state.hubTools > 0 && (
+          <li>
+            {Icon.plug()} {state.hubTools} Connector Hub tool{state.hubTools === 1 ? "" : "s"} available.
+          </li>
+        )}
+        <li>
+          Type <code>@</code> to attach a file. Select code and press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd> to add it.
+        </li>
+      </ul>
+    </div>
+  );
+}
+
+function compact(n: number): string {
+  return n >= 1000 ? `${Math.round(n / 1000)}k` : String(n);
+}
+
+function TaskBar({ state }: { state: PanelState }) {
+  const t = state.task!;
+  const pct = t.contextWindow ? Math.min(100, (t.contextTokens / t.contextWindow) * 100) : null;
+  return (
+    <div className="taskbar">
+      <div className="task-title" title={t.title}>
+        {t.title}
+      </div>
+      <div className="task-meta">
+        {pct !== null && t.contextTokens > 0 && (
+          <span className="ctx" title={`About ${t.contextTokens.toLocaleString()} of ${t.contextWindow!.toLocaleString()} tokens of the model's context window are in use`}>
+            <span className={`ctx-bar${pct > 80 ? " high" : ""}`} aria-hidden="true">
+              <span style={{ width: `${Math.max(2, pct)}%` }} />
+            </span>
+            {compact(t.contextTokens)}/{compact(t.contextWindow!)}
+          </span>
+        )}
+        <span title="This task's spend, worked out from tokens and the model's price">{money(t.cost)}</span>
+        {t.canUndo && (
+          <button type="button" className="icon-btn" title="Undo this task's file changes" aria-label="Undo this task's file changes" onClick={() => post({ type: "undoTask" })}>
+            {Icon.undo()}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function modelLabel(m: ModelInfo, isDefault: boolean): string {
+  const bits = [m.alias];
+  if (m.location === "local") bits.push("local");
+  if (m.tool_calling === false || m.agent_check?.ok === false) bits.push("⚠ tools");
+  if (isDefault) bits.push("default");
+  return bits.join(" · ");
+}
+
+function modelTitle(m: ModelInfo | undefined): string {
+  if (!m) return "";
+  const parts = [m.description || m.alias];
+  if (m.context_window) parts.push(`${m.context_window.toLocaleString()} token window`);
+  if (m.tool_calling === false || m.agent_check?.ok === false) parts.push("didn't pass Posterra's agent check: tool calls may fail");
+  else if (m.agent_check?.ok) parts.push("passed Posterra's agent check");
+  if (m.input_cost_per_mtok || m.output_cost_per_mtok) parts.push(`$${m.input_cost_per_mtok ?? 0} in / $${m.output_cost_per_mtok ?? 0} out per million tokens`);
+  return parts.join(" · ");
+}
+
+const AUTO: [keyof AutoApprove, string][] = [
+  ["readFiles", "Read files"],
+  ["editFiles", "Edit files"],
+  ["commands", "Run commands"],
+  ["connectorReads", "Connector look-ups"],
+];
+
+function AutoApproveBar({ value }: { value: AutoApprove }) {
+  const [open, setOpen] = useState(false);
+  const on = AUTO.filter(([k]) => value[k]).map(([, l]) => l);
+  return (
+    <div className="auto">
+      <button type="button" className="link small auto-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Icon.chevron open={open} /> Runs without asking: {on.length ? on.join(", ") : "nothing"}
+      </button>
+      {open && (
+        <div className="auto-list">
+          {AUTO.map(([k, l]) => (
+            <label key={k}>
+              <input type="checkbox" checked={value[k]} onChange={(e) => post({ type: "setAutoApprove", key: k, value: e.target.checked })} />
+              {l}
+            </label>
+          ))}
+          <div className="muted small">Policies still check every action. Anything outside the workspace always asks.</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+interface Draft {
+  draft: string;
+}
+
+function Composer({ state }: { state: PanelState }) {
+  const [text, setText] = useState(() => saved<Draft>().draft ?? "");
+  const [mentions, setMentions] = useState<{ query: string; start: number; paths: string[]; active: number } | null>(null);
+  const seq = useRef(0);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const t = state.task;
+  const running = t?.running ?? false;
+  const items = t?.items ?? [];
+  const waitingApproval = items.some((i) => i.kind === "tool" && i.status === "approval");
+  const waitingAnswer = items.some((i) => i.kind === "question" && i.answer === undefined);
+  const blocked = state.connection.state === "switched-off";
+  const busy = running && !waitingApproval && !waitingAnswer;
+
+  useEffect(() => save<Draft>({ draft: text }), [text]);
+
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(240, el.scrollHeight)}px`;
+  }, [text]);
+
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      const m = e.data;
+      if (m?.type === "mentions" && m.seq === seq.current) {
+        setMentions((cur) => (cur ? { ...cur, paths: m.paths, active: 0 } : cur));
+      } else if (m?.type === "insert") {
+        setText((cur) => (cur && !cur.endsWith(" ") ? `${cur} ` : cur) + m.text);
+        box.current?.focus();
+      } else if (m?.type === "focus") {
+        box.current?.focus();
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, []);
+
+  const findMention = (value: string, caret: number) => {
+    const before = value.slice(0, caret);
+    const m = /(^|\s)@([\w.\/-]*)$/.exec(before);
+    if (!m) {
+      setMentions(null);
+      return;
+    }
+    seq.current++;
+    post({ type: "mention", query: m[2], seq: seq.current });
+    setMentions((cur) => ({ query: m[2], start: caret - m[2].length - 1, paths: cur?.paths ?? [], active: 0 }));
+  };
+
+  const pick = (p: string) => {
+    if (!mentions) return;
+    const el = box.current!;
+    const caret = el.selectionStart;
+    const next = `${text.slice(0, mentions.start)}@${p} ${text.slice(caret)}`;
+    setText(next);
+    setMentions(null);
+    requestAnimationFrame(() => {
+      const pos = mentions.start + p.length + 2;
+      el.focus();
+      el.setSelectionRange(pos, pos);
+    });
+  };
+
+  const submit = () => {
+    const v = text.trim();
+    if (!v || blocked || busy) return;
+    post({ type: "send", text: v });
+    setText("");
+    setMentions(null);
+  };
+
+  const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (mentions && mentions.paths.length) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const d = e.key === "ArrowDown" ? 1 : -1;
+        setMentions({ ...mentions, active: (mentions.active + d + mentions.paths.length) % mentions.paths.length });
+        return;
+      }
+      if (e.key === "Enter" || e.key === "Tab") {
+        e.preventDefault();
+        pick(mentions.paths[mentions.active]);
+        return;
+      }
+      if (e.key === "Escape") {
+        setMentions(null);
+        return;
+      }
+    }
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      submit();
+    }
+  };
+
+  const placeholder = blocked
+    ? "Switched off by your Posterra admin"
+    : waitingAnswer
+      ? "Type your answer…"
+      : waitingApproval
+        ? "Say what to do instead (this declines the action)…"
+        : busy
+          ? "The agent is working…"
+          : t
+            ? "Reply, or ask for more…"
+            : state.mode === "plan"
+              ? "Describe the task. The agent explores and proposes a plan."
+              : "Describe the task. Type @ to attach files.";
+
+  const chat = state.models;
+  const alias = state.model[state.mode];
+  const current = chat.find((m) => m.alias === alias);
+  const defaultFor = state.defaults[state.mode];
+
+  return (
+    <div className="composer">
+      <AutoApproveBar value={state.autoApprove} />
+      <div className={`input-wrap${busy ? " busy" : ""}`}>
+        {mentions && mentions.paths.length > 0 && (
+          <ul className="mentions" role="listbox" aria-label="Files">
+            {mentions.paths.map((p, i) => (
+              <li
+                key={p}
+                role="option"
+                aria-selected={i === mentions.active}
+                className={i === mentions.active ? "active" : ""}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  pick(p);
+                }}
+              >
+                {Icon.file()} <span className="mono">{p}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <textarea
+          ref={box}
+          value={text}
+          rows={2}
+          disabled={blocked}
+          placeholder={placeholder}
+          aria-label="Message to the agent"
+          onChange={(e) => {
+            setText(e.target.value);
+            findMention(e.target.value, e.target.selectionStart);
+          }}
+          onKeyDown={onKey}
+          onBlur={() => setTimeout(() => setMentions(null), 100)}
+        />
+        <div className="input-bar">
+          <div className="seg" role="radiogroup" aria-label="Mode">
+            {(["plan", "act"] as const).map((m) => (
+              <button
+                type="button"
+                key={m}
+                role="radio"
+                aria-checked={state.mode === m}
+                className={state.mode === m ? "on" : ""}
+                title={m === "plan" ? "Plan: explore and propose, no changes" : "Act: change files and run commands"}
+                onClick={() => post({ type: "setMode", mode: m })}
+              >
+                {m === "plan" ? "Plan" : "Act"}
+              </button>
+            ))}
+          </div>
+          <select
+            className="model"
+            value={alias}
+            aria-label={`Model for ${state.mode === "plan" ? "Plan" : "Act"} mode`}
+            title={modelTitle(current)}
+            onChange={(e) => post({ type: "setModel", mode: state.mode, alias: e.target.value })}
+          >
+            {chat.length === 0 && <option value="">No chat models on your key</option>}
+            {chat.map((m) => (
+              <option key={m.alias} value={m.alias}>
+                {modelLabel(m, m.alias === defaultFor)}
+              </option>
+            ))}
+          </select>
+          <span className="grow" />
+          {running ? (
+            <button type="button" className="btn stop" onClick={() => post({ type: "cancel" })} title="Stop the agent">
+              {Icon.stop()} <span className="stop-label">Stop</span>
+            </button>
+          ) : null}
+          {!busy && (
+            <button type="button" className="btn primary send" disabled={!text.trim() || blocked} onClick={submit} title="Send (Enter)" aria-label="Send">
+              {Icon.send()}
+            </button>
+          )}
+        </div>
+      </div>
+      {current && (current.tool_calling === false || current.agent_check?.ok === false) && (
+        <div className="muted small warn-text">
+          {Icon.warn()} <code>{current.alias}</code> didn't pass Posterra's agent check, so it may not use tools reliably.
+        </div>
+      )}
+    </div>
+  );
+}
+
+function when(at: number): string {
+  const d = Date.now() - at;
+  if (d < 60_000) return "just now";
+  if (d < 3_600_000) return `${Math.floor(d / 60_000)} min ago`;
+  if (d < 86_400_000) return `${Math.floor(d / 3_600_000)} h ago`;
+  return new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+function HistoryView({ state }: { state: PanelState }) {
+  const [q, setQ] = useState("");
+  const list = state.history.filter((h) => h.title.toLowerCase().includes(q.toLowerCase()));
+  return (
+    <div className="history">
+      <div className="history-head">
+        <button type="button" className="icon-btn" aria-label="Back to the chat" title="Back" onClick={() => post({ type: "showView", view: "chat" })}>
+          {Icon.back()}
+        </button>
+        <h2>Task history</h2>
+      </div>
+      <input className="filter" placeholder="Filter tasks" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Filter tasks" />
+      {list.length === 0 ? (
+        <p className="muted">{state.history.length ? "No tasks match." : "Tasks you run are kept here."}</p>
+      ) : (
+        <ul className="history-list">
+          {list.map((h) => (
+            <li key={h.id}>
+              <button type="button" className="history-item" onClick={() => post({ type: "openTask", id: h.id })}>
+                <span className="history-title">{h.title}</span>
+                <span className="muted small">
+                  {when(h.at)} · {money(h.cost)} · {h.mode === "plan" ? "Plan" : "Act"}
+                </span>
+              </button>
+              <button type="button" className="icon-btn" aria-label={`Delete ${h.title}`} title="Delete" onClick={() => post({ type: "deleteTask", id: h.id })}>
+                {Icon.trash()}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function Conversation({ state }: { state: PanelState }) {
+  const t = state.task!;
+  const end = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const stick = useRef(true);
+  const items: Item[] = t.items;
+  const visible = useMemo(() => items.filter((i) => !(i.kind === "assistant" && !i.text.trim() && !i.reasoning.trim() && !i.streaming)), [items]);
+  useLayoutEffect(() => {
+    if (stick.current) end.current?.scrollIntoView({ block: "end" });
+  });
+  const lastId = visible[visible.length - 1]?.id;
+  const waitingId = [...visible].reverse().find((i) => (i.kind === "tool" && i.status === "approval") || (i.kind === "question" && i.answer === undefined))?.id;
+  return (
+    <div
+      className="conversation"
+      ref={list}
+      onScroll={(e) => {
+        const el = e.currentTarget;
+        stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+      }}
+      aria-live="polite"
+    >
+      {visible.map((item) => (
+        <ItemView key={item.id} item={item} latest={item.id === lastId || item.id === waitingId} mode={state.mode} running={t.running} />
+      ))}
+      {t.running && !waitingId && visible[visible.length - 1]?.kind !== "assistant" && (
+        <div className="working">
+          <span className="spinner" aria-hidden="true" /> Working…
+        </div>
+      )}
+      <div ref={end} />
+    </div>
+  );
+}
+
+export function App({ state }: { state: PanelState | null }) {
+  if (!state) return <div className="loading">Loading…</div>;
+  const c = state.connection;
+  const signedIn = c.state === "ready" || c.state === "offline" || c.state === "switched-off";
+  return (
+    <div className="app">
+      <Header state={state} />
+      {signedIn && <Banner state={state} />}
+      {!signedIn ? (
+        <Welcome state={state} />
+      ) : state.view === "history" ? (
+        <HistoryView state={state} />
+      ) : (
+        <>
+          {state.task ? (
+            <>
+              <TaskBar state={state} />
+              <Conversation state={state} />
+            </>
+          ) : (
+            <Empty state={state} />
+          )}
+          <Composer state={state} />
+        </>
+      )}
+    </div>
+  );
+}
