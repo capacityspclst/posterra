@@ -17,7 +17,9 @@ writeFileSync(
     "  X-Content-Type-Options: nosniff",
     "  Referrer-Policy: strict-origin-when-cross-origin",
     "  X-Frame-Options: SAMEORIGIN",
-    "  Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; frame-ancestors 'self'",
+    // Cloudflare Web Analytics: a zone with automatic setup injects its beacon into every
+    // page it serves, including this one; allowed so the hosted demo's visits are counted.
+    "  Content-Security-Policy: default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self' https://cloudflareinsights.com; frame-ancestors 'self'",
     "/version.json",
     "  Cache-Control: no-store",
     "/assets/*",

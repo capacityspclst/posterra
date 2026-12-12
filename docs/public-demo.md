@@ -5,7 +5,7 @@ A copy of the Posterra Admin Console that anyone can click around, with no insta
 - it is plain static files: no Platform API, database, sign-in, gateway or models, so there is nothing to break and nothing that costs money to run;
 - it is always in demo mode, signed in as a sample platform admin who sees every page;
 - nothing can be changed: every save, approval or delete says it's a demo, and downloads are stopped;
-- it makes no network calls besides loading its own files;
+- it makes no network calls besides loading its own files and, where the host adds it, Cloudflare Web Analytics' cookieless beacon (its security policy allows `static.cloudflareinsights.com` and `cloudflareinsights.com`, nothing else);
 - **Studio** (the agent builder) isn't included, because it is a real application. Its links say so.
 
 ## Build it
