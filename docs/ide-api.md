@@ -1,6 +1,6 @@
 # Coding agents API
 
-Coding agents and IDE extensions use this API to read their setup from Posterra and ask before they act. The clients include the Posterra VS Code extension, the Claude Code hook, Posterra's own agent harness and any other agent. They sign in with one thing: the developer's Posterra **coding-tools key** (requested on **My AI**, see [Coding tools](coding-tools.md)).
+Coding agents and IDE extensions use this API to read their setup from Posterra and ask before they act. The clients include the Posterra VS Code extension ([Posterra Code](posterra-code.md)), the Claude Code hook, Posterra's own agent harness and any other agent. They sign in with one thing: the developer's Posterra **coding-tools key** (requested on **My AI**, see [Coding tools](coding-tools.md)).
 
 The API is **vendor-agnostic** ([ADR-0022](adr/0022-vendor-agnostic-coding-agents.md)). Whatever model provider is behind the gateway (a local vLLM model, a cloud provider or several), clients see the same things:
 
@@ -110,7 +110,6 @@ Every client that reads its config or checks an action joins the **agent invento
 
 ## Not yet
 
-- The Posterra VS Code companion extension and a Claude Code `PreToolUse` hook that calls `/api/ide/actions/check`.
-- Posterra's own agent harness, built on this API with the OpenAI-compatible chat format and MCP tools only.
+- A Claude Code `PreToolUse` hook that calls `/api/ide/actions/check`. (The Posterra VS Code extension, [Posterra Code](posterra-code.md), is Posterra's own agent harness on this API.)
 - An `ask` decision (confirm with the developer) next to `allow` and `deny`.
 - Sign-in from the IDE without a key (Keycloak device code) and short-lived session keys (`POST /api/ide/session` in the original plan).

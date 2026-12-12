@@ -17,6 +17,23 @@ Codex wrote this work on 2026-12-04 and 2026-12-05 as uncommitted changes on `9f
 
 Follow-up on the same branch adds database readiness, complete gateway pagination for the admin key list with a bounded lookup time, and SQL estate aggregation. All 27 targeted tests, both portal builds, and four Helm profile renders passed. A local SQLite comparison returned identical views for 101 apps and 30,000 usage rows.
 
+## December 12 Posterra Code extension
+
+Branch `claude/vscode-extension` from `main` at `677cc24` (after PR #63), by Claude Code. Scope: **Posterra Code**, a VS Code extension in `clients/vscode/`. It is Posterra's own coding agent harness under [ADR-0022](adr/0022-vendor-agnostic-coding-agents.md), and it takes the place of the Cline fork in [ADR-0020](adr/0020-loom-code-extension-from-cline.md). The founder asked for Cline-like features, provider-agnostic models and a spend badge at the top of the panel that changes color as the developer nears their budget. It signs in with the developer's Posterra coding-tools key, talks only to the Posterra gateway (OpenAI-compatible chat with tools, Connector Hub MCP), and uses `GET /api/ide/config` and `POST /api/ide/actions/check` from PR #62. Expected paths: `clients/vscode/**`, a CI job for it, and docs (`docs/posterra-code.md`, `docs/vscode-extension.md`, `docs/ide-api.md`, `CHANGELOG.md`, this file). No server changes planned. No other branch is open, so nothing overlaps.
+
+Built: an agent panel with Plan and Act modes, approvals with VS Code's diff view, commands, `@` mentions, Connector Hub tools over MCP, task history and undo, organisation and workspace rules, and a policy check before every action. The spend badge is green, yellow, orange and red at 50, 75 and 90 percent, and solid red when the budget is used up. The status bar shows the same figure. The kill switch stops the agent at its next call. The new CI job runs the type check, the unit tests and the VSIX package.
+
+Validation, all local in containers: the type check, 49 unit tests (budget levels, streaming and tool-call assembly, exact edits, the API client's 401, 403 and fail modes, MCP, `@` mentions, and the agent loop with a fake model and host), and a clean `npm ci` with the VSIX package.
+
+`e2e/agent.ts` ran the extension's agent without VS Code against gpt-oss-120b on the Spark, through a local stand-in for Posterra (`e2e/fake-posterra.mjs`). All nine checks passed, twice:
+- a bug fix guided by a Connector Hub ticket, with approvals, after which the tests pass;
+- a package install blocked by policy. The model then tried `pip install -r requirements.txt`, and that was blocked too;
+- Plan mode changing nothing.
+
+Screenshots of the built panel in Chromium covered every state at 280, 360 and 560 pixels in VS Code's Dark Modern and Light Modern colors, with no script errors.
+
+Not run: the extension inside VS Code itself. The VS Code server on the Spark has no browser UI, and downloading one wasn't approved. The agent hasn't run against the live Posterra either, because that needs a coding-tools key. The founder reviews the pull request before merge.
+
 ## December 11 coding agents page
 
 Branch `claude/ide-console` from `main` at `a4395a1` (after PR #62), by Claude Code. It adds the console's **Coding agents** page under Build for the admin API from #62, and extends `GET /api/ide/settings` with what automatic picks for each role, the gateway and config addresses, the live `ide` policies and each client's inventory id. The demo build has sample data for the page. No other branch is open, so nothing overlaps.
