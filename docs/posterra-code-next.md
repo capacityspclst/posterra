@@ -1,6 +1,6 @@
 # Posterra Code next: guided skills, with or without a gateway
 
-**Status:** proposed design, for the founder's review · **Decision record:** [ADR-0023](adr/0023-posterra-code-skills-and-personal-mode.md) · **Today's extension:** [posterra-code.md](posterra-code.md)
+**Status:** proposed design; the founder answered its open questions on 2026-12-12 · **Decision record:** [ADR-0023](adr/0023-posterra-code-skills-and-personal-mode.md) · **Today's extension:** [posterra-code.md](posterra-code.md)
 
 ## Goal
 
@@ -163,15 +163,15 @@ Each phase ships on its own and keeps today's behaviour working.
 | Phase | Delivers | Done when |
 |---|---|---|
 | **1. Interfaces** | The five interfaces, with today's behaviour behind the organisation versions | No visible change; the 49 unit tests and the e2e run pass |
-| **2. Personal mode** | Sign-in for Anthropic, OpenAI and OpenAI-compatible services; the model catalog; the local spend ledger; local MCP; `AGENTS.md`; the mode lock | A task runs start to finish on Anthropic and on OpenAI with no Posterra; the badge tracks spend; the lock hides personal mode |
-| **3. Skills in the extension** | The skill format and runner (checked with the standard's `skills-ref validate`); built-in, repository and user skills; the task-first panel; guidance levels (local) | A novice finishes *Fix a failing test* from the cards without choosing a model or a tool |
+| **2. Personal mode** | Sign-in for Anthropic, OpenAI, Gemini (through its OpenAI-compatible endpoint) and other OpenAI-compatible services; the model catalog, shipped in the extension; the local spend ledger; local MCP; `AGENTS.md`; the mode lock | A task runs start to finish on Anthropic and on OpenAI with no Posterra; the badge tracks spend; the lock hides personal mode |
+| **3. Skills in the extension** | The skill format and runner (checked with the standard's `skills-ref validate`); the eight built-in skills; built-in, repository and user skills; the task-first panel; guidance levels (local) | A novice finishes *Fix a failing test* from the cards without choosing a model or a tool |
 | **4. Skills in Posterra** | The Skills page, Approvals for skills, group scoping, `skills` and `level` in `/api/ide/config`, levels enforced at the `ide` point | An admin publishes a skill, approves it, and a developer in the right group sees it; Guided users are blocked from running commands unasked |
-| **5. Polish** | Cost estimates, one-click Connect for Hub tools, Ask a person, skill usage, Connect to Posterra | As listed |
+| **5. Polish** | The VSIX as a download from the console (can come earlier), cost estimates, one-click Connect for Hub tools, Ask a person, skill usage, Connect to Posterra | As listed |
 
-## Open questions for the founder
+## Decisions (founder, 2026-12-12)
 
-1. **Where the core ends.** `docs/enterprise.md` lists *managed rules, skills, MCP servers and model lockdown for thousands of developers, and rollout rings* as Posterra Enterprise. Proposal: the extension, personal mode, the skill format, built-in skills and a basic organisation library (publish, approve, scope to groups) are Apache-2.0 core. Rollout rings, per-team policy packs, skill analytics across teams and the mode lock at scale are `ee/`.
-2. **Built-in skills.** Which six to eight ship first? Proposal: Explain this code, Fix a failing test, Write tests, Add a small feature, Clean up this file, Write a commit message, Review my changes, Find where something happens.
-3. **Providers in personal mode.** Anthropic and OpenAI first, plus any OpenAI-compatible service. Should Google Gemini get its own adapter, or use its OpenAI-compatible endpoint?
-4. **Model catalog upkeep.** Ship it with each release (simple, can go stale), or let the extension fetch a signed catalog from Posterra's site (fresher, but it calls home)? Proposal: ship it with each release; organisation mode doesn't need it.
-5. **Distribution.** Personal mode is only useful to people outside an organisation if they can find the extension. Publishing to the VS Code Marketplace and Open VSX needs your approval, as publishing does.
+1. **Where the core ends.** Apache-2.0 core: the extension, personal mode, the skill format, the built-in skills, local guidance levels, and a basic organisation library (publish, approve on Approvals, limit to groups, set a group's guidance level). Posterra Enterprise (`ee/`): rollout rings, per-team policy packs, skill analytics across teams, and the mode lock at scale through device management. `docs/enterprise.md` says the same.
+2. **Built-in skills.** Eight everyday tasks ship first. *Explain this code* and *Find where something happens* are read-only, so they suit Guided users. *Fix a failing test*, *Write tests*, *Add a small feature* and *Clean up this file* make edits, each reviewed. *Review my changes* and *Write a commit message* finish a piece of work. None needs MCP tools.
+3. **Gemini.** It works through Google's OpenAI-compatible endpoint with the existing connector, and is offered by name at sign-in. A native connector comes only if users need Gemini-only features.
+4. **Model catalog.** It ships with each release as a file in the extension, and the extension makes no calls home. Models the key reaches that aren't in the catalog are still offered, marked "price unknown". Users can override prices in settings.
+5. **Publishing.** Publish to the VS Code Marketplace and Open VSX once personal mode works (phase 2) and the trademark clearance search for "Posterra" is clear. The founder approves the publish itself at that time. Until then, organisations get the VSIX as a download from the console.
