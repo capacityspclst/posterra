@@ -28,6 +28,11 @@ The Posterra Admin Console shows this history on its **Releases** page, and the 
 - The API readiness probe checks database connectivity. The Keys page labels missing spend as unavailable, and the estate dashboard computes usage totals in the database.
 - New personal installations listen on loopback by default. Bootstrap prints private credential retrieval commands.
 - The Health page shows the collection time. Concurrent admin requests share service probes.
+- The public demo build writes `version.json` with the commit it was built from, so anyone can see which version a hosted demo runs and a monitor can tell when it falls behind `main` ([docs/public-demo.md](docs/public-demo.md)).
+
+### Fixed
+
+- **Executive report:** two savings decisions in **Decisions waiting** no longer share a list key, which could make one of them vanish or repeat when the report refreshed.
 
 ### Security
 
