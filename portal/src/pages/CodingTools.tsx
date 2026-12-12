@@ -1,13 +1,14 @@
 // Use Posterra in your coding tools: a developer requests a key, a platform
 // admin approves it (with the organisation's ITSM ticket when set), and the
-// developer collects it once here, then copies the setup for Cline, Continue,
-// Cursor or Claude Code. The snippets fill the key in until the page is left.
+// developer collects it once here, then copies the setup for Posterra Code,
+// Cline, Continue, Cursor or Claude Code. The snippets fill the key in until the page is left.
 import { useState } from "react";
 import { ApiError, api, type CodingTools as Info, type KeyRequest } from "../api";
 import { Alert, Badge, Button, Card, Copy, Field, Meter, useLoad, usd, when } from "../ui";
 
-type Tool = "cline" | "continue" | "cursor" | "claude" | "other";
+type Tool = "posterra" | "cline" | "continue" | "cursor" | "claude" | "other";
 const TOOLS: [Tool, string][] = [
+  ["posterra", "Posterra Code"],
   ["cline", "Cline"],
   ["continue", "Continue"],
   ["cursor", "Cursor"],
@@ -27,6 +28,22 @@ function steps(tool: Tool, d: Info, key: string, model: string): Step[] {
     JSON.stringify({ mcpServers: { posterra: { ...extra, url: d.mcp_url, headers: { Authorization: `Bearer ${k}` } } } }, null, 2);
   const fast = d.chat_models.find((m) => /fast/.test(m)) ?? model;
   switch (tool) {
+    case "posterra":
+      return [
+        {
+          title: "Install",
+          text: "Posterra Code is Posterra's own coding agent for VS Code. Ask your Posterra admin for posterra-code.vsix, then in VS Code open Extensions, click ⋯ and choose Install from VSIX.",
+        },
+        {
+          title: "Sign in",
+          text: "Open the Posterra Code panel and click Sign in (or run “Posterra: Sign in with a Posterra key”). Enter the gateway address exactly as shown, without /v1, then your key:",
+          code: `Gateway address: ${d.gateway_url}\nKey:             ${k}`,
+        },
+        {
+          title: "Models and tools",
+          text: "Nothing else to set up: Posterra Code reads the models on your key, your budget, the organisation's rules and its tools from Posterra.",
+        },
+      ];
     case "cline":
       return [
         {
@@ -111,12 +128,12 @@ function steps(tool: Tool, d: Info, key: string, model: string): Step[] {
   }
 }
 
-const TOOL_NAMES = ["Cline", "Continue", "Cursor", "Claude Code", "Other"];
+const TOOL_NAMES = ["Posterra Code", "Cline", "Continue", "Cursor", "Claude Code", "Other"];
 
 export function CodingTools() {
   const info = useLoad(() => api.get<Info>("/api/my-ai/coding-tools").catch((e) => (e instanceof ApiError && e.status === 403 ? null : Promise.reject(e))));
   const [key, setKey] = useState("");
-  const [tool, setTool] = useState<Tool>("cline");
+  const [tool, setTool] = useState<Tool>("posterra");
   const [model, setModel] = useState("");
   const [changing, setChanging] = useState(false);
   const [notice, setNotice] = useState(() => localStorage.getItem("posterra.key.notices") !== "off");
@@ -228,7 +245,7 @@ export function CodingTools() {
             </button>
           ))}
         </div>
-        {d.chat_models.length > 1 && (
+        {d.chat_models.length > 1 && tool !== "posterra" && (
           <label className="small muted row" style={{ gap: 6 }}>
             Model
             <select value={chosen} onChange={(e) => setModel(e.target.value)} style={{ width: "auto" }}>
