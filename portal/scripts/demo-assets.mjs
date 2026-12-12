@@ -26,9 +26,12 @@ writeFileSync(
   ].join("\n"),
 );
 // Cloudflare Workers Builds, Cloudflare Pages and GitHub Actions each name the
-// commit they build; a local build asks Git.
+// commit they build; a local build asks Git. Only a commit id counts: a build
+// started by a Workers Builds deploy hook was seen passing the branch name
+// ("main"), so anything else falls through to Git, which the build has cloned.
 function commit() {
-  const env = process.env.WORKERS_CI_COMMIT_SHA || process.env.CF_PAGES_COMMIT_SHA || process.env.GITHUB_SHA;
+  const sha = /^[0-9a-f]{7,40}$/;
+  const env = [process.env.WORKERS_CI_COMMIT_SHA, process.env.CF_PAGES_COMMIT_SHA, process.env.GITHUB_SHA].find((v) => sha.test(v || ""));
   if (env) return env;
   try {
     return execFileSync("git", ["rev-parse", "HEAD"], { cwd: here, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
