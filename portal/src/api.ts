@@ -1447,3 +1447,52 @@ export interface KeyGovernance {
   totals: { keys: number; clean: number; needs_attention: number; by_finding: Record<KeyFindingCode, number>; agents_with_own_key: number; open_leaks: number };
   findings: Record<KeyFindingCode, string>;
 }
+
+// Coding agents (docs/ide-api.md): the admin view of GET /api/ide/settings.
+export type IdeRole = "plan" | "act" | "fast";
+export interface IdeCapabilities {
+  context_window: number | null;
+  max_output_tokens: number | null;
+  tool_calling: boolean | null;
+  vision: boolean | null;
+  reasoning: boolean | null;
+  input_cost_per_mtok: number | null;
+  output_cost_per_mtok: number | null;
+}
+export interface IdeAgentCheck {
+  ok: boolean;
+  at: string;
+  latency_ms: number;
+  steps: { name: string; ok: boolean; detail?: string }[];
+}
+export interface IdeAlias {
+  alias: string;
+  description: string;
+  capabilities: Partial<IdeCapabilities>;
+  set: Partial<IdeCapabilities>;
+  agent_check: IdeAgentCheck | null;
+}
+export interface IdeClientRow {
+  agent: string;
+  user: string;
+  client: string;
+  version: string;
+  first_seen: string;
+  last_seen: string;
+  checks: number;
+  denied: number;
+}
+export interface IdeSettings {
+  rules: string;
+  defaults: Record<IdeRole, string>;
+  fail: "open" | "closed";
+}
+export interface IdeAdmin {
+  settings: IdeSettings;
+  automatic: Record<IdeRole, string>;
+  gateway_url: string;
+  config_url: string;
+  policies: { id: string; name: string; mode: string }[];
+  aliases: IdeAlias[];
+  clients: IdeClientRow[];
+}
