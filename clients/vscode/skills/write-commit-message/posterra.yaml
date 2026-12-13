@@ -1,0 +1,12 @@
+title: Write a commit message
+icon: commit
+read_only: true
+level: guided
+roles: { plan: fast, edit: fast }
+attach: [git-diff]
+ask:
+  - id: style
+    question: Which style?
+    choices: ["The repository's usual style", "Conventional Commits", "One plain sentence"]
+    optional: true
+cost_hint_usd: [0.001, 0.02]

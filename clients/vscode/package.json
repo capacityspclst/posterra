@@ -1,8 +1,8 @@
 {
   "name": "posterra-code",
   "displayName": "Posterra Code",
-  "description": "A coding agent that works through your organisation's Posterra (one Posterra key, with your budget, rules and policies) or with your own Anthropic, OpenAI or Gemini key.",
-  "version": "0.2.0",
+  "description": "A guided coding agent with ready-made skills. Works through your organisation's Posterra (one Posterra key, with your budget, rules and policies) or with your own Anthropic, OpenAI or Gemini key.",
+  "version": "0.3.0",
   "publisher": "posterra",
   "license": "Apache-2.0",
   "private": true,
@@ -126,6 +126,18 @@
           },
           "markdownDescription": "Personal mode: prices per million tokens by model ID, for models the catalog doesn't know or whose price you pay differently. For example `{ \"llama3.3\": { \"input\": 0, \"output\": 0 } }`."
         },
+        "posterra.guidanceLevel": {
+          "type": "string",
+          "enum": ["guided", "standard", "expert"],
+          "enumDescriptions": [
+            "Plans before changing anything, shows every change for review and asks before every command. Connector tools that make changes are hidden.",
+            "Shows every change for review. Tests and other read-only commands run without asking; anything else asks.",
+            "Follows your auto-approve settings below. Risky commands still ask."
+          ],
+          "default": "guided",
+          "scope": "application",
+          "markdownDescription": "How much Posterra Code may do without asking. A skill can lower this for its own tasks, never raise it. This is guidance on your computer; your organisation's Posterra policies still check every action."
+        },
         "posterra.autoApprove.readFiles": {
           "type": "boolean",
           "default": true,
@@ -134,12 +146,12 @@
         "posterra.autoApprove.editFiles": {
           "type": "boolean",
           "default": false,
-          "description": "Let the agent create and change files inside the workspace without asking. Changes outside the workspace always ask."
+          "markdownDescription": "Let the agent create and change files inside the workspace without asking, at the **Expert** guidance level. Changes outside the workspace always ask."
         },
         "posterra.autoApprove.commands": {
           "type": "boolean",
           "default": false,
-          "description": "Let the agent run terminal commands without asking. Posterra's policies still check every command."
+          "markdownDescription": "Let the agent run terminal commands without asking, at the **Expert** guidance level. Risky commands still ask, and Posterra's policies still check every command."
         },
         "posterra.autoApprove.connectorReads": {
           "type": "boolean",
@@ -191,6 +203,7 @@
     "esbuild": "0.28.2",
     "react": "19.1.10",
     "react-dom": "19.1.10",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "yaml": "2.9.1"
   }
 }

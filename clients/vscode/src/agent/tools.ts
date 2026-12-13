@@ -8,8 +8,10 @@ import * as path from "node:path";
 import type { ToolSpec } from "../llm";
 import type { McpTool } from "../mcp";
 import { hubToolName } from "../mcp";
+import { guidance } from "../guidance";
 import type { ActionCheck, CheckResult } from "../posterra";
-import type { AutoApprove, Item, Mode } from "../protocol";
+import type { AutoApprove, Item, Level, Mode } from "../protocol";
+import { allowed, isSafeCommand } from "../skills/levels";
 import { applyEdits, diffStats, listFiles, readForModel, readText, resolvePath, searchFiles, type Edit } from "./files";
 import { clip, stripAnsi, type RunResult } from "./run";
 
@@ -48,8 +50,26 @@ export interface Host {
   hub: Hub | null;
 }
 
+/**
+ * What the guidance level and the running skill allow: which tools the model
+ * sees and what runs without asking.
+ */
+export interface ToolScope {
+  level: Level;
+  /** A read-only skill: no edits or commands, whatever the mode. */
+  readOnly: boolean;
+  /** The connector tools a skill named; null when no skill limits them. */
+  skillTools: string[] | null;
+  /** The running skill's folder: its files can be read without asking. */
+  skillDir?: string;
+}
+
+/** No skill, and the developer's own settings: today's behaviour. */
+export const OPEN_SCOPE: ToolScope = { level: "expert", readOnly: false, skillTools: null };
+
 export interface ToolContext {
   mode: Mode;
+  scope: ToolScope;
   signal: AbortSignal;
   emit(item: Item): void;
   /** Remembers a file as it was before this task first changed it. */
@@ -127,7 +147,11 @@ const ACT_TOOLS: ToolSpec[] = [
   spec(
     "execute_command",
     "Run a shell command in the workspace (or in cwd). It can't read input and stops at a time limit. Returns the exit code and output.",
-    { command: str("The command line"), cwd: str("Folder to run it in, relative to the workspace (default: the workspace)") },
+    {
+      command: str("The command line"),
+      cwd: str("Folder to run it in, relative to the workspace (default: the workspace)"),
+      why: str("One plain sentence for the developer: why this command is needed"),
+    },
     ["command"],
   ),
   spec(
@@ -147,9 +171,15 @@ const PLAN_TOOLS: ToolSpec[] = [
   ),
 ];
 
-function hubSpecs(tools: McpTool[], mode: Mode): ToolSpec[] {
+function inSkill(t: McpTool, names: string[] | null): boolean {
+  return names === null || names.some((n) => n === t.name || n === hubToolName(t.name) || n === `hub/${t.name}`);
+}
+
+function hubSpecs(tools: McpTool[], mode: Mode, scope: ToolScope): ToolSpec[] {
+  const writes = mode === "act" && !scope.readOnly && allowed(scope.level, { editFiles: false, commands: false }).writeTools;
   return tools
-    .filter((t) => mode === "act" || t.annotations?.readOnlyHint)
+    .filter((t) => inSkill(t, scope.skillTools))
+    .filter((t) => writes || t.annotations?.readOnlyHint)
     .map((t) =>
       spec(
         hubToolName(t.name),
@@ -160,8 +190,15 @@ function hubSpecs(tools: McpTool[], mode: Mode): ToolSpec[] {
     );
 }
 
-export function toolSpecs(mode: Mode, hub: Hub | null): ToolSpec[] {
-  return [...READ_TOOLS, ...(mode === "act" ? ACT_TOOLS : PLAN_TOOLS), ...hubSpecs(hub?.tools ?? [], mode)];
+export function toolSpecs(mode: Mode, hub: Hub | null, scope: ToolScope = OPEN_SCOPE): ToolSpec[] {
+  const own = scope.readOnly ? [] : mode === "act" ? ACT_TOOLS : PLAN_TOOLS;
+  return [...READ_TOOLS, ...own, ...hubSpecs(hub?.tools ?? [], mode, scope)];
+}
+
+function inside(abs: string, dir: string | undefined): boolean {
+  if (!dir) return false;
+  const rel = path.relative(dir, abs);
+  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
 }
 
 function parseArgs(raw: string): Record<string, unknown> {
@@ -251,13 +288,17 @@ export class Tools {
       ctx.emit(this.item(id, name, "", { status: "error", note: "The model sent arguments that weren't valid JSON." }));
       return { content: `Error: the arguments for ${name} weren't valid JSON. Call the tool again with a JSON object.` };
     }
-    const allowed = new Set(toolSpecs(ctx.mode, this.host.hub).map((t) => t.function.name));
-    if (!allowed.has(name)) {
-      const planOnly = ctx.mode === "plan" && toolSpecs("act", this.host.hub).some((t) => t.function.name === name);
+    const offered = new Set(toolSpecs(ctx.mode, this.host.hub, ctx.scope).map((t) => t.function.name));
+    if (!offered.has(name)) {
+      const exists = toolSpecs("act", this.host.hub).some((t) => t.function.name === name);
       return {
-        content: planOnly
-          ? `Error: ${name} isn't available in Plan mode. Finish exploring and call present_plan; the developer switches to Act mode to make changes.`
-          : `Error: there's no tool called ${name}.`,
+        content: !exists
+          ? `Error: there's no tool called ${name}.`
+          : ctx.scope.readOnly
+            ? `Error: ${name} isn't available: this skill only reads and answers.`
+            : ctx.mode === "plan"
+              ? `Error: ${name} isn't available in Plan mode. Finish exploring and call present_plan; the developer switches to Act mode to make changes.`
+              : `Error: ${name} isn't available at the developer's guidance level. Choose another approach, or tell the developer what you need.`,
       };
     }
     try {
@@ -304,8 +345,9 @@ export class Tools {
     const start = n(args.start_line);
     const end = n(args.end_line);
     const range = start || end ? `:${start ?? 1}-${end ?? ""}` : "";
-    const item = this.item(id, "read_file", p.rel + range, { outside: p.outside });
-    const blocked = await this.gate(ctx, item, { kind: "read", path: p.rel, outside_workspace: p.outside }, !p.outside && this.host.autoApprove().readFiles);
+    const skillFile = p.outside && inside(p.abs, ctx.scope.skillDir);
+    const item = this.item(id, "read_file", p.rel + range, { outside: p.outside && !skillFile, note: skillFile ? "From the skill's folder" : undefined });
+    const blocked = await this.gate(ctx, item, { kind: "read", path: p.rel, outside_workspace: p.outside }, (!p.outside || skillFile) && this.host.autoApprove().readFiles);
     if (blocked) return { content: blocked };
     let text: string;
     try {
@@ -322,8 +364,9 @@ export class Tools {
   private async listFiles(id: string, args: Record<string, unknown>, ctx: ToolContext): Promise<ToolResult> {
     const p = resolvePath(this.host.root, s(args.path) || ".");
     const recursive = args.recursive !== false && args.recursive !== "false";
-    const item = this.item(id, "list_files", p.rel === "." ? this.host.workspace || "." : `${p.rel}/`, { outside: p.outside });
-    const blocked = await this.gate(ctx, item, { kind: "read", path: p.rel, outside_workspace: p.outside }, !p.outside && this.host.autoApprove().readFiles);
+    const skillFile = p.outside && inside(p.abs, ctx.scope.skillDir);
+    const item = this.item(id, "list_files", p.rel === "." ? this.host.workspace || "." : `${p.rel}/`, { outside: p.outside && !skillFile });
+    const blocked = await this.gate(ctx, item, { kind: "read", path: p.rel, outside_workspace: p.outside }, (!p.outside || skillFile) && this.host.autoApprove().readFiles);
     if (blocked) return { content: blocked };
     let result: { files: string[]; truncated: boolean };
     try {
@@ -365,7 +408,7 @@ export class Tools {
   private async applyChange(ctx: ToolContext, item: ToolItem, p: ReturnType<typeof resolvePath>, before: string | null, after: string): Promise<ToolResult> {
     item.diff = diffStats(before, after);
     const preview: EditPreview = { abs: p.abs, rel: p.rel, before, after };
-    const auto = !p.outside && this.host.autoApprove().editFiles;
+    const auto = !p.outside && allowed(ctx.scope.level, this.host.autoApprove()).autoEdits;
     const blocked = await this.gate(ctx, item, { kind: "write", path: p.rel, outside_workspace: p.outside }, auto, preview);
     if (blocked) return { content: blocked };
     ctx.checkpoint(p.abs, before);
@@ -428,10 +471,20 @@ export class Tools {
   private async command(id: string, args: Record<string, unknown>, ctx: ToolContext): Promise<ToolResult> {
     const command = s(args.command).trim();
     const cwd = resolvePath(this.host.root, s(args.cwd) || ".");
-    const item = this.item(id, "execute_command", command, { outside: cwd.outside, output: "" });
+    const item = this.item(id, "execute_command", command, { outside: cwd.outside, output: "", why: s(args.why).trim().slice(0, 300) || undefined });
     if (!command) return this.fail(ctx, item, "The command is empty.");
     if (cwd.outside || s(args.cwd)) item.note = `in ${cwd.rel}`;
-    const blocked = await this.gate(ctx, item, { kind: "command", command, path: s(args.cwd) ? cwd.rel : undefined, outside_workspace: cwd.outside }, this.host.autoApprove().commands && !cwd.outside);
+    const may = allowed(ctx.scope.level, this.host.autoApprove()).autoCommands;
+    let auto = !cwd.outside && (may === "all" || (may === "safe" && isSafeCommand(command)));
+    if (auto) {
+      // Even when commands run on their own, risky ones ask (local guidance).
+      const g = guidance({ kind: "command", command });
+      if (g.decision === "ask") {
+        auto = false;
+        item.note = g.reasons.join(" ");
+      }
+    }
+    const blocked = await this.gate(ctx, item, { kind: "command", command, path: s(args.cwd) ? cwd.rel : undefined, outside_workspace: cwd.outside }, auto);
     if (blocked) return { content: blocked };
     let shown = "";
     let last = 0;

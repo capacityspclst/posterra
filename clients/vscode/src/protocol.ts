@@ -5,6 +5,50 @@ import type { BudgetView } from "./budget";
 
 export type Mode = "plan" | "act";
 
+/** What a step asks of the model. Each role maps to a model alias (ADR-0023). */
+export type Role = "plan" | "act" | "fast";
+
+/**
+ * How much the agent may do without asking (docs/posterra-code-next.md).
+ * Guided: every change and every command asks, read-only connector tools,
+ * plan first. Standard: changes ask, safe read-only commands run. Expert:
+ * the developer's own auto-approve settings.
+ */
+export type Level = "guided" | "standard" | "expert";
+
+export type SkillSource = "organisation" | "repository" | "user" | "built-in";
+
+/** Where a skill question's choices come from, when they aren't listed. */
+export type ChoiceSource = "failing-tests" | "open-files" | "changed-files";
+
+export interface AskSpec {
+  id: string;
+  question: string;
+  /** Fixed choices; empty when they come from `from` or the answer is free text. */
+  choices: string[];
+  from?: ChoiceSource;
+  optional: boolean;
+  placeholder?: string;
+}
+
+export type SkillIcon = "book" | "search" | "beaker" | "wrench" | "plus" | "sparkle" | "eye" | "commit";
+
+/** A skill as the panel shows it: no instructions, which load only when it runs. */
+export interface SkillCard {
+  name: string;
+  title: string;
+  description: string;
+  source: SkillSource;
+  icon: SkillIcon;
+  /** The most it may do alone. */
+  level: Level;
+  readOnly: boolean;
+  ask: AskSpec[];
+  costHint: [number, number] | null;
+  /** The open project has files its `match` globs name: shown first. */
+  matched: boolean;
+}
+
 /** One model alias as GET /api/ide/config describes it. */
 export interface ModelInfo {
   alias: string;
@@ -65,12 +109,16 @@ export type Item =
       outside?: boolean;
       changes?: boolean;
       policy?: string[];
+      /** The agent's one-sentence reason, for commands. */
+      why?: string;
     }
   | { id: string; kind: "question"; text: string; options: string[]; answer?: string }
   | { id: string; kind: "completion"; text: string }
   | { id: string; kind: "plan"; text: string; switched?: boolean }
   | { id: string; kind: "error"; text: string; retry?: boolean }
-  | { id: string; kind: "notice"; text: string };
+  | { id: string; kind: "notice"; text: string }
+  /** Which model a step uses, and why, in one line. */
+  | { id: string; kind: "step"; text: string };
 
 export interface TaskView {
   id: string;
@@ -83,6 +131,10 @@ export interface TaskView {
   contextTokens: number;
   contextWindow: number | null;
   canUndo: boolean;
+  /** The skill this task runs, if any. */
+  skill: { name: string; title: string } | null;
+  /** The level that applies: the lower of the developer's and the skill's. */
+  level: Level;
 }
 
 export interface HistoryEntry {
@@ -122,6 +174,11 @@ export interface PanelState {
   personal: { provider: string } | null;
   /** An administrator locked Posterra Code to the organisation (posterra.mode). */
   locked: boolean;
+  /** The developer's guidance level (posterra.guidanceLevel). */
+  level: Level;
+  skills: SkillCard[];
+  /** Skills found but not loaded, and why. */
+  skillProblems: string[];
   task: TaskView | null;
   view: "chat" | "history";
   history: HistoryEntry[];
@@ -151,12 +208,17 @@ export type FromPanel =
   | { type: "switchToAct" }
   | { type: "mention"; query: string; seq: number }
   | { type: "openSettings" }
-  | { type: "refresh" };
+  | { type: "refresh" }
+  | { type: "setLevel"; level: Level }
+  | { type: "skillChoices"; name: string; seq: number }
+  | { type: "runSkill"; name: string; answers: Record<string, string>; text: string };
 
 /** From the extension to the panel. */
 export type ToPanel =
   | { type: "state"; state: PanelState }
   | { type: "item"; taskId: string; item: Item }
   | { type: "mentions"; seq: number; paths: string[] }
+  /** Choices per question id: `label` is shown, `value` is sent. */
+  | { type: "skillChoices"; seq: number; choices: Record<string, { label: string; value: string }[]> }
   | { type: "insert"; text: string }
   | { type: "focus" };

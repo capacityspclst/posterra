@@ -2,8 +2,10 @@
 
 import type { ModelClient } from "../backend/types";
 import { estimateTokens, ModelError, type ChatMessage, type Turn } from "../llm";
-import type { IdeConfig, Item, Mode, ModelInfo, TaskView } from "../protocol";
-import { Tools, toolSpecs, type Host } from "./tools";
+import type { IdeConfig, Item, Level, Mode, ModelInfo, Role, TaskView } from "../protocol";
+import { minLevel } from "../skills/format";
+import type { ActiveSkill } from "../skills/load";
+import { Tools, toolSpecs, type Host, type ToolScope } from "./tools";
 
 export interface TaskDeps {
   host: Host;
@@ -11,9 +13,12 @@ export interface TaskDeps {
   /** Model calls: through the Posterra gateway, or straight to the developer's provider. */
   models: ModelClient;
   mode(): Mode;
-  model(mode: Mode): string;
+  /** The alias for a role: the developer's pick under Advanced, else the default for it. */
+  model(role: Role): string;
+  /** The developer's guidance level. */
+  level(): Level;
   maxRequests(): number;
-  systemPrompt(mode: Mode): Promise<string>;
+  systemPrompt(mode: Mode, scope: { level: Level; skill: ActiveSkill | null }): Promise<string>;
   onItem(item: Item): void;
   onChange(): void;
   /** Spend worked out from a call's tokens, for the badge until the gateway reports. */
@@ -31,6 +36,21 @@ export interface SavedTask {
   cost: number;
   contextTokens: number;
   checkpoints: [string, string | null][];
+  skill?: ActiveSkill | null;
+  /** The last step line shown ("plan:alias"), so a reopened task doesn't repeat it. */
+  step?: string;
+}
+
+const ROLE_WORDS: Record<Role, string> = {
+  plan: "the planning model",
+  act: "the model for changes and tools",
+  fast: "the fast model",
+};
+
+/** "Planning with X: the planning model, because …" in one line. */
+export function stepLine(mode: Mode, role: Role, alias: string, why: string, readOnly = false): string {
+  const verb = readOnly ? "Reading and answering" : mode === "plan" ? "Planning" : "Working";
+  return `${verb} with ${alias}: ${ROLE_WORDS[role]}${why ? `, ${why}` : ""}.`;
 }
 
 const DEFAULT_WINDOW = 65_536;
@@ -93,6 +113,8 @@ export class Task {
   cost = 0;
   contextTokens = 0;
   running = false;
+  skill: ActiveSkill | null = null;
+  private step = "";
   readonly checkpoints = new Map<string, string | null>();
   private abort: AbortController | null = null;
   private readonly tools: Tools;
@@ -119,6 +141,8 @@ export class Task {
       this.cost = saved.cost;
       this.contextTokens = saved.contextTokens;
       for (const [k, v] of saved.checkpoints) this.checkpoints.set(k, v);
+      this.skill = saved.skill ?? null;
+      this.step = saved.step ?? "";
     }
   }
 
@@ -134,12 +158,35 @@ export class Task {
       cost: this.cost,
       contextTokens: this.contextTokens,
       checkpoints: [...this.checkpoints.entries()],
+      skill: this.skill,
+      step: this.step,
     };
+  }
+
+  /** The level that applies: the lower of the developer's and the skill's. */
+  level(): Level {
+    const mine = this.deps.level();
+    return this.skill ? minLevel(mine, this.skill.level) : mine;
+  }
+
+  scope(): ToolScope {
+    return {
+      level: this.level(),
+      readOnly: this.skill?.readOnly ?? false,
+      skillTools: this.skill ? this.skill.tools : null,
+      skillDir: this.skill?.dir,
+    };
+  }
+
+  /** The role a mode's step uses: the skill's choice, else the mode's own. */
+  role(mode: Mode): Role {
+    if (this.skill) return mode === "plan" || this.skill.readOnly ? this.skill.roles.plan : this.skill.roles.edit;
+    return mode;
   }
 
   view(): TaskView {
     const cfg = this.deps.config();
-    const model = cfg?.models.find((m) => m.alias === this.deps.model(this.deps.mode()));
+    const model = cfg?.models.find((m) => m.alias === this.deps.model(this.role(this.deps.mode())));
     return {
       id: this.id,
       title: this.title,
@@ -149,6 +196,8 @@ export class Task {
       contextTokens: this.contextTokens,
       contextWindow: model?.context_window ?? null,
       canUndo: this.checkpoints.size > 0 && !this.running,
+      skill: this.skill ? { name: this.skill.name, title: this.skill.title } : null,
+      level: this.level(),
     };
   }
 
@@ -221,6 +270,7 @@ export class Task {
           }
           const result = await this.tools.execute(call.id, call.function.name, call.function.arguments, {
             mode: this.deps.mode(),
+            scope: this.scope(),
             signal,
             emit: (item) => this.emit(item),
             checkpoint: (abs, before) => {
@@ -252,6 +302,19 @@ export class Task {
     }
   }
 
+  /** Says which model a step uses and why, when it changes. */
+  private showStep(mode: Mode, role: Role, alias: string): void {
+    const key = `${mode}:${role}:${alias}`;
+    if (key === this.step) return;
+    this.step = key;
+    const readOnly = this.skill?.readOnly ?? false;
+    let why = "";
+    if (this.skill && role !== mode && !readOnly) why = `as the ${this.skill.title} skill asks`;
+    else if (mode === "plan" && !readOnly && this.level() === "guided") why = "because Guided plans before changing anything";
+    else if (this.skill) why = `for the ${this.skill.title} skill`;
+    this.emit({ id: newId("s"), kind: "step", text: stepLine(mode, role, alias, why, readOnly) });
+  }
+
   /** Every tool call needs an answer before the next request, even after a stop. */
   private closeOpenCalls(): void {
     const answered = new Set(this.messages.filter((m) => m.role === "tool").map((m) => (m as { tool_call_id: string }).tool_call_id));
@@ -266,11 +329,14 @@ export class Task {
     if (!cfg) throw new ModelError("auth", "Sign in to continue.");
     const mode = this.deps.mode();
     this.mode = mode;
-    const alias = this.deps.model(mode);
+    const role = this.role(mode);
+    const alias = this.deps.model(role);
     const model = cfg.models.find((m) => m.alias === alias);
     if (!alias || !model) throw new ModelError("model", "There's no chat model for this. Pick another model, or ask your admin.");
-    const tools = toolSpecs(mode, this.deps.host.hub);
-    const system = await this.deps.systemPrompt(mode);
+    const scope = this.scope();
+    this.showStep(mode, role, alias);
+    const tools = toolSpecs(mode, this.deps.host.hub, scope);
+    const system = await this.deps.systemPrompt(mode, { level: scope.level, skill: this.skill });
     if (this.messages[0]?.role === "system") this.messages[0] = { role: "system", content: system };
     else this.messages.unshift({ role: "system", content: system });
     const window = model.context_window ?? DEFAULT_WINDOW;

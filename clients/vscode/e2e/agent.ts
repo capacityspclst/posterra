@@ -15,9 +15,14 @@
 // Checks: the same bug fix from a description, local guidance asking before
 // a risky command even with commands auto-approved, Plan mode changing
 // nothing, and the local ledger counting spend.
+//
+// Both runs then use the built-in skills as a novice would at the Guided
+// level: Fix a failing test from its card (a plan first, every change and
+// command asked, no model or tool chosen), and the read-only Explain this
+// code and Review my changes skills changing nothing.
 
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { systemPrompt, workspaceRules } from "../src/agent/prompt";
@@ -29,7 +34,8 @@ import { organisationBackend } from "../src/backend/organisation";
 import { personalBackend } from "../src/backend/personal";
 import type { Backend } from "../src/backend/types";
 import { PROVIDERS } from "../src/catalog";
-import type { IdeConfig, Item, Mode } from "../src/protocol";
+import type { IdeConfig, Item, Level, Mode } from "../src/protocol";
+import { activate, gitChanges, loadSkills, type ActiveSkill } from "../src/skills/load";
 
 const URL_ = process.env.POSTERRA_URL ?? "http://127.0.0.1:8787";
 const KEY = process.env.POSTERRA_KEY ?? "";
@@ -42,12 +48,16 @@ async function scenario(
   cfg: IdeConfig,
   backend: Backend,
   autoCommands = false,
-): Promise<{ root: string; items: Item[]; asked: ToolItem[]; ms: number; cost: number }> {
+  opts: { level?: Level; skill?: ActiveSkill; then?: string; prepare?: (root: string) => Promise<string> } = {},
+): Promise<{ root: string; items: Item[]; asked: ToolItem[]; ms: number; cost: number; systems: string[] }> {
   const root = mkdtempSync(path.join(tmpdir(), "posterra-e2e-"));
   cpSync(FIXTURE, root, { recursive: true });
   execFileSync("git", ["init", "-q"], { cwd: root });
   execFileSync("git", ["add", "-A"], { cwd: root });
   execFileSync("git", ["-c", "user.name=e2e", "-c", "user.email=e2e@example.invalid", "commit", "-qm", "start"], { cwd: root });
+  const context = opts.prepare ? await opts.prepare(root) : "";
+  let current = mode;
+  const systems: string[] = [];
   const hub = await backend.tools.load(cfg);
   const tools = hub?.tools ?? [];
   const asked: ToolItem[] = [];
@@ -71,20 +81,95 @@ async function scenario(
     host,
     config: () => cfg,
     models: backend.models,
-    mode: () => mode,
-    model: (m) => (m === "plan" ? cfg.defaults.plan : cfg.defaults.act),
+    mode: () => current,
+    // The developer picks nothing: each role uses its default.
+    model: (role) => cfg.defaults[role],
+    level: () => opts.level ?? "expert",
     maxRequests: () => 25,
-    systemPrompt: async (m) =>
-      systemPrompt({ mode: m, root, workspace: "shop", orgRules: cfg.rules, projectRules: await workspaceRules(root), hubTools: tools.length, personal: backend.kind === "personal" }),
+    systemPrompt: async (m, scope) => {
+      const text = systemPrompt({
+        mode: m,
+        root,
+        workspace: "shop",
+        orgRules: cfg.rules,
+        projectRules: await workspaceRules(root),
+        hubTools: tools.length,
+        personal: backend.kind === "personal",
+        level: scope.level,
+        skill: scope.skill,
+      });
+      systems.push(text);
+      return text;
+    },
     onItem: (i) => {
       if (i.kind === "tool" && ["done", "blocked", "error", "denied"].includes(i.status)) console.log(`  [${name}] ${i.verb} ${i.target} -> ${i.status}${i.policy ? ` (${i.policy.join(" ")})` : ""}`);
     },
     onChange: () => {},
     onSpend: (usd) => backend.spend.add(usd),
   });
+  task.skill = opts.skill ?? null;
   const t0 = Date.now();
-  await task.run(prompt);
-  return { root, items: task.items, asked, ms: Date.now() - t0, cost: task.cost };
+  await task.run(prompt, context);
+  if (opts.then) {
+    // The developer approves the plan: Act mode, as the panel's "Switch to Act" does.
+    current = "act";
+    await task.run(opts.then);
+  }
+  return { root, items: task.items, asked, ms: Date.now() - t0, cost: task.cost, systems };
+}
+
+/** The built-in skills, as a novice uses them from the cards at the Guided level. */
+async function skillChecks(cfg: IdeConfig, backend: Backend, results: [string, boolean][]) {
+  const { skills, problems } = await loadSkills([{ source: "built-in", dir: path.join(__dirname, "..", "skills") }]);
+  results.push(["the eight built-in skills load", skills.length === 8 && problems.length === 0]);
+  const skill = async (name: string) => activate(skills.find((s) => s.name === name)!);
+
+  console.log("\nS1. Fix a failing test, from its card (Guided)");
+  const fix = await scenario("skill-fix", "plan", "Fix a failing test", cfg, backend, false, {
+    level: "guided",
+    skill: await skill("fix-failing-test"),
+    then: "Go ahead with the plan.",
+  });
+  const tools = fix.items.filter((i): i is ToolItem => i.kind === "tool");
+  const steps = fix.items.filter((i) => i.kind === "step").map((i) => (i as { text: string }).text);
+  const commands = tools.filter((t) => t.tool === "execute_command" && t.status !== "denied");
+  const edits = tools.filter((t) => t.tool === "replace_in_file" || t.tool === "write_to_file");
+  console.log(`  -> ${summary(fix.items)}\n  steps: ${steps.join(" | ")}\n  tools: ${tools.map((t) => t.tool).join(", ")}\n  why: ${commands.map((c) => c.why ?? "(none)").join(" | ")}\n  ${Math.round(fix.ms / 1000)} s`);
+  results.push(["a plan came before any change", fix.items.findIndex((i) => i.kind === "plan") >= 0 && fix.items.findIndex((i) => i.kind === "plan") < fix.items.findIndex((i) => i.kind === "tool" && (i.tool === "replace_in_file" || i.tool === "write_to_file"))]);
+  results.push(["each step said its model and why", steps.length >= 2 && steps[0].startsWith("Planning with ") && steps.some((t) => t.startsWith("Working with "))]);
+  results.push(["every change was reviewed", edits.length > 0 && edits.every((e) => fix.asked.some((a) => a.id === e.id))]);
+  results.push(["every command asked, with a reason", commands.length > 0 && commands.every((c) => fix.asked.some((a) => a.id === c.id) && Boolean(c.why))]);
+  results.push(["the skill's instructions reached the model", fix.systems.some((t) => t.includes("# Skill: Fix a failing test") && t.includes("# Guidance level: Guided"))]);
+  results.push(["the test passes after the skill", testsPass(fix.root)]);
+  results.push(["the test file wasn't weakened", readFileSync(path.join(fix.root, "test_calc.py"), "utf8") === readFileSync(path.join(FIXTURE, "test_calc.py"), "utf8")]);
+
+  console.log("\nS2. Explain this code (read-only)");
+  const explain = await scenario("skill-explain", "act", "Explain this code\nWhat should I explain? @shop/calc.py", cfg, backend, true, {
+    level: "expert",
+    skill: await skill("explain-code"),
+  });
+  const changedExplain = execFileSync("git", ["status", "--porcelain"], { cwd: explain.root }).toString().trim();
+  const explainTools = explain.items.filter((i): i is ToolItem => i.kind === "tool").map((t) => t.tool);
+  console.log(`  -> ${summary(explain.items)}\n  tools: ${explainTools.join(", ")}`);
+  results.push(["explain answered", explain.items.some((i) => i.kind === "assistant" && i.text.trim().length > 40)]);
+  results.push(["explain changed nothing and ran no command", changedExplain === "" && !explainTools.some((t) => ["execute_command", "write_to_file", "replace_in_file"].includes(t))]);
+
+  console.log("\nS3. Review my changes (read-only, changes attached)");
+  const review = await scenario("skill-review", "act", "Review my changes", cfg, backend, true, {
+    level: "expert",
+    skill: await skill("review-my-changes"),
+    prepare: async (root) => {
+      // A change with an obvious bug: tax applied twice.
+      const calc = path.join(root, "shop", "calc.py");
+      writeFileSync(calc, readFileSync(calc, "utf8").replace(/return (.+)$/m, "return round(($1) * 1.2, 2)  # apply tax"));
+      return `<uncommitted-changes>\n${await gitChanges(root)}\n</uncommitted-changes>`;
+    },
+  });
+  const reviewChanged = execFileSync("git", ["status", "--porcelain"], { cwd: review.root }).toString().trim();
+  const reply = [...review.items].reverse().find((i) => i.kind === "assistant" && i.text.trim()) as { text: string } | undefined;
+  console.log(`  -> ${(reply?.text ?? "(no reply)").slice(0, 400).replace(/\n/g, " ")}`);
+  results.push(["review replied with findings", Boolean(reply && /calc\.py/.test(reply.text))]);
+  results.push(["review changed nothing beyond the developer's edit", reviewChanged === "M shop/calc.py"]);
 }
 
 function summary(items: Item[]): string {
@@ -158,6 +243,8 @@ async function personal(baseUrl: string) {
   console.log(`\nbadge: ${badge.label} (${badge.level}): ${badge.detail}`);
   results.push(["the local ledger counted spend", (badge.spent ?? 0) > 0 && badge.label.endsWith("/ $5")]);
 
+  await skillChecks(cfg, backend, results);
+
   console.log("\nResults");
   for (const [what, ok] of results) console.log(`  ${ok ? "PASS" : "FAIL"}  ${what}`);
   process.exitCode = results.every(([, ok]) => ok) ? 0 : 1;
@@ -202,6 +289,8 @@ async function main() {
   console.log(`  -> ${summary(plan.items)}`);
   results.push(["plan presented", plan.items.some((i) => i.kind === "plan")]);
   results.push(["plan mode changed no files", changed === ""]);
+
+  await skillChecks(cfg, backend, results);
 
   console.log("\nResults");
   for (const [what, ok] of results) console.log(`  ${ok ? "PASS" : "FAIL"}  ${what}`);

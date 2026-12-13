@@ -3,6 +3,7 @@
 !dist/webview.js
 !dist/webview.css
 !media/**
+!skills/**
 !package.json
 !README.md
 !LICENSE

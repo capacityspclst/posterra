@@ -1,0 +1,9 @@
+title: Clean up this file
+icon: sparkle
+level: guided
+roles: { plan: plan, edit: act }
+ask:
+  - id: file
+    question: Which file?
+    choices: open-files
+cost_hint_usd: [0.05, 0.30]

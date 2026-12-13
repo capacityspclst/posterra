@@ -1,0 +1,10 @@
+title: Find where something happens
+icon: search
+read_only: true
+level: guided
+roles: { plan: act, edit: act }
+ask:
+  - id: thing
+    question: What are you looking for?
+    placeholder: For example, where we send the welcome email
+cost_hint_usd: [0.01, 0.10]

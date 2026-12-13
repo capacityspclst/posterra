@@ -1,0 +1,14 @@
+title: Add a small feature
+icon: plus
+level: guided
+roles: { plan: plan, edit: act }
+ask:
+  - id: what
+    question: What should it do?
+    placeholder: For example, add a --dry-run option to the import command
+  - id: where
+    question: Where does it belong?
+    choices: open-files
+    optional: true
+    placeholder: Leave empty and I'll find the right place
+cost_hint_usd: [0.20, 0.80]
