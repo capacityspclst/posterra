@@ -14,6 +14,7 @@ No Posterra? Sign in with your own **Anthropic**, **OpenAI** or **Google Gemini*
 - **Spend badge.** The top of the panel shows what you've spent against your budget. It is green, then yellow from 50%, orange from 75% and red from 90%, and solid red when the budget is used up. The same figure is in the status bar. Click the badge for the details.
 - **Your organisation's rules and policies.** The rules your admin sets in Posterra go into every task. Before any action runs, Posterra's policies can check it and block it. A blocked action shows the reason.
 - **Connector Hub tools.** Connections you may use in Posterra's Connector Hub appear as tools, so the agent can look things up in your other systems. Tools that make changes always ask first.
+- **Your own MCP servers** (personal mode). List them in `~/.posterra/mcp.json`, or in the workspace's `.posterra/mcp.json`, in the usual `mcpServers` format. A workspace's servers start only after you allow them. **Posterra: Open MCP servers file** opens either file.
 - **Context.** Type `@` to attach a file or folder, or select code and press **Ctrl+Alt+P** (**Cmd+Alt+P** on a Mac). The agent also reads `AGENTS.md` (or `.posterra/rules.md`) in your workspace.
 - **History and undo.** Past tasks are kept and can be reopened. **Undo** puts back every file a task changed.
 
@@ -44,7 +45,7 @@ In personal mode, spend is worked out on your computer from token counts and the
 | `posterra.autoApprove.readFiles` | on | Read and search workspace files without asking |
 | `posterra.autoApprove.editFiles` | off | At Expert: change workspace files without asking |
 | `posterra.autoApprove.commands` | off | At Expert: run commands without asking |
-| `posterra.autoApprove.connectorReads` | on | Use Connector Hub tools that only read, without asking |
+| `posterra.autoApprove.connectorReads` | on | Use MCP tools that only read (Connector Hub, or your own servers), without asking |
 | `posterra.budget.colorThresholds` | `[50, 75, 90]` | Where the badge turns yellow, orange and red (percent of budget) |
 | `posterra.maxRequestsPerTask` | 50 | Model calls per message before the agent pauses |
 | `posterra.commandTimeoutSeconds` | 600 | Time limit for a command |
@@ -57,7 +58,7 @@ Anything outside your workspace folder always asks, and with Posterra, policies 
 
 ## Privacy
 
-With Posterra, the extension talks only to your organisation's Posterra: the gateway for models, `/api/ide/*` for settings and checks, and the Connector Hub. What Posterra records about your calls is up to your organisation. With your own key, it talks only to the service you signed in to. It sends no telemetry anywhere.
+With Posterra, the extension talks only to your organisation's Posterra: the gateway for models, `/api/ide/*` for settings and checks, and the Connector Hub. What Posterra records about your calls is up to your organisation. With your own key, it talks only to the service you signed in to, and to the MCP servers you list. It sends no telemetry anywhere.
 
 ## Licence
 
