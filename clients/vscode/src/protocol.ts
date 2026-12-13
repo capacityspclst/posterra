@@ -132,7 +132,7 @@ export interface TaskView {
   contextWindow: number | null;
   canUndo: boolean;
   /** The skill this task runs, if any. */
-  skill: { name: string; title: string } | null;
+  skill: { name: string; title: string; readOnly: boolean } | null;
   /** The level that applies: the lower of the developer's and the skill's. */
   level: Level;
 }

@@ -196,7 +196,7 @@ export class Task {
       contextTokens: this.contextTokens,
       contextWindow: model?.context_window ?? null,
       canUndo: this.checkpoints.size > 0 && !this.running,
-      skill: this.skill ? { name: this.skill.name, title: this.skill.title } : null,
+      skill: this.skill ? { name: this.skill.name, title: this.skill.title, readOnly: this.skill.readOnly } : null,
       level: this.level(),
     };
   }
@@ -233,6 +233,8 @@ export class Task {
     const signal = this.abort.signal;
     this.deps.onChange();
     let nudges = 0;
+    let planNudged = false;
+    const firstItem = this.items.length;
     try {
       for (let request = 0; ; request++) {
         if (signal.aborted) throw new ModelError("cancelled", "Stopped.");
@@ -250,6 +252,16 @@ export class Task {
         if (turn.native) assistant.native = turn.native;
         this.messages.push(assistant);
         if (!turn.toolCalls.length) {
+          // A skill that makes changes plans first: ask once for the plan the developer approves.
+          const planless = this.mode === "plan" && this.skill && !this.skill.readOnly && !this.items.slice(firstItem).some((i) => i.kind === "plan");
+          if (turn.content.trim() && planless && !planNudged) {
+            planNudged = true;
+            this.messages.push({
+              role: "user",
+              content: "(If you're ready, call present_plan with your plan so the developer can approve it. If you need their input first, call ask_followup_question.)",
+            });
+            continue;
+          }
           if (turn.content.trim()) break; // a plain answer ends the turn
           if (nudges++ < 2) {
             this.messages.push({

@@ -636,6 +636,14 @@ function Conversation({ state }: { state: PanelState }) {
       {visible.map((item) => (
         <ItemView key={item.id} item={item} latest={item.id === lastId || item.id === waitingId} mode={state.mode} running={t.running} />
       ))}
+      {!t.running && state.mode === "plan" && visible[visible.length - 1]?.kind === "assistant" && !t.skill?.readOnly && (
+        <div className="plan-next">
+          <span className="muted small">Ready for changes?</span>
+          <button type="button" className="btn small-btn" onClick={() => post({ type: "switchToAct" })}>
+            Switch to Act and go ahead
+          </button>
+        </div>
+      )}
       {t.running && !waitingId && visible[visible.length - 1]?.kind !== "assistant" && (
         <div className="working">
           <span className="spinner" aria-hidden="true" /> Working…

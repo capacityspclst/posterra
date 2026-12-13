@@ -6,8 +6,10 @@ No Posterra? Sign in with your own **Anthropic**, **OpenAI** or **Google Gemini*
 
 ## What it does
 
+- **Skills.** The panel opens on ready-made tasks: explain this code, find where something happens, fix a failing test, write tests, add a small feature, clean up a file, review my changes and write a commit message. Pick one, answer a question or two, and it runs with the right model for each step. Add your own in `.posterra/skills/` (the open [Agent Skills](https://agentskills.io/specification) format); skills in `.claude/skills/` work too.
+- **Guidance levels.** **Guided** (the default) plans first, shows every change for review and asks before every command, with the reason. **Standard** lets tests and other safe commands run. **Expert** follows your own auto-approve settings.
 - **Agent in the side bar.** Describe a task. The agent reads and searches your code, edits files, runs commands and reports back. You approve edits and commands as it goes, or let chosen kinds of action run on their own.
-- **Plan and Act.** In **Plan** mode the agent explores and proposes a plan without changing anything. Switch to **Act** to carry it out. Each mode has its own model; your Posterra admin picks the defaults.
+- **Plan and Act.** In **Plan** mode the agent explores and proposes a plan without changing anything. Switch to **Act** to carry it out. Each step uses a model picked for its role, and says which; change them under **Advanced**.
 - **Diffs before saving.** Each proposed change opens in VS Code's diff view. Nothing is saved until you allow it, unless you choose to let edits run on their own.
 - **Spend badge.** The top of the panel shows what you've spent against your budget. It is green, then yellow from 50%, orange from 75% and red from 90%, and solid red when the budget is used up. The same figure is in the status bar. Click the badge for the details.
 - **Your organisation's rules and policies.** The rules your admin sets in Posterra go into every task. Before any action runs, Posterra's policies can check it and block it. A blocked action shows the reason.
@@ -38,9 +40,10 @@ In personal mode, spend is worked out on your computer from token counts and the
 | Setting | Default | What it does |
 |---|---|---|
 | `posterra.gatewayUrl` | | Your Posterra gateway address |
+| `posterra.guidanceLevel` | `guided` | How much the agent may do without asking: `guided`, `standard` or `expert` |
 | `posterra.autoApprove.readFiles` | on | Read and search workspace files without asking |
-| `posterra.autoApprove.editFiles` | off | Change workspace files without asking |
-| `posterra.autoApprove.commands` | off | Run commands without asking |
+| `posterra.autoApprove.editFiles` | off | At Expert: change workspace files without asking |
+| `posterra.autoApprove.commands` | off | At Expert: run commands without asking |
 | `posterra.autoApprove.connectorReads` | on | Use Connector Hub tools that only read, without asking |
 | `posterra.budget.colorThresholds` | `[50, 75, 90]` | Where the badge turns yellow, orange and red (percent of budget) |
 | `posterra.maxRequestsPerTask` | 50 | Model calls per message before the agent pauses |

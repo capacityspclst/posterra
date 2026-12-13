@@ -227,6 +227,20 @@ function verbFor(name: string): string {
   );
 }
 
+/**
+ * The command line from `command`, or from `cmd`, which some models send as
+ * an argument list (gpt-oss, for example): ["bash", "-lc", "pytest -q"] is the
+ * script itself, and other lists are quoted for the shell.
+ */
+export function commandLine(v: unknown): string {
+  if (Array.isArray(v)) {
+    const parts = v.map((x) => s(x));
+    if (parts.length === 3 && /^(\/\S*\/)?(ba|z|da)?sh$/.test(parts[0]) && /^-l?c$/.test(parts[1])) return parts[2].trim();
+    return parts.map((p) => (/^[\w@%+=:,./-]+$/.test(p) ? p : `'${p.replace(/'/g, `'\\''`)}'`)).join(" ").trim();
+  }
+  return s(v).trim();
+}
+
 export class Tools {
   constructor(private readonly host: Host) {}
 
@@ -469,7 +483,7 @@ export class Tools {
   }
 
   private async command(id: string, args: Record<string, unknown>, ctx: ToolContext): Promise<ToolResult> {
-    const command = s(args.command).trim();
+    const command = commandLine(args.command ?? args.cmd);
     const cwd = resolvePath(this.host.root, s(args.cwd) || ".");
     const item = this.item(id, "execute_command", command, { outside: cwd.outside, output: "", why: s(args.why).trim().slice(0, 300) || undefined });
     if (!command) return this.fail(ctx, item, "The command is empty.");

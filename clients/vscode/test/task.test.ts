@@ -427,3 +427,14 @@ test("files in the running skill's folder are read without asking", async () => 
   const first = h.requests[1].messages.filter((m) => m.role === "tool")[0];
   assert.match(String(first.content), /Use small steps\./);
 });
+
+test("a skill that makes changes is asked once for a plan it can have approved", async () => {
+  const h = harness([say("I'd change add to use +."), call("present_plan", { plan: "1. Use +." })], { mode: "plan", skill: SKILL });
+  await h.task.run("Fix a failing test");
+  assert.ok(h.items().some((i) => i.kind === "plan"));
+  assert.match(String(h.requests[1].messages.at(-1)?.content), /call present_plan/);
+  // Without a skill, a plain answer in Plan mode ends the turn.
+  const free = harness([say("It adds two numbers.")], { mode: "plan" });
+  await free.task.run("What does add do?");
+  assert.equal(free.requests.length, 1);
+});

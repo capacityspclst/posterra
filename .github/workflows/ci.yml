@@ -109,6 +109,11 @@ jobs:
           npm ci --no-audit --no-fund
           npm test
           npm run package
+      - name: Built-in skills pass the Agent Skills validator
+        run: |
+          python3 -m venv "$RUNNER_TEMP/skills-ref"
+          "$RUNNER_TEMP/skills-ref/bin/pip" install --quiet --require-hashes -r scripts/skills-ref-requirements.txt
+          for d in skills/*/; do "$RUNNER_TEMP/skills-ref/bin/agentskills" validate "$d"; done
 
   smoke:
     name: k3d smoke test (personal profile)

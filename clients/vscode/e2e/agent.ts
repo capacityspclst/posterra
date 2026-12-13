@@ -80,7 +80,15 @@ async function scenario(
   const task = new Task({
     host,
     config: () => cfg,
-    models: backend.models,
+    models: process.env.E2E_DEBUG
+      ? {
+          chat: async (req) => {
+            const turn = await backend.models.chat(req);
+            for (const c of turn.toolCalls) console.log(`  [${name}] call ${c.function.name} ${JSON.stringify(c.function.arguments).slice(0, 400)}`);
+            return turn;
+          },
+        }
+      : backend.models,
     mode: () => current,
     // The developer picks nothing: each role uses its default.
     model: (role) => cfg.defaults[role],
@@ -207,6 +215,10 @@ async function personal(baseUrl: string) {
   const cfg = await backend.setup.load();
   console.log(`personal mode with ${cfg.user} at ${baseUrl}; models ${cfg.models.map((m) => m.alias).join(", ")}; roles ${JSON.stringify(cfg.defaults)}`);
   const results: [string, boolean][] = [];
+  if (process.env.E2E_ONLY === "skills") {
+    await skillChecks(cfg, backend, results);
+    return report(results);
+  }
 
   console.log("\n1. Fix a bug (Act)");
   const fix = await scenario(
@@ -245,6 +257,12 @@ async function personal(baseUrl: string) {
 
   await skillChecks(cfg, backend, results);
 
+  console.log("\nResults");
+  for (const [what, ok] of results) console.log(`  ${ok ? "PASS" : "FAIL"}  ${what}`);
+  process.exitCode = results.every(([, ok]) => ok) ? 0 : 1;
+}
+
+function report(results: [string, boolean][]) {
   console.log("\nResults");
   for (const [what, ok] of results) console.log(`  ${ok ? "PASS" : "FAIL"}  ${what}`);
   process.exitCode = results.every(([, ok]) => ok) ? 0 : 1;

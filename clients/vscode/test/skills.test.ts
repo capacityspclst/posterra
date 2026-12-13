@@ -249,3 +249,13 @@ test("card text is the description's first sentence", () => {
   assert.equal(cardText("Find why a test fails and fix it. Use when a test fails."), "Find why a test fails and fix it.");
   assert.equal(cardText("No trigger sentence here"), "No trigger sentence here");
 });
+
+test("commands sent as an argument list (cmd) are read too", async () => {
+  const { commandLine } = await import("../src/agent/tools");
+  assert.equal(commandLine("pytest -q"), "pytest -q");
+  assert.equal(commandLine(["bash", "-lc", "python3 -m unittest -q"]), "python3 -m unittest -q");
+  assert.equal(commandLine(["/bin/sh", "-c", "ls"]), "ls");
+  assert.equal(commandLine(["python3", "-m", "unittest", "-q"]), "python3 -m unittest -q");
+  assert.equal(commandLine(["echo", "it's here"]), "echo 'it'\\''s here'");
+  assert.equal(commandLine(undefined), "");
+});
