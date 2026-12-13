@@ -1,6 +1,6 @@
 # Posterra Code next: guided skills, with or without a gateway
 
-**Status:** proposed design; the founder answered its open questions on 2026-12-12. Phase 1 (interfaces) is built; phase 2 (personal mode) is built, with local MCP servers added in phase 2b; phase 3 (skills in the extension) is built, as [posterra-code.md](posterra-code.md#skills) describes · **Decision record:** [ADR-0023](adr/0023-posterra-code-skills-and-personal-mode.md) · **Today's extension:** [posterra-code.md](posterra-code.md)
+**Status:** proposed design; the founder answered its open questions on 2026-12-12. Phase 1 (interfaces) is built; phase 2 (personal mode) is built, with local MCP servers added in phase 2b; phase 3 (skills in the extension) is built, as [posterra-code.md](posterra-code.md#skills) describes; phase 4 (skills in Posterra: the Skills page, approvals, groups and enforced levels) is built, as [posterra-code.md](posterra-code.md#for-platform-admins) and [ide-api.md](ide-api.md#skills) describe · **Decision record:** [ADR-0023](adr/0023-posterra-code-skills-and-personal-mode.md) · **Today's extension:** [posterra-code.md](posterra-code.md)
 
 ## Goal
 

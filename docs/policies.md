@@ -74,6 +74,7 @@ The input:
 | `kind` | Coding agent actions: `command`, `read`, `write`, `mcp`, `fetch` or `browser` |
 | `command`, `path`, `outside_workspace` | The full command line; the file, and `true` if it is outside the folder the developer opened |
 | `tool`, `url`, `client` | The MCP tool as `server/tool`, the address, and the client that asked (`posterra-vscode`, `claude-code-hook`, ...) |
+| `level`, `auto` | The guidance level Posterra set for the developer's groups (`guided`, `standard`, `expert`, or empty when the developer chooses), and `true` if the agent would act without asking the developer, `false` if the developer approved it, `null` if the client didn't say. The client reports `auto` ([Coding agents API](ide-api.md)) |
 
 For a connector action, `text` is the arguments as JSON and the model fields are empty. For a coding agent action, `text` is the command, path, tool and arguments, or address. Fields that don't apply at a point are empty.
 
