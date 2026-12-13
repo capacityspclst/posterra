@@ -7,7 +7,7 @@ import { promises as fs } from "node:fs";
 import * as path from "node:path";
 import type { ToolSpec } from "../llm";
 import type { McpTool } from "../mcp";
-import { hubToolName } from "../mcp";
+import { checkToolName, modelToolName } from "../mcp";
 import { guidance } from "../guidance";
 import type { ActionCheck, CheckResult } from "../posterra";
 import type { AutoApprove, Item, Level, Mode } from "../protocol";
@@ -30,6 +30,8 @@ export interface EditPreview {
 }
 
 export interface Hub {
+  /** Where the tools come from: the Connector Hub (default), or the developer's own MCP servers. */
+  kind?: "hub" | "local";
   tools: McpTool[];
   call(name: string, args: Record<string, unknown>): Promise<{ text: string; isError: boolean }>;
 }
@@ -172,7 +174,7 @@ const PLAN_TOOLS: ToolSpec[] = [
 ];
 
 function inSkill(t: McpTool, names: string[] | null): boolean {
-  return names === null || names.some((n) => n === t.name || n === hubToolName(t.name) || n === `hub/${t.name}`);
+  return names === null || names.some((n) => n === t.name || n === modelToolName(t) || n === checkToolName(t));
 }
 
 function hubSpecs(tools: McpTool[], mode: Mode, scope: ToolScope): ToolSpec[] {
@@ -182,7 +184,7 @@ function hubSpecs(tools: McpTool[], mode: Mode, scope: ToolScope): ToolSpec[] {
     .filter((t) => writes || t.annotations?.readOnlyHint)
     .map((t) =>
       spec(
-        hubToolName(t.name),
+        modelToolName(t),
         `${t.title ? `${t.title}: ` : ""}${t.description ?? ""}`.slice(0, 1000) || t.name,
         (t.inputSchema?.properties as Record<string, unknown>) ?? {},
         (t.inputSchema?.required as string[]) ?? [],
@@ -540,16 +542,19 @@ export class Tools {
 
   private async hubCall(id: string, name: string, args: Record<string, unknown>, ctx: ToolContext): Promise<ToolResult> {
     const hub = this.host.hub;
-    const tool = hub?.tools.find((t) => hubToolName(t.name) === name);
+    const tool = hub?.tools.find((t) => modelToolName(t) === name);
     if (!hub || !tool) return { content: `Error: there's no tool called ${name}.` };
     const readOnly = Boolean(tool.annotations?.readOnlyHint);
     const argText = JSON.stringify(args);
-    const item = this.item(id, name, tool.title || tool.name, {
-      verb: readOnly ? "Look up" : "Change",
+    const verb = readOnly ? "Look up" : "Change";
+    // "Look up" + "Look up a ticket" reads twice: drop the verb from the title.
+    const title = tool.title && tool.title.toLowerCase().startsWith(`${verb.toLowerCase()} `) ? tool.title.slice(verb.length + 1) : tool.title;
+    const item = this.item(id, name, tool.server && title ? `${title} · ${tool.server}` : title || tool.name, {
+      verb,
       changes: !readOnly,
       note: argText.length > 2 ? argText.slice(0, 300) : undefined,
     });
-    const blocked = await this.gate(ctx, item, { kind: "mcp", tool: `hub/${tool.name}`, arguments: argText }, readOnly && this.host.autoApprove().connectorReads);
+    const blocked = await this.gate(ctx, item, { kind: "mcp", tool: checkToolName(tool), arguments: argText }, readOnly && this.host.autoApprove().connectorReads);
     if (blocked) return { content: blocked };
     const r = await hub.call(tool.name, args);
     item.status = r.isError ? "error" : "done";

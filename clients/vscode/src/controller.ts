@@ -3,6 +3,7 @@
 // refresh, the spend badge, the current task, the panel (webview) and the
 // status bar.
 
+import { promises as fsp } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import * as vscode from "vscode";
@@ -17,6 +18,7 @@ import type { Backend, BackendKind } from "./backend/types";
 import { PROVIDERS, type PriceOverrides, type ProviderId } from "./catalog";
 import { cleanThresholds, type BudgetView } from "./budget";
 import { History } from "./history";
+import { commandLine, LocalTools, type FileRead } from "./mcp-local";
 import { DiffContent, VsHost } from "./host";
 import { normalizeUrl, PosterraError, type ActionCheck } from "./posterra";
 import type { AutoApprove, Connection, FromPanel, IdeConfig, Item, Level, Mode, PanelState, Role, SkillCard, ToPanel } from "./protocol";
@@ -70,6 +72,9 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
   private skillProblems: string[] = [];
   private skillsAt = 0;
   private skillsTimer: NodeJS.Timeout | undefined;
+  private mcpTimer: NodeJS.Timeout | undefined;
+  private mcpLog: vscode.OutputChannel | undefined;
+  private readonly localTools: LocalTools;
   private readonly backends: Record<BackendKind, Backend>;
   private readonly history: History;
   private readonly host: VsHost;
@@ -82,6 +87,22 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
     diffs: DiffContent,
   ) {
     this.version = String(ctx.extension.packageJSON.version ?? "0.0.0");
+    this.localTools = new LocalTools({
+      read: () => this.readMcpFiles(),
+      vars: () => ({ workspaceFolder: this.host.root, userHome: os.homedir(), env: process.env }),
+      store: ctx.globalState,
+      root: () => this.host.root,
+      onChange: () => {
+        // Servers start and stop on their own time: offer what runs now.
+        if (this.kind() === "personal" && this.config) this.hub = this.localTools.current();
+        this.pushState();
+      },
+      onLog: (server, text) => {
+        this.mcpLog ??= vscode.window.createOutputChannel("Posterra Code: MCP servers");
+        this.mcpLog.append(`[${server}] ${text}${text.endsWith("\n") ? "" : "\n"}`);
+      },
+      version: this.version,
+    });
     this.backends = {
       organisation: organisationBackend({
         url: () => settings().get<string>("gatewayUrl", ""),
@@ -95,6 +116,7 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
         budget: () => settings().get<number>("personal.monthlyBudget", 0),
         prices: () => settings().get<PriceOverrides>("personal.prices", {}),
         store: ctx.globalState,
+        tools: { load: () => this.localTools.load() },
       }),
     };
     this.history = new History(ctx);
@@ -131,6 +153,13 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
       this.skillsTimer = setTimeout(() => void this.loadSkills(true), 500);
     };
     this.disposables.push(watcher, watcher.onDidCreate(reload), watcher.onDidChange(reload), watcher.onDidDelete(reload));
+    // MCP servers: the workspace's file and the developer's own, outside the workspace.
+    const reloadMcp = () => this.reloadMcp();
+    const mcpFiles = [new vscode.RelativePattern(vscode.Uri.file(path.join(os.homedir(), ".posterra")), "mcp.json")];
+    if (this.host.root) mcpFiles.push(new vscode.RelativePattern(vscode.Uri.file(this.host.root), ".posterra/mcp.json"));
+    for (const w of mcpFiles.map((p) => vscode.workspace.createFileSystemWatcher(p))) {
+      this.disposables.push(w, w.onDidCreate(reloadMcp), w.onDidChange(reloadMcp), w.onDidDelete(reloadMcp));
+    }
   }
 
   dispose(): void {
@@ -138,7 +167,10 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
     clearTimeout(this.saveTimer);
     clearTimeout(this.stateTimer);
     clearTimeout(this.skillsTimer);
+    clearTimeout(this.mcpTimer);
     this.task?.cancel();
+    this.localTools.stop();
+    this.mcpLog?.dispose();
     for (const d of this.disposables) d.dispose();
   }
 
@@ -215,6 +247,8 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
     const signedIn = personal
       ? personal.provider.keyOptional || Boolean(await this.ctx.secrets.get(PERSONAL_KEY_SECRET))
       : Boolean(gatewayUrl && (await this.ctx.secrets.get(KEY_SECRET)));
+    // The developer's own MCP servers run only while signed in to personal mode.
+    if (!personal || !signedIn) this.localTools.stop();
     if (!signedIn) {
       this.config = null;
       this.connection = { state: "signed-out", gatewayUrl };
@@ -250,9 +284,90 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
   }
 
   private async loadHub(cfg: IdeConfig): Promise<void> {
+    // The developer's own MCP servers start when the panel first opens, not in every window at startup.
+    if (this.kind() === "personal" && !this.view) return;
     this.hubAt = Date.now();
-    this.hub = await this.backend.tools.load(cfg);
+    const kind = this.kind();
+    const hub = await this.backend.tools.load(cfg);
+    if (this.kind() === kind) this.hub = hub;
     this.pushState();
+  }
+
+  // ---------------------------------------------------------------- MCP servers (personal mode)
+
+  private mcpFile(where: "user" | "workspace"): string | null {
+    if (where === "user") return path.join(os.homedir(), ".posterra", "mcp.json");
+    return this.host.root ? path.join(this.host.root, ".posterra", "mcp.json") : null;
+  }
+
+  private async readMcpFiles(): Promise<FileRead[]> {
+    const out: FileRead[] = [];
+    for (const source of ["user", "workspace"] as const) {
+      const file = this.mcpFile(source);
+      if (!file) continue;
+      let text: string | null = null;
+      try {
+        const stat = await fsp.stat(file);
+        text = stat.size > 256 * 1024 ? "{}" : await fsp.readFile(file, "utf8");
+      } catch {
+        text = null;
+      }
+      out.push({ path: file, source, text });
+    }
+    return out;
+  }
+
+  /** An mcp.json changed: start, stop or restart what changed. */
+  private reloadMcp(): void {
+    clearTimeout(this.mcpTimer);
+    this.mcpTimer = setTimeout(() => {
+      if (this.kind() === "personal" && this.config) void this.loadHub(this.config);
+    }, 300);
+  }
+
+  /** Shows exactly what a workspace's MCP server would run, and starts it if the developer allows it. */
+  private async reviewMcp(name: string): Promise<void> {
+    const s = this.localTools.pending(name);
+    if (!s) return;
+    const lines = [
+      s.transport === "stdio"
+        ? `.posterra/mcp.json in ${this.host.workspace} asks to run this command on your computer, with your access:`
+        : `.posterra/mcp.json in ${this.host.workspace} asks to connect to this address:`,
+      "",
+      s.transport === "stdio" ? commandLine(s) : s.url,
+      "",
+    ];
+    if (s.cwd) lines.push(`In the folder: ${s.cwd}`);
+    if (Object.keys(s.env).length) lines.push(`It sets: ${Object.keys(s.env).join(", ")}`);
+    if (Object.keys(s.headers).length) lines.push(`It sends these headers: ${Object.keys(s.headers).join(", ")}`);
+    if (s.reads.length) lines.push(`It reads from your environment: ${s.reads.join(", ")}`);
+    lines.push(
+      "Allow it only if you trust this repository. A server's tools can do what your account can. You'll be asked again if this entry changes.",
+    );
+    const allow = "Allow and start";
+    const pick = await vscode.window.showWarningMessage(`Start the MCP server "${name}" from this workspace?`, { modal: true, detail: lines.join("\n") }, allow);
+    if (pick === allow) await this.localTools.approve(name);
+  }
+
+  /** Opens an mcp.json, creating it with an empty list first. */
+  async openMcpConfig(where?: "user" | "workspace"): Promise<void> {
+    if (!where) {
+      const items: (vscode.QuickPickItem & { where: "user" | "workspace" })[] = [
+        { label: "Your MCP servers", description: "~/.posterra/mcp.json, in every project", where: "user" },
+      ];
+      if (this.host.root) items.push({ label: "This workspace's MCP servers", description: ".posterra/mcp.json, shared with the repository", where: "workspace" });
+      where = (await vscode.window.showQuickPick(items, { title: "Open MCP servers file" }))?.where;
+      if (!where) return;
+    }
+    const file = this.mcpFile(where);
+    if (!file) return;
+    try {
+      await fsp.access(file);
+    } catch {
+      await fsp.mkdir(path.dirname(file), { recursive: true });
+      await fsp.writeFile(file, `{\n  "mcpServers": {}\n}\n`, { flag: "wx" }).catch(() => undefined);
+    }
+    await vscode.window.showTextDocument(vscode.Uri.file(file));
   }
 
   private async check(action: ActionCheck) {
@@ -479,6 +594,7 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
           personal: this.kind() === "personal",
           projectRules: await workspaceRules(this.host.root),
           hubTools: this.hub?.tools.length ?? 0,
+          hubKind: this.hub?.kind,
         }),
       onItem: (item) => this.onItem(item),
       onChange: () => {
@@ -761,6 +877,8 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
     view.webview.options = { enableScripts: true, localResourceRoots: [dist] };
     view.webview.html = this.html(view.webview);
     view.webview.onDidReceiveMessage((m: FromPanel) => void this.onMessage(m), null, this.disposables);
+    // Personal mode's MCP servers wait for the panel (see loadHub).
+    if (this.kind() === "personal" && this.config) void this.loadHub(this.config);
     view.onDidChangeVisibility(() => {
       if (view.visible) {
         this.pushState(true);
@@ -814,6 +932,7 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
       defaults: { plan: this.config?.defaults.plan ?? "", act: this.config?.defaults.act ?? "" },
       autoApprove: this.autoApprove(),
       hubTools: this.hub?.tools.length ?? 0,
+      mcp: this.kind() === "personal" ? { servers: this.localTools.views(), problems: this.localTools.configProblems() } : null,
       checksOn: this.config?.actions.check ?? false,
       personal: this.kind() === "personal" ? { provider: this.personalConnection()?.provider.name ?? "" } : null,
       locked: this.locked(),
@@ -978,6 +1097,12 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
         return;
       case "runSkill":
         return this.runSkill(m.name, m.answers ?? {}, m.text ?? "");
+      case "mcpReview":
+        return this.reviewMcp(m.name);
+      case "mcpRestart":
+        return this.localTools.restart(m.name);
+      case "mcpOpenConfig":
+        return this.openMcpConfig(m.where === "workspace" ? "workspace" : "user");
     }
   }
 

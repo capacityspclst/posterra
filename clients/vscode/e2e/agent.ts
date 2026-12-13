@@ -20,9 +20,14 @@
 // level: Fix a failing test from its card (a plan first, every change and
 // command asked, no model or tool chosen), and the read-only Explain this
 // code and Review my changes skills changing nothing.
+//
+// Personal mode also runs the developer's own MCP server (e2e/fake-mcp-server.mjs,
+// over stdio, from a mcp.json): at Guided the agent looks a ticket up without
+// asking and isn't offered the tool that changes it; at Standard that tool asks
+// first. E2E_ONLY=mcp runs only these.
 
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { systemPrompt, workspaceRules } from "../src/agent/prompt";
@@ -36,6 +41,7 @@ import type { Backend } from "../src/backend/types";
 import { PROVIDERS } from "../src/catalog";
 import type { IdeConfig, Item, Level, Mode } from "../src/protocol";
 import { activate, gitChanges, loadSkills, type ActiveSkill } from "../src/skills/load";
+import { LocalTools } from "../src/mcp-local";
 
 const URL_ = process.env.POSTERRA_URL ?? "http://127.0.0.1:8787";
 const KEY = process.env.POSTERRA_KEY ?? "";
@@ -102,6 +108,7 @@ async function scenario(
         orgRules: cfg.rules,
         projectRules: await workspaceRules(root),
         hubTools: tools.length,
+        hubKind: hub?.kind,
         personal: backend.kind === "personal",
         level: scope.level,
         skill: scope.skill,
@@ -197,6 +204,65 @@ function testsPass(root: string): boolean {
   }
 }
 
+function memory() {
+  const data: Record<string, unknown> = {};
+  return {
+    get: <T>(k: string, f: T) => (k in data ? (data[k] as T) : f),
+    update: async (k: string, v: unknown) => {
+      data[k] = v;
+    },
+  };
+}
+
+/** The developer's own MCP server, as personal mode runs it from ~/.posterra/mcp.json. */
+async function mcpChecks(baseUrl: string, results: [string, boolean][]) {
+  const dir = mkdtempSync(path.join(tmpdir(), "posterra-mcp-e2e-"));
+  const notes = path.join(dir, "notes.txt");
+  const file = path.join(dir, "mcp.json");
+  writeFileSync(
+    file,
+    JSON.stringify({ mcpServers: { tickets: { command: process.execPath, args: [path.join(__dirname, "..", "e2e", "fake-mcp-server.mjs")], env: { NOTES_FILE: notes } } } }),
+  );
+  const local = new LocalTools({
+    read: async () => [{ path: file, source: "user", text: readFileSync(file, "utf8") }],
+    vars: () => ({ workspaceFolder: dir, userHome: dir, env: process.env }),
+    store: memory(),
+    root: () => dir,
+    onChange: () => {},
+  });
+  const backend = personalBackend({
+    connection: () => ({ provider: PROVIDERS.compatible, baseUrl }),
+    key: async () => process.env.PERSONAL_KEY ?? "",
+    budget: () => 0,
+    prices: () => ({}),
+    store: memory(),
+    tools: { load: () => local.load() },
+  });
+  try {
+    const cfg = await backend.setup.load();
+    const hub = await local.load();
+    console.log(`\nM. Your own MCP server: ${local.views().map((v) => `${v.name} ${v.state}, ${v.tools} tools`).join("; ")}`);
+    results.push(["the developer's MCP server started over stdio", hub?.tools.length === 3]);
+
+    console.log("\nM1. Look a ticket up (Guided)");
+    const look = await scenario("mcp-look", "act", "What's the status of ticket OPS-7, and who owns it? Look it up with the tickets tool.", cfg, backend, false, { level: "guided" });
+    const lookTools = look.items.filter((i): i is ToolItem => i.kind === "tool");
+    const answer = look.items.filter((i) => i.kind === "assistant" || i.kind === "completion").map((i) => ("text" in i ? i.text : "")).join(" ");
+    console.log(`  -> ${summary(look.items)}\n  tools: ${lookTools.map((t) => `${t.tool} [${t.status}]`).join(", ")}`);
+    results.push(["Guided: the read-only MCP tool ran without asking", lookTools.some((t) => t.tool === "mcp__tickets__lookup_ticket" && t.status === "done") && !look.asked.some((a) => a.tool.startsWith("mcp__"))]);
+    results.push(["Guided: the answer uses the ticket", /dana/i.test(answer) && /open/i.test(answer)]);
+    results.push(["Guided: the tool that makes changes wasn't used", !lookTools.some((t) => t.tool === "mcp__tickets__add_note")]);
+
+    console.log("\nM2. Add a note (Standard)");
+    const note = await scenario("mcp-note", "act", 'Add the note "Fix is in review" to ticket OPS-7 with the tickets tool.', cfg, backend, false, { level: "standard" });
+    console.log(`  -> ${summary(note.items)}\n  asked: ${note.asked.map((a) => a.tool).join(", ")}`);
+    results.push(["Standard: the MCP tool that makes changes asked first", note.asked.some((a) => a.tool === "mcp__tickets__add_note")]);
+    results.push(["Standard: the note reached the server", existsSync(notes) && /OPS-7: .*review/i.test(readFileSync(notes, "utf8"))]);
+  } finally {
+    local.stop();
+  }
+}
+
 async function personal(baseUrl: string) {
   const data: Record<string, unknown> = {};
   const backend = personalBackend({
@@ -217,6 +283,10 @@ async function personal(baseUrl: string) {
   const results: [string, boolean][] = [];
   if (process.env.E2E_ONLY === "skills") {
     await skillChecks(cfg, backend, results);
+    return report(results);
+  }
+  if (process.env.E2E_ONLY === "mcp") {
+    await mcpChecks(baseUrl, results);
     return report(results);
   }
 
@@ -255,6 +325,7 @@ async function personal(baseUrl: string) {
   console.log(`\nbadge: ${badge.label} (${badge.level}): ${badge.detail}`);
   results.push(["the local ledger counted spend", (badge.spent ?? 0) > 0 && badge.label.endsWith("/ $5")]);
 
+  await mcpChecks(baseUrl, results);
   await skillChecks(cfg, backend, results);
 
   console.log("\nResults");

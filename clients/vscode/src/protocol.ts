@@ -159,6 +159,20 @@ export type Connection =
   | { state: "switched-off"; gatewayUrl: string; problem: string }
   | { state: "offline"; gatewayUrl: string; problem: string };
 
+/** One of the developer's own MCP servers (personal mode). */
+export interface McpServerView {
+  name: string;
+  /** From ~/.posterra/mcp.json ("user") or the workspace's .posterra/mcp.json. */
+  source: "user" | "workspace";
+  transport: "stdio" | "http";
+  /** The command line or the address. */
+  target: string;
+  /** "waiting": a workspace server the developer hasn't allowed yet. "off": "disabled": true. */
+  state: "starting" | "running" | "waiting" | "failed" | "off";
+  tools: number;
+  problem?: string;
+}
+
 export interface PanelState {
   connection: Connection;
   budget: BudgetView;
@@ -169,6 +183,8 @@ export interface PanelState {
   defaults: { plan: string; act: string };
   autoApprove: AutoApprove;
   hubTools: number;
+  /** Personal mode: the developer's own MCP servers, and problems in their mcp.json files. Null in organisation mode. */
+  mcp: { servers: McpServerView[]; problems: string[] } | null;
   checksOn: boolean;
   /** Personal mode: the developer's own provider key. Checks are then local guidance. */
   personal: { provider: string } | null;
@@ -211,7 +227,10 @@ export type FromPanel =
   | { type: "refresh" }
   | { type: "setLevel"; level: Level }
   | { type: "skillChoices"; name: string; seq: number }
-  | { type: "runSkill"; name: string; answers: Record<string, string>; text: string };
+  | { type: "runSkill"; name: string; answers: Record<string, string>; text: string }
+  | { type: "mcpReview"; name: string }
+  | { type: "mcpRestart"; name: string }
+  | { type: "mcpOpenConfig"; where: "user" | "workspace" };
 
 /** From the extension to the panel. */
 export type ToPanel =

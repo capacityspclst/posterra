@@ -25,6 +25,7 @@ export function activate(ctx: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("posterra.signOut", () => controller.signOut()),
     vscode.commands.registerCommand("posterra.refresh", () => controller.refresh(true)),
     vscode.commands.registerCommand("posterra.undoTask", () => controller.undoTask()),
+    vscode.commands.registerCommand("posterra.openMcpConfig", () => controller.openMcpConfig()),
     vscode.commands.registerCommand("posterra.openSettings", () =>
       vscode.commands.executeCommand("workbench.action.openSettings", "@ext:posterra.posterra-code"),
     ),

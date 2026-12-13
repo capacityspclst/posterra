@@ -2,7 +2,7 @@
   "name": "posterra-code",
   "displayName": "Posterra Code",
   "description": "A guided coding agent with ready-made skills. Works through your organisation's Posterra (one Posterra key, with your budget, rules and policies) or with your own Anthropic, OpenAI or Gemini key.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "publisher": "posterra",
   "license": "Apache-2.0",
   "private": true,
@@ -64,7 +64,8 @@
       { "command": "posterra.refresh", "title": "Refresh settings and spend", "category": "Posterra", "icon": "$(refresh)" },
       { "command": "posterra.addSelection", "title": "Add selection to Posterra Code", "category": "Posterra" },
       { "command": "posterra.undoTask", "title": "Undo this task's file changes", "category": "Posterra" },
-      { "command": "posterra.openSettings", "title": "Settings", "category": "Posterra", "icon": "$(gear)" }
+      { "command": "posterra.openSettings", "title": "Settings", "category": "Posterra", "icon": "$(gear)" },
+      { "command": "posterra.openMcpConfig", "title": "Open MCP servers file", "category": "Posterra" }
     ],
     "menus": {
       "view/title": [
@@ -156,7 +157,7 @@
         "posterra.autoApprove.connectorReads": {
           "type": "boolean",
           "default": true,
-          "description": "Let the agent use Connector Hub tools that only read, without asking. Tools that make changes always ask."
+          "description": "Let the agent use tools that only read, from the Connector Hub or your own MCP servers, without asking. Tools that make changes always ask."
         },
         "posterra.budget.colorThresholds": {
           "type": "array",

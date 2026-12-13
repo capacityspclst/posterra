@@ -7,6 +7,7 @@ import { allowed, LEVEL_NAMES, LEVEL_SUMMARY, LEVELS } from "../src/skills/level
 import { suggestSkill } from "../src/skills/match";
 import { Icon, Mark } from "./icons";
 import { ItemView } from "./items";
+import { McpAttention, McpFacts, McpServers } from "./mcp";
 import { SkillCards, SkillForm, SuggestionBar, type Picked } from "./skills";
 import { post, save, saved } from "./vscode";
 
@@ -185,6 +186,7 @@ function Empty({ state, picked, onPick }: { state: PanelState; picked: Picked | 
   const plan = state.models.find((m) => m.alias === state.model.plan);
   return (
     <div className="empty">
+      <McpAttention state={state} />
       <SkillCards state={state} onPick={onPick} />
       <ul className="facts">
         <li>
@@ -202,10 +204,14 @@ function Empty({ state, picked, onPick }: { state: PanelState; picked: Picked | 
             </li>
           )
         )}
-        {state.hubTools > 0 && (
-          <li>
-            {Icon.plug()} {state.hubTools} Connector Hub tool{state.hubTools === 1 ? "" : "s"} available.
-          </li>
+        {state.mcp ? (
+          <McpFacts state={state} />
+        ) : (
+          state.hubTools > 0 && (
+            <li>
+              {Icon.plug()} {state.hubTools} Connector Hub tool{state.hubTools === 1 ? "" : "s"} available.
+            </li>
+          )
         )}
         <li>
           Or describe what you want below. Type <code>@</code> to attach a file.
@@ -273,7 +279,7 @@ const AUTO: [keyof AutoApprove, string][] = [
   ["readFiles", "Read files"],
   ["editFiles", "Edit files"],
   ["commands", "Run commands"],
-  ["connectorReads", "Connector look-ups"],
+  ["connectorReads", "Tool look-ups"],
 ];
 
 /** What runs without asking at this level, in a few words. */
@@ -347,6 +353,7 @@ function Advanced({ state }: { state: PanelState }) {
                 : `At ${LEVEL_NAMES[level]}, you review every change${level === "standard" ? ", and only tests and safe commands run on their own" : " and every command asks"}. Choose Expert to use your own settings.`}
             </div>
           </div>
+          <McpServers state={state} />
         </div>
       )}
     </div>

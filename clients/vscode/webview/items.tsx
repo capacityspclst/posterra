@@ -43,6 +43,7 @@ function why(item: ToolItem): string {
   if (item.outside) return "It's outside your workspace folder.";
   if (item.tool === "execute_command") return "Commands ask first at your guidance level, so you can check each one.";
   if (item.tool === "write_to_file" || item.tool === "replace_in_file") return "Changes ask first. The proposed change is open in a diff.";
+  if (item.changes && item.tool.startsWith("mcp__")) return "This tool, from one of your MCP servers, may make changes.";
   if (item.changes) return "This connector tool makes changes in another system.";
   return "";
 }

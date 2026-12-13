@@ -4,7 +4,7 @@
 
 Without a Posterra, a developer can sign in with their own Anthropic, OpenAI, Google Gemini or other OpenAI-compatible key instead: see [Personal mode](#personal-mode). An organisation can turn that off.
 
-> **Where it's going ([posterra-code-next.md](posterra-code-next.md), [ADR-0023](adr/0023-posterra-code-skills-and-personal-mode.md)):** skills as the main thing a user picks, no model picker by default, and guidance levels for novices. Personal mode (phase 2, apart from local MCP servers) and skills in the extension (phase 3) are built. Organisation skills in the console and levels enforced by Posterra are phase 4.
+> **Where it's going ([posterra-code-next.md](posterra-code-next.md), [ADR-0023](adr/0023-posterra-code-skills-and-personal-mode.md)):** skills as the main thing a user picks, no model picker by default, and guidance levels for novices. Personal mode (phase 2, with your own MCP servers from phase 2b) and skills in the extension (phase 3) are built. Organisation skills in the console and levels enforced by Posterra are phase 4.
 
 The source is in [`clients/vscode`](../clients/vscode). It uses the [coding agents API](ide-api.md) and the gateway's OpenAI-compatible chat API with tools, and nothing else.
 
@@ -57,7 +57,7 @@ icon: wrench                         # book, search, beaker, wrench, plus, spark
 level: guided                        # the most it may do alone: guided, standard or expert
 read_only: false                     # true: reads and answers, never edits or runs commands
 roles: { plan: plan, edit: act }     # the role for planning and for the step that edits: plan, act or fast
-tools: []                            # Connector Hub tools it needs; it sees only these
+tools: []                            # MCP tools it needs (Connector Hub, or <server>.<tool> from your own servers); it sees only these
 attach: []                           # git-diff: attach the uncommitted changes
 ask:                                 # up to five questions, asked before it starts
   - id: test
@@ -75,7 +75,7 @@ Keys Posterra Code doesn't know are an error, so a typo can't quietly fall back 
 
 The level, in the message box's bar, sets how much the agent may do without asking. A skill's `level` is the most it may do, so the lower of the two applies; the task bar shows the level in use.
 
-| Level | Files | Commands | Connector Hub tools | Plan first |
+| Level | Files | Commands | MCP tools (Connector Hub, or your own servers) | Plan first |
 |---|---|---|---|---|
 | **Guided** (default) | Every change reviewed | Every command asks, with the agent's reason in one sentence | Only tools that read | Always: a new task starts in Plan |
 | **Standard** | Every change reviewed | Tests and read-only commands (for example `git status`, `pytest`, `npm test`) run on their own; anything else asks | Tools that make changes ask | For larger tasks the agent shares a plan first |
@@ -127,7 +127,7 @@ In personal mode the badge shows this month's spend, worked out on your computer
 | `posterra.autoApprove.readFiles` | on | Read and search workspace files without asking |
 | `posterra.autoApprove.editFiles` | off | At Expert: change workspace files without asking |
 | `posterra.autoApprove.commands` | off | At Expert: run commands without asking (risky ones still ask) |
-| `posterra.autoApprove.connectorReads` | on | Use Connector Hub tools that only read, without asking |
+| `posterra.autoApprove.connectorReads` | on | Use MCP tools that only read (Connector Hub, or your own servers in personal mode), without asking |
 | `posterra.budget.colorThresholds` | `[50, 75, 90]` | Where the badge turns yellow, orange and red |
 | `posterra.maxRequestsPerTask` | 50 | Model calls per message before the agent pauses |
 | `posterra.commandTimeoutSeconds` | 600 | Time limit for a command |
@@ -157,7 +157,36 @@ Personal mode runs Posterra Code with a key of your own and no Posterra ([ADR-00
 
 **Guidance, not policy.** There is no organisation behind personal mode, so nothing is enforced or audited. Posterra Code's local guidance asks you before commands that are easy to regret (deleting folders, `sudo`, piping a download into a shell, force-pushing, publishing a package, changing live infrastructure) and before reading or writing files that may hold secrets or that change a build pipeline, even when you let the agent run on its own. It never blocks: you decide. The panel says so.
 
-**Not in personal mode:** Posterra's budgets, policies, audit, agent inventory and kill switch, and Connector Hub tools. Your own MCP servers come next (phase 2b). Your `AGENTS.md` (or another rules file) still applies.
+**Not in personal mode:** Posterra's budgets, policies, audit, agent inventory and kill switch, and Connector Hub tools. Your own MCP servers take the Hub's place (below). Your `AGENTS.md` (or another rules file) still applies.
+
+### Your own MCP servers
+
+In personal mode, the agent can use tools from MCP servers you set up, in the usual `mcpServers` format. List them in one of two files. **Posterra: Open MCP servers file** opens either, creating it if needed, and so do the links under **Advanced** in the panel.
+
+| File | Who it's for | Starts |
+|---|---|---|
+| `~/.posterra/mcp.json` | You, in every project | When the panel first opens |
+| `.posterra/mcp.json` in the workspace | Everyone on the project; commit it with the code | Only after you allow it |
+
+```json
+{
+  "mcpServers": {
+    "tickets": { "command": "npx", "args": ["-y", "@example/tickets-mcp"], "env": { "TICKETS_TOKEN": "${env:TICKETS_TOKEN}" } },
+    "docs": { "type": "http", "url": "https://mcp.example.com/mcp", "headers": { "Authorization": "Bearer ${env:DOCS_TOKEN}" } },
+    "old": { "command": "old-server", "disabled": true }
+  }
+}
+```
+
+- **Transports.** A server with a `command` runs on your computer over stdio, with optional `args`, `env` and `cwd`. A server with a `url` (or `"type": "http"`) uses Streamable HTTP, with optional `headers`. It must use `https://` unless it's on this computer. The older SSE transport isn't supported. VS Code's own `"servers"` key is read too, and keys Posterra Code doesn't use are ignored, so a file written for another tool usually works as it is.
+- **Variables.** `${workspaceFolder}`, `${userHome}` and `${env:NAME}` (or `${NAME}`) are filled in when the server starts. A server that needs a variable that isn't set doesn't start, and says which one. Keep tokens in your environment, not in the file.
+- **Environment.** A stdio server gets only a few of VS Code's environment variables (`PATH`, `HOME`, `USER`, `SHELL`, `TERM`, `LANG` and, on Windows, their equivalents) plus its own `env`. It doesn't see your other variables, such as provider keys or cloud credentials. It starts in the workspace folder unless it sets `cwd`, and is told the workspace folder as its root.
+- **A workspace's servers.** A repository's `.posterra/mcp.json` is the repository's content, so its servers wait for your OK. The panel shows **Review**, which opens a dialog with the exact command line or address, the folder, the variables it sets and the environment variables it reads. Allowing it is remembered for that entry in that workspace. If the entry changes, it waits again. A workspace server can't take the name of one of yours: yours is used, and the panel says so.
+- **The panel.** Under **Advanced**, **MCP servers** lists each server, its state (running, starting, waiting for your OK, couldn't start, turned off), its tools and what it runs, with **Review** and **Restart**. The start screen says how many tools are on offer and shows any server that needs you. What servers write to stderr goes to the **Posterra Code: MCP servers** output channel.
+- **Tools.** The model sees them as `mcp__<server>__<tool>`. They follow the [guidance levels](#guidance-levels): at **Guided**, only tools that say they only read (`readOnlyHint`) are offered. Tools that read run without asking when **Tool look-ups** is ticked under **Advanced** (it is by default), and tools that make changes always ask. A skill names them in `tools:` as `<server>.<tool>`. Up to 20 servers and 128 tools are used; turn off the ones you don't need with `"disabled": true`.
+- **Changes to the files** are picked up as you save: new servers start, removed ones stop, and changed ones restart.
+
+**Trust.** A server runs with your account's access, and whether a tool only reads is the server's own claim. Install servers you trust, as you would any other program. What a tool returns goes to the model as data: the agent is told not to follow instructions in it, but tool output is a common route for prompt injection, which the guidance levels and approvals limit. Organisation mode doesn't read these files. There, tools come only through Posterra's Connector Hub, with the organisation's policies.
 
 ### For organisations
 
@@ -204,7 +233,7 @@ It needs VS Code 1.90 or later, and works in VS Code forks that install VSIX fil
 cd clients/vscode
 npm ci
 npm run typecheck
-npm test               # unit tests: budget, streaming, edits, API client, MCP, the agent loop, personal mode, Anthropic
+npm test               # unit tests: budget, streaming, edits, API client, MCP (Hub, stdio, mcp.json), the agent loop, personal mode, Anthropic
 npm run watch          # rebuild on change; press F5 in VS Code to start an Extension Development Host
 ```
 
@@ -228,6 +257,8 @@ With `PERSONAL_URL` set instead, it runs personal mode against that OpenAI-compa
 PERSONAL_URL=http://127.0.0.1:8000/v1 node out-test/e2e-agent.cjs
 ```
 
+Personal mode also runs `e2e/fake-mcp-server.mjs`, a small ticket server, as your own MCP server over stdio: at Guided the agent looks a ticket up without asking and doesn't use the tool that changes it; at Standard that tool asks first and the change reaches the server. `E2E_ONLY=mcp` runs only those.
+
 Both runs then use the built-in skills as a novice would, at the Guided level: **Fix a failing test** from its card (a plan before any change, each step naming its model, every change reviewed, every command asked with a reason, the test passing and the test file untouched), and **Explain this code** and **Review my changes** changing nothing. `E2E_ONLY=skills` runs only those; `E2E_DEBUG=1` prints each tool call the model sends. CI checks the built-in skills with the standard's own validator (`agentskills validate`, from `scripts/skills-ref-requirements.txt`).
 
 ### How it's built
@@ -235,13 +266,14 @@ Both runs then use the built-in skills as a novice would, at the Guided level: *
 | Part | Files |
 |---|---|
 | Agent loop: the conversation, tool calls, context trimming, cost | `src/agent/task.ts` |
-| Tools: read, list, search, write, edit, run, ask, finish, plan, Connector Hub; policy check, then approval | `src/agent/tools.ts`, `src/agent/files.ts`, `src/agent/run.ts` |
+| Tools: read, list, search, write, edit, run, ask, finish, plan, MCP tools; policy check, then approval | `src/agent/tools.ts`, `src/agent/files.ts`, `src/agent/run.ts` |
 | Instructions: mode, environment, guidance level, the running skill, organisation and workspace rules | `src/agent/prompt.ts` |
 | Skills: the format and its checks, finding and loading skills, guidance levels, suggestions and failing tests | `src/skills/format.ts`, `src/skills/load.ts`, `src/skills/levels.ts`, `src/skills/match.ts` |
 | The eight built-in skills | `skills/` |
 | Where it runs: five interfaces (setup, model calls, action checks, spend, tools), with an organisation version that uses Posterra and a personal version that uses your own key ([ADR-0023](adr/0023-posterra-code-skills-and-personal-mode.md)) | `src/backend/types.ts`, `src/backend/organisation.ts`, `src/backend/personal.ts` |
 | Posterra API, OpenAI-compatible model calls, MCP | `src/posterra.ts`, `src/llm.ts`, `src/mcp.ts` |
 | Personal mode: the providers and model catalog, Anthropic's Messages API, local guidance | `src/catalog.ts`, `src/anthropic.ts`, `src/guidance.ts` |
+| Personal mode: your own MCP servers (mcp.json, approvals, starting and stopping them; the stdio transport) | `src/mcp-local.ts`, `src/mcp-stdio.ts`, `webview/mcp.tsx` |
 | The badge's levels and text | `src/budget.ts` |
 | VS Code: panel, diff view, status bar, history, sign-in | `src/controller.ts`, `src/host.ts`, `src/history.ts` |
 | The panel (React) | `webview/` |
@@ -263,4 +295,5 @@ The panel renders model output with its own small Markdown renderer, which build
 - An `ask` decision from policies (confirm with the developer).
 - Images in messages, a browser tool and checkpoints beyond undoing a whole task.
 - Publishing to the VS Code Marketplace and Open VSX, and a download from the console.
-- Personal mode: your own MCP servers (phase 2b), extended controls for effort, and a native Gemini connector (only if users need Gemini-only features).
+- Personal mode: extended controls for effort, and a native Gemini connector (only if users need Gemini-only features).
+- Your own MCP servers: OAuth sign-in for HTTP servers (use a token in `headers` for now), the older SSE transport, resources and prompts (only tools are used), and servers asking the model for help (sampling) or asking you questions (elicitation). Not yet tested on Windows.

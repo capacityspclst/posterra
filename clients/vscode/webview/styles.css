@@ -1402,6 +1402,7 @@ textarea.text-input {
 
 .advanced {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   padding: 6px 0 2px 16px;
 }
@@ -1431,6 +1432,121 @@ textarea.text-input {
 .auto-list label.capped {
   color: var(--muted);
   cursor: not-allowed;
+}
+
+/* ------------------------------------------------------------ MCP servers (personal mode) */
+
+.mcp {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 6px;
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+
+.mcp-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mcp-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+
+.mcp-server {
+  min-width: 0;
+}
+
+.mcp-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.mcp-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.mcp-server.running .mcp-dot {
+  background: var(--c-green);
+}
+
+.mcp-server.starting .mcp-dot,
+.mcp-server.waiting .mcp-dot {
+  background: var(--c-yellow);
+}
+
+.mcp-server.failed .mcp-dot {
+  background: var(--c-red);
+}
+
+.mcp-server.off {
+  opacity: 0.7;
+}
+
+.mcp-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mcp-target {
+  padding-left: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--vscode-editor-font-family, monospace);
+}
+
+.mcp-problem {
+  padding-left: 14px;
+  color: var(--vscode-errorForeground, var(--c-red));
+  overflow-wrap: anywhere;
+}
+
+.mcp-problems {
+  margin: 0;
+  padding-left: 16px;
+  color: var(--vscode-errorForeground, var(--c-red));
+  overflow-wrap: anywhere;
+}
+
+.mcp-callout {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  display: grid;
+  gap: 6px;
+  border: 1px solid color-mix(in srgb, var(--c-yellow) 55%, transparent);
+  background: color-mix(in srgb, var(--c-yellow) 8%, transparent);
+  border-radius: 6px;
+}
+
+.mcp-callout li {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  overflow-wrap: anywhere;
+}
+
+.mcp-callout svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--c-yellow);
 }
 
 .tool-why {
