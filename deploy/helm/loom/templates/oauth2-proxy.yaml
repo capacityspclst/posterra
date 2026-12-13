@@ -26,7 +26,7 @@ auth annotations). Sign-in is always through Keycloak.
 {{- /* Coding agents read their setup and check actions with their Posterra key
        on the gateway's address (docs/ide-api.md). The Platform API checks the key. */}}
 {{- $gatewayUpstreams = append $gatewayUpstreams (printf "%s/api/ide/" (include "loom.platformUrl" .)) }}
-{{- $gatewaySkip = concat $gatewaySkip (list "GET=^/api/ide/config$" "POST=^/api/ide/actions/check$") }}
+{{- $gatewaySkip = concat $gatewaySkip (list "GET=^/api/ide/config$" "POST=^/api/ide/actions/check$" "GET=^/api/ide/skills/[a-z0-9-]+$") }}
 {{- end }}
 {{- $apps = append $apps (dict
     "host" "gateway"

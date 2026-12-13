@@ -48,6 +48,7 @@ from .routers import (
     policies,
     providers,
     savings,
+    skills,
     studio,
     tool_sign_in,
     usage,
@@ -157,6 +158,7 @@ def create_app() -> FastAPI:
         my_ai.router,
         dev_tools.router,
         ide.router,
+        skills.router,
         tool_sign_in.router,
     ):
         app.include_router(r)
