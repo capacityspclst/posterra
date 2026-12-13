@@ -3,7 +3,8 @@
 // (ADR-0023). The key stays in VS Code's secret storage and goes only to that
 // service. Models come from the catalog shipped with the extension and the
 // service's model list; spend is worked out on this computer against a monthly
-// budget the developer sets; action checks are local guidance.
+// budget the developer sets; action checks are local guidance; tools come
+// from the developer's own MCP servers.
 
 import type Anthropic from "@anthropic-ai/sdk";
 import { anthropicChat, anthropicClient, anthropicModels } from "../anthropic";
@@ -12,7 +13,7 @@ import { findModel, offeredModels, rolePicks, type PriceOverrides, type Provider
 import { guidance } from "../guidance";
 import { chat, classify, ModelError } from "../llm";
 import { type Fetch, PosterraError } from "../posterra";
-import type { Backend, ModelClient, Setup, SpendMeter } from "./types";
+import type { Backend, ModelClient, Setup, SpendMeter, ToolSource } from "./types";
 
 /** The part of VS Code's Memento the ledger needs. */
 export interface Store {
@@ -37,6 +38,8 @@ export interface PersonalOptions {
   fetcher?: Fetch;
   /** Tests pass a client that talks to a fake server. */
   anthropic?: (key: string) => Anthropic;
+  /** The developer's own MCP servers (../mcp-local.ts). None when left out. */
+  tools?: ToolSource;
   now?: () => Date;
 }
 
@@ -226,7 +229,6 @@ export function personalBackend(o: PersonalOptions): Backend & { spend: LocalLed
     models,
     checks: { check: async (action) => guidance(action) },
     spend: ledger,
-    // Local MCP servers come in phase 2b; until then, personal mode has the built-in tools.
-    tools: { load: async () => null },
+    tools: o.tools ?? { load: async () => null },
   };
 }
