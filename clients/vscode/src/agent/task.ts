@@ -45,10 +45,22 @@ export function titleFrom(text: string): string {
   return one.length > 80 ? `${one.slice(0, 77)}…` : one || "New task";
 }
 
-/** Usage times the alias's price per million tokens; 0 when no price is known. */
-export function costOf(model: ModelInfo | undefined, prompt: number, completion: number): number {
+/**
+ * Usage times the alias's price per million tokens; 0 when no price is known.
+ * Cached input tokens (part of `prompt`) cost the cache prices when known.
+ */
+export function costOf(model: ModelInfo | undefined, prompt: number, completion: number, cacheRead = 0, cacheWrite = 0): number {
   if (!model) return 0;
-  return (prompt * (model.input_cost_per_mtok ?? 0) + completion * (model.output_cost_per_mtok ?? 0)) / 1_000_000;
+  const input = model.input_cost_per_mtok ?? 0;
+  const read = Math.min(Math.max(0, cacheRead), prompt);
+  const write = Math.min(Math.max(0, cacheWrite), prompt - read);
+  const plain = prompt - read - write;
+  return (
+    plain * input +
+    read * (model.cache_read_cost_per_mtok ?? input) +
+    write * (model.cache_write_cost_per_mtok ?? input) +
+    completion * (model.output_cost_per_mtok ?? 0)
+  ) / 1_000_000;
 }
 
 /**
@@ -184,8 +196,9 @@ export class Task {
           break;
         }
         const turn = await this.request(signal);
-        const assistant: ChatMessage = { role: "assistant", content: turn.content || null };
+        const assistant: Extract<ChatMessage, { role: "assistant" }> = { role: "assistant", content: turn.content || null };
         if (turn.toolCalls.length) assistant.tool_calls = turn.toolCalls;
+        if (turn.native) assistant.native = turn.native;
         this.messages.push(assistant);
         if (!turn.toolCalls.length) {
           if (turn.content.trim()) break; // a plain answer ends the turn
@@ -250,12 +263,12 @@ export class Task {
 
   private async request(signal: AbortSignal): Promise<Turn> {
     const cfg = this.deps.config();
-    if (!cfg) throw new ModelError("auth", "Sign in to Posterra to continue.");
+    if (!cfg) throw new ModelError("auth", "Sign in to continue.");
     const mode = this.deps.mode();
     this.mode = mode;
     const alias = this.deps.model(mode);
     const model = cfg.models.find((m) => m.alias === alias);
-    if (!alias || !model) throw new ModelError("model", "Your Posterra key has no chat model for this. Pick another model, or ask your admin.");
+    if (!alias || !model) throw new ModelError("model", "There's no chat model for this. Pick another model, or ask your admin.");
     const tools = toolSpecs(mode, this.deps.host.hub);
     const system = await this.deps.systemPrompt(mode);
     if (this.messages[0]?.role === "system") this.messages[0] = { role: "system", content: system };
@@ -297,7 +310,7 @@ export class Task {
     const prompt = turn.usage?.prompt_tokens ?? tokens;
     const completion = turn.usage?.completion_tokens ?? Math.ceil((turn.content.length + turn.reasoning.length + JSON.stringify(turn.toolCalls).length) / 4);
     this.contextTokens = prompt + completion;
-    const usd = costOf(model, prompt, completion);
+    const usd = costOf(model, prompt, completion, turn.usage?.cache_read_tokens, turn.usage?.cache_write_tokens);
     this.cost += usd;
     if (usd > 0) this.deps.onSpend(usd);
     this.deps.onChange();

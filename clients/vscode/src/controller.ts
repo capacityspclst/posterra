@@ -1,5 +1,7 @@
-// Ties it together: the connection (through a Backend) and its refresh, the
-// spend badge, the current task, the panel (webview) and the status bar.
+// Ties it together: the connection (through a Backend: the organisation's
+// Posterra, or in personal mode the developer's own provider key) and its
+// refresh, the spend badge, the current task, the panel (webview) and the
+// status bar.
 
 import * as path from "node:path";
 import * as vscode from "vscode";
@@ -9,7 +11,9 @@ import { systemPrompt, workspaceRules } from "./agent/prompt";
 import { newId, Task, type TaskDeps } from "./agent/task";
 import type { Hub } from "./agent/tools";
 import { organisationBackend } from "./backend/organisation";
-import type { Backend } from "./backend/types";
+import { personalBackend, serviceUrl, type PersonalConnection } from "./backend/personal";
+import type { Backend, BackendKind } from "./backend/types";
+import { PROVIDERS, type PriceOverrides, type ProviderId } from "./catalog";
 import { cleanThresholds, type BudgetView } from "./budget";
 import { History } from "./history";
 import { DiffContent, VsHost } from "./host";
@@ -17,8 +21,14 @@ import { normalizeUrl, PosterraError, type ActionCheck } from "./posterra";
 import type { AutoApprove, Connection, FromPanel, IdeConfig, Item, Mode, PanelState, ToPanel } from "./protocol";
 
 const KEY_SECRET = "posterra.key";
+const PERSONAL_KEY_SECRET = "posterra.personal.key";
+/** Plan or Act (globalState; not the posterra.mode setting, which locks the connection kind). */
 const MODE_STATE = "posterra.mode";
 const MODEL_STATE = "posterra.model";
+/** "organisation" or "personal": which way the developer signed in last. */
+const KIND_STATE = "posterra.connectionKind";
+/** The personal service: { provider, baseUrl }. */
+const PERSONAL_STATE = "posterra.personal";
 
 function settings() {
   return vscode.workspace.getConfiguration("posterra");
@@ -39,7 +49,7 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
   private saveTimer: NodeJS.Timeout | undefined;
   private stateTimer: NodeJS.Timeout | undefined;
   private fileCache: { at: number; files: string[] } | null = null;
-  private readonly backend: Backend;
+  private readonly backends: Record<BackendKind, Backend>;
   private readonly history: History;
   private readonly host: VsHost;
   private readonly status: vscode.StatusBarItem;
@@ -51,12 +61,21 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
     diffs: DiffContent,
   ) {
     this.version = String(ctx.extension.packageJSON.version ?? "0.0.0");
-    this.backend = organisationBackend({
-      url: () => settings().get<string>("gatewayUrl", ""),
-      key: () => Promise.resolve(ctx.secrets.get(KEY_SECRET)),
-      version: this.version,
-      connectors: () => settings().get<boolean>("connectors.enabled", true),
-    });
+    this.backends = {
+      organisation: organisationBackend({
+        url: () => settings().get<string>("gatewayUrl", ""),
+        key: () => Promise.resolve(ctx.secrets.get(KEY_SECRET)),
+        version: this.version,
+        connectors: () => settings().get<boolean>("connectors.enabled", true),
+      }),
+      personal: personalBackend({
+        connection: () => this.personalConnection(),
+        key: () => Promise.resolve(ctx.secrets.get(PERSONAL_KEY_SECRET)),
+        budget: () => settings().get<number>("personal.monthlyBudget", 0),
+        prices: () => settings().get<PriceOverrides>("personal.prices", {}),
+        store: ctx.globalState,
+      }),
+    };
     this.history = new History(ctx);
     this.host = new VsHost(diffs, {
       autoApprove: () => this.autoApprove(),
@@ -67,19 +86,21 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
       waiting: () => this.pushState(),
     });
     this.status = vscode.window.createStatusBarItem("posterra.spend", vscode.StatusBarAlignment.Right, 100);
-    this.status.name = "Posterra spend";
+    this.status.name = "Posterra Code spend";
     this.status.command = "posterra.focus";
     this.disposables.push(
       this.status,
       vscode.workspace.onDidChangeConfiguration((e) => {
-        if (e.affectsConfiguration("posterra.gatewayUrl")) void this.refresh(true);
-        else if (e.affectsConfiguration("posterra")) this.pushState();
+        if (["posterra.gatewayUrl", "posterra.mode", "posterra.personal.prices"].some((k) => e.affectsConfiguration(k))) {
+          if (e.affectsConfiguration("posterra.mode") && this.locked()) this.stopTask();
+          void this.refresh(true);
+        } else if (e.affectsConfiguration("posterra")) this.pushState();
       }),
       vscode.window.onDidChangeWindowState((s) => {
         if (s.focused && Date.now() - this.refreshedAt > 30_000) void this.refresh();
       }),
       ctx.secrets.onDidChange((e) => {
-        if (e.key === KEY_SECRET) void this.refresh(true);
+        if (e.key === KEY_SECRET || e.key === PERSONAL_KEY_SECRET) void this.refresh(true);
       }),
     );
   }
@@ -100,6 +121,33 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
 
   private gatewayUrl(): string {
     return normalizeUrl(settings().get<string>("gatewayUrl", ""));
+  }
+
+  /** An administrator set posterra.mode to "organisation": personal mode is hidden. */
+  private locked(): boolean {
+    return settings().get<string>("mode", "any") === "organisation";
+  }
+
+  private kind(): BackendKind {
+    if (this.locked()) return "organisation";
+    return this.ctx.globalState.get<BackendKind>(KIND_STATE, "organisation") === "personal" ? "personal" : "organisation";
+  }
+
+  private get backend(): Backend {
+    return this.backends[this.kind()];
+  }
+
+  private personalConnection(): PersonalConnection | null {
+    const saved = this.ctx.globalState.get<{ provider?: string; baseUrl?: string } | undefined>(PERSONAL_STATE, undefined);
+    const provider = saved?.provider && saved.provider in PROVIDERS ? PROVIDERS[saved.provider as ProviderId] : null;
+    if (!provider) return null;
+    const baseUrl = provider.id === "compatible" ? serviceUrl(saved?.baseUrl ?? "") : provider.baseUrl;
+    return baseUrl ? { provider, baseUrl } : null;
+  }
+
+  /** The address the connection talks to: the gateway, or the personal service. */
+  private address(): string {
+    return this.kind() === "organisation" ? this.gatewayUrl() : (this.personalConnection()?.baseUrl ?? "");
   }
 
   private schedule(): void {
@@ -132,9 +180,12 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
   }
 
   private async doRefresh(full: boolean): Promise<void> {
-    const gatewayUrl = this.gatewayUrl();
-    const key = await this.ctx.secrets.get(KEY_SECRET);
-    if (!gatewayUrl || !key) {
+    const gatewayUrl = this.address();
+    const personal = this.kind() === "personal" ? this.personalConnection() : null;
+    const signedIn = personal
+      ? personal.provider.keyOptional || Boolean(await this.ctx.secrets.get(PERSONAL_KEY_SECRET))
+      : Boolean(gatewayUrl && (await this.ctx.secrets.get(KEY_SECRET)));
+    if (!signedIn) {
       this.config = null;
       this.connection = { state: "signed-out", gatewayUrl };
       this.hub = null;
@@ -179,7 +230,7 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
       return await this.backend.checks.check(action, this.config?.actions.fail ?? "open");
     } catch (err) {
       if (err instanceof PosterraError && err.kind === "switched-off") {
-        this.connection = { state: "switched-off", gatewayUrl: this.gatewayUrl(), problem: err.message };
+        this.connection = { state: "switched-off", gatewayUrl: this.address(), problem: err.message };
         this.pushState();
         setTimeout(() => this.stopTask(), 0);
         return { decision: "deny" as const, reasons: [err.message] };
@@ -188,7 +239,93 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
     }
   }
 
+  /** Sign in: choose the organisation's Posterra or a provider of your own (unless locked). */
   async signIn(): Promise<void> {
+    if (this.locked()) return this.signInOrganisation();
+    type Choice = vscode.QuickPickItem & { id: "organisation" | ProviderId };
+    const current = this.kind() === "personal" ? this.personalConnection()?.provider.id : "organisation";
+    const items: Choice[] = [
+      {
+        id: "organisation",
+        label: "$(organization) Posterra",
+        description: "your organisation",
+        detail: "Your organisation's models, budget, rules and policies, with one Posterra key.",
+      },
+      { id: "anthropic", label: "$(key) Anthropic", description: "your own key", detail: "Claude models, billed to your Anthropic account." },
+      { id: "openai", label: "$(key) OpenAI", description: "your own key", detail: "GPT models, billed to your OpenAI account." },
+      { id: "gemini", label: "$(key) Google Gemini", description: "your own key", detail: "Gemini models, billed to your Google account." },
+      {
+        id: "compatible",
+        label: "$(server) Another OpenAI-compatible service",
+        description: "your own key, or none",
+        detail: "OpenRouter, Ollama, LM Studio, vLLM, LiteLLM and others.",
+      },
+    ];
+    for (const i of items) if (i.id === current) i.description = `${i.description} · current`;
+    const choice = await vscode.window.showQuickPick(items, {
+      title: "Sign in to Posterra Code",
+      placeHolder: "Where should Posterra Code get its models?",
+      ignoreFocusOut: true,
+    });
+    if (!choice) return;
+    if (choice.id === "organisation") return this.signInOrganisation();
+    return this.signInPersonal(choice.id);
+  }
+
+  /** HTTP to anything but this computer sends keys and code unencrypted: ask first. */
+  private async allowHttp(url: string, what: string): Promise<boolean> {
+    if (!url.startsWith("http://") || /^http:\/\/(localhost|127\.|\[::1\])/.test(url)) return true;
+    const go = await vscode.window.showWarningMessage(
+      `This address doesn't use HTTPS, so ${what} and code would cross the network unencrypted.`,
+      { modal: true },
+      "Use it anyway",
+    );
+    return go === "Use it anyway";
+  }
+
+  private async signInPersonal(id: ProviderId): Promise<void> {
+    const provider = PROVIDERS[id];
+    const saved = this.personalConnection();
+    let baseUrl = provider.baseUrl;
+    if (id === "compatible") {
+      const entered = await vscode.window.showInputBox({
+        title: "Another OpenAI-compatible service (1 of 2)",
+        prompt: "The service's OpenAI-compatible address. It usually ends in /v1.",
+        placeHolder: "http://localhost:11434/v1",
+        value: saved?.provider.id === "compatible" ? saved.baseUrl : "",
+        ignoreFocusOut: true,
+        validateInput: (v) => (serviceUrl(v) ? null : "Enter an address such as https://openrouter.ai/api/v1"),
+      });
+      if (entered === undefined) return;
+      baseUrl = serviceUrl(entered);
+      if (!(await this.allowHttp(baseUrl, "your key"))) return;
+    }
+    const where = id === "compatible" ? baseUrl : provider.name;
+    const key = await vscode.window.showInputBox({
+      title: id === "compatible" ? "Another OpenAI-compatible service (2 of 2)" : `Sign in with your ${provider.name} key`,
+      prompt: `${id === "compatible" ? "The service's API key, if it needs one." : `Your ${provider.name} API key. Create one at ${provider.keyPage}`}. It's kept in VS Code's secret storage and sent only to ${where}.`,
+      placeHolder: provider.keyPlaceholder,
+      password: true,
+      ignoreFocusOut: true,
+      validateInput: (v) => (provider.keyOptional || v.trim().length >= 8 ? null : "Paste the whole key"),
+    });
+    if (key === undefined) return;
+    this.stopTask();
+    await this.ctx.globalState.update(PERSONAL_STATE, { provider: id, baseUrl: id === "compatible" ? baseUrl : "" });
+    await this.ctx.globalState.update(KIND_STATE, "personal");
+    if (key.trim()) await this.ctx.secrets.store(PERSONAL_KEY_SECRET, key.trim());
+    else await this.ctx.secrets.delete(PERSONAL_KEY_SECRET);
+    await this.refresh(true);
+    if (this.connection.state === "ready") {
+      void vscode.window.showInformationMessage(
+        `Posterra Code is using ${this.connection.user}. Spend is worked out on this computer; set a monthly budget in its settings.`,
+      );
+    } else if ("problem" in this.connection && this.connection.problem) {
+      void vscode.window.showErrorMessage(this.connection.problem);
+    }
+  }
+
+  private async signInOrganisation(): Promise<void> {
     let url = this.gatewayUrl();
     const entered = await vscode.window.showInputBox({
       title: "Sign in to Posterra (1 of 2)",
@@ -200,14 +337,7 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
     });
     if (entered === undefined) return;
     url = normalizeUrl(entered);
-    if (url.startsWith("http://") && !/^http:\/\/(localhost|127\.|\[::1\])/.test(url)) {
-      const go = await vscode.window.showWarningMessage(
-        "This address doesn't use HTTPS, so your key and code would cross the network unencrypted.",
-        { modal: true },
-        "Use it anyway",
-      );
-      if (go !== "Use it anyway") return;
-    }
+    if (!(await this.allowHttp(url, "your key"))) return;
     const key = await vscode.window.showInputBox({
       title: "Sign in to Posterra (2 of 2)",
       prompt: "Your Posterra coding-tools key. Request one on My AI in Posterra. It's kept in VS Code's secret storage.",
@@ -217,7 +347,9 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
       validateInput: (v) => (v.trim().length >= 8 ? null : "Paste the whole key"),
     });
     if (!key) return;
+    if (this.kind() !== "organisation") this.stopTask();
     await settings().update("gatewayUrl", url, vscode.ConfigurationTarget.Global);
+    await this.ctx.globalState.update(KIND_STATE, "organisation");
     await this.ctx.secrets.store(KEY_SECRET, key.trim());
     await this.refresh(true);
     if (this.connection.state === "ready") {
@@ -227,9 +359,16 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
     }
   }
 
+  /** Signs out of the current connection and removes its key from this computer. */
   async signOut(): Promise<void> {
     this.stopTask();
-    await this.ctx.secrets.delete(KEY_SECRET);
+    if (this.kind() === "personal") {
+      // Forget the service too: a local one that needs no key would otherwise stay signed in.
+      await this.ctx.secrets.delete(PERSONAL_KEY_SECRET);
+      await this.ctx.globalState.update(PERSONAL_STATE, undefined);
+    } else {
+      await this.ctx.secrets.delete(KEY_SECRET);
+    }
     this.config = null;
     this.hub = null;
     await this.refresh(true);
@@ -279,7 +418,8 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
     return {
       host: this.host,
       config: () => this.config,
-      models: this.backend.models,
+      // Through the current backend at call time, so a task survives switching.
+      models: { chat: (req) => this.backend.models.chat(req) },
       mode: () => this.mode(),
       model: (m) => this.model(m),
       maxRequests: () => settings().get<number>("maxRequestsPerTask", 50),
@@ -289,6 +429,7 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
           root: this.host.root,
           workspace: this.host.workspace,
           orgRules: this.config?.rules ?? "",
+          personal: this.kind() === "personal",
           projectRules: await workspaceRules(this.host.root),
           hubTools: this.hub?.tools.length ?? 0,
         }),
@@ -348,7 +489,7 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
     await done;
     void this.history.save(task.save());
     // Spend moved: ask the gateway soon rather than at the next tick.
-    setTimeout(() => void this.refresh(), 4000);
+    if (this.kind() === "organisation") setTimeout(() => void this.refresh(), 4000);
   }
 
   private async mentions(query: string): Promise<string[]> {
@@ -464,6 +605,8 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
       autoApprove: this.autoApprove(),
       hubTools: this.hub?.tools.length ?? 0,
       checksOn: this.config?.actions.check ?? false,
+      personal: this.kind() === "personal" ? { provider: this.personalConnection()?.provider.name ?? "" } : null,
+      locked: this.locked(),
       task: this.task?.view() ?? null,
       view: this.screen,
       history: this.screen === "history" ? this.history.list() : [],
@@ -488,7 +631,7 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
     const c = this.connection;
     if (c.state === "signed-out") {
       this.status.text = "$(account) Posterra";
-      this.status.tooltip = "Posterra Code: sign in with your Posterra key";
+      this.status.tooltip = this.locked() ? "Posterra Code: sign in with your Posterra key" : "Posterra Code: sign in";
       this.status.backgroundColor = undefined;
       this.status.command = "posterra.signIn";
       this.status.show();
@@ -505,7 +648,8 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
     const b = this.budget();
     const icon = b.level === "over" || b.level === "critical" ? "$(warning)" : b.level === "warn" ? "$(alert)" : "$(pulse)";
     this.status.text = `${icon} ${b.label}`;
-    const tip = new vscode.MarkdownString(`**Posterra spend**\n\n${b.detail}${c.state === "offline" ? `\n\n_${c.problem}_` : ""}`);
+    const heading = this.kind() === "personal" ? "Spend this month" : "Posterra spend";
+    const tip = new vscode.MarkdownString(`**${heading}**\n\n${b.detail}${c.state === "offline" ? `\n\n_${c.problem}_` : ""}`);
     this.status.tooltip = tip;
     this.status.backgroundColor =
       b.level === "over" || b.level === "critical"

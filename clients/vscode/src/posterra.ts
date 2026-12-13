@@ -30,7 +30,8 @@ export interface ActionCheck {
 }
 
 export interface CheckResult {
-  decision: "allow" | "deny";
+  /** "ask": local guidance in personal mode wants the developer to approve, even if they let the agent run on its own. */
+  decision: "allow" | "deny" | "ask";
   reasons: string[];
   /** True when Posterra couldn't answer and the config's fail mode decided. */
   unavailable?: boolean;

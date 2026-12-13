@@ -1,8 +1,8 @@
 {
   "name": "posterra-code",
   "displayName": "Posterra Code",
-  "description": "A coding agent that works through your organisation's Posterra: one Posterra key, any model behind it, with your budget, rules and policies.",
-  "version": "0.1.1",
+  "description": "A coding agent that works through your organisation's Posterra (one Posterra key, with your budget, rules and policies) or with your own Anthropic, OpenAI or Gemini key.",
+  "version": "0.2.0",
   "publisher": "posterra",
   "license": "Apache-2.0",
   "private": true,
@@ -59,7 +59,7 @@
     "commands": [
       { "command": "posterra.newTask", "title": "New task", "category": "Posterra", "icon": "$(add)" },
       { "command": "posterra.history", "title": "Task history", "category": "Posterra", "icon": "$(history)" },
-      { "command": "posterra.signIn", "title": "Sign in with a Posterra key", "category": "Posterra" },
+      { "command": "posterra.signIn", "title": "Sign in", "category": "Posterra" },
       { "command": "posterra.signOut", "title": "Sign out", "category": "Posterra" },
       { "command": "posterra.refresh", "title": "Refresh settings and spend", "category": "Posterra", "icon": "$(refresh)" },
       { "command": "posterra.addSelection", "title": "Add selection to Posterra Code", "category": "Posterra" },
@@ -92,6 +92,39 @@
           "default": "",
           "scope": "machine-overridable",
           "markdownDescription": "Your organisation's Posterra gateway address, for example `https://gateway.example.com`. Ask your Posterra admin, or copy it from **My AI** in Posterra."
+        },
+        "posterra.mode": {
+          "type": "string",
+          "enum": ["any", "organisation"],
+          "enumDescriptions": [
+            "Sign in through your organisation's Posterra, or with your own Anthropic, OpenAI, Gemini or other provider key.",
+            "Only through your organisation's Posterra. Hides personal mode."
+          ],
+          "default": "any",
+          "scope": "machine",
+          "markdownDescription": "Which ways Posterra Code may sign in. Organisations set `organisation` on managed machines (for example through VS Code's managed settings) so every model call goes through Posterra."
+        },
+        "posterra.personal.monthlyBudget": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "scope": "application",
+          "markdownDescription": "Personal mode: your monthly budget in US dollars, for the spend badge. Posterra Code pauses model calls when this month's spend reaches it. Spend is worked out on this computer from token counts and the model catalog's prices; your provider's bill is the final word. `0` means no budget."
+        },
+        "posterra.personal.prices": {
+          "type": "object",
+          "default": {},
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "input": { "type": "number", "minimum": 0, "description": "US dollars per million input tokens" },
+              "output": { "type": "number", "minimum": 0, "description": "US dollars per million output tokens" },
+              "cacheRead": { "type": "number", "minimum": 0, "description": "US dollars per million tokens read from the prompt cache" },
+              "cacheWrite": { "type": "number", "minimum": 0, "description": "US dollars per million tokens written to the prompt cache" }
+            },
+            "additionalProperties": false
+          },
+          "markdownDescription": "Personal mode: prices per million tokens by model ID, for models the catalog doesn't know or whose price you pay differently. For example `{ \"llama3.3\": { \"input\": 0, \"output\": 0 } }`."
         },
         "posterra.autoApprove.readFiles": {
           "type": "boolean",
@@ -149,6 +182,7 @@
   },
   "dependencies": {},
   "devDependencies": {
+    "@anthropic-ai/sdk": "1.20.0",
     "@types/node": "22.20.8",
     "@types/react": "19.1.17",
     "@types/react-dom": "19.1.11",

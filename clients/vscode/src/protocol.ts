@@ -18,6 +18,9 @@ export interface ModelInfo {
   reasoning: boolean | null;
   input_cost_per_mtok: number | null;
   output_cost_per_mtok: number | null;
+  /** Prompt-cache prices, when known (personal mode's catalog). Otherwise cached tokens cost the input price. */
+  cache_read_cost_per_mtok?: number | null;
+  cache_write_cost_per_mtok?: number | null;
   agent_check: { ok: boolean | null; at: string | null } | null;
 }
 
@@ -115,6 +118,10 @@ export interface PanelState {
   autoApprove: AutoApprove;
   hubTools: number;
   checksOn: boolean;
+  /** Personal mode: the developer's own provider key. Checks are then local guidance. */
+  personal: { provider: string } | null;
+  /** An administrator locked Posterra Code to the organisation (posterra.mode). */
+  locked: boolean;
   task: TaskView | null;
   view: "chat" | "history";
   history: HistoryEntry[];

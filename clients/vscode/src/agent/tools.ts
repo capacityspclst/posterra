@@ -1,6 +1,7 @@
 // The agent's tools: what the model may call, and how each call is checked,
 // approved and carried out. Every action asks Posterra's policies first (when a
-// live policy applies), then the developer unless they let it run on its own.
+// live policy applies), or in personal mode local guidance, then the developer
+// unless they let it run on its own.
 
 import { promises as fs } from "node:fs";
 import * as path from "node:path";
@@ -218,6 +219,10 @@ export class Tools {
         return `Posterra blocked this action under your organisation's policy: ${item.policy.join(" ")} Don't try to get around the policy. Choose another approach, or tell the developer what you need.`;
       }
       if (r.unavailable) item.note = r.reasons[0];
+      if (r.decision === "ask") {
+        autoOk = false;
+        item.note = r.reasons.join(" ");
+      }
     }
     if (!autoOk) {
       item.status = "approval";
