@@ -10,7 +10,8 @@ import type { Decision, Host, ToolItem } from "../src/agent/tools";
 import type { ModelRequest } from "../src/backend/types";
 import type { ChatMessage, Turn } from "../src/llm";
 import type { ActionCheck, CheckResult } from "../src/posterra";
-import type { IdeConfig, Item, Mode } from "../src/protocol";
+import type { IdeConfig, Item, Level, Mode, Role } from "../src/protocol";
+import type { ActiveSkill } from "../src/skills/load";
 
 const MODEL = {
   alias: "agent-default",
@@ -60,6 +61,8 @@ interface Harness {
   approvals: ToolItem[];
   requests: ModelRequest[];
   spent: number[];
+  roles: Role[];
+  prompts: string[];
 }
 
 function harness(
@@ -71,6 +74,8 @@ function harness(
     auto?: Partial<ReturnType<Host["autoApprove"]>>;
     answer?: string;
     maxRequests?: number;
+    level?: Level;
+    skill?: ActiveSkill;
   } = {},
 ): Harness {
   const root = mkdtempSync(path.join(tmpdir(), "posterra-task-"));
@@ -79,6 +84,8 @@ function harness(
   const approvals: ToolItem[] = [];
   const requests: ModelRequest[] = [];
   const spent: number[] = [];
+  const roles: Role[] = [];
+  const prompts: string[] = [];
   const host: Host = {
     root,
     workspace: "demo",
@@ -103,9 +110,17 @@ function harness(
     host,
     config: () => CONFIG,
     mode: () => opts.mode ?? "act",
-    model: () => "agent-default",
+    model: (role) => {
+      roles.push(role);
+      return "agent-default";
+    },
+    level: () => opts.level ?? "expert",
     maxRequests: () => opts.maxRequests ?? 50,
-    systemPrompt: async (mode) => systemPrompt({ mode, root, workspace: "demo", orgRules: CONFIG.rules, projectRules: null, hubTools: 0 }),
+    systemPrompt: async (mode, scope) => {
+      const p = systemPrompt({ mode, root, workspace: "demo", orgRules: CONFIG.rules, projectRules: null, hubTools: 0, level: scope.level, skill: scope.skill });
+      prompts.push(p);
+      return p;
+    },
     onItem: () => {},
     onChange: () => {},
     onSpend: (usd) => spent.push(usd),
@@ -119,7 +134,8 @@ function harness(
     },
   };
   const task = new Task(deps);
-  return { task, root, items: () => task.items, checks, approvals, requests, spent };
+  task.skill = opts.skill ?? null;
+  return { task, root, items: () => task.items, checks, approvals, requests, spent, roles, prompts };
 }
 
 test("the agent reads, edits with approval, runs a check command and finishes", async () => {
@@ -306,4 +322,126 @@ test("commands time out and report their exit code", async () => {
   assert.equal(ok.output.trim(), "hi");
   const slow = await runCommand("sleep 10", tmpdir(), () => {}, ac.signal, 300);
   assert.equal(slow.timedOut, true);
+});
+
+// ---------------------------------------------------------------- levels and skills
+
+const SKILL: ActiveSkill = {
+  name: "fix-failing-test",
+  title: "Fix a failing test",
+  source: "built-in",
+  dir: "/ext/skills/fix-failing-test",
+  level: "guided",
+  readOnly: false,
+  roles: { plan: "plan", edit: "act" },
+  tools: [],
+  body: "1. Run the test.\n2. Fix the code, not the test.",
+};
+
+test("Guided reviews every change and asks before every command, even with auto-approve on", async () => {
+  const h = harness(
+    [
+      call("replace_in_file", { path: "app.py", edits: [{ search: "return a - b", replace: "return a + b" }] }),
+      call("execute_command", { command: "git status", why: "Checks what changed." }),
+      say("Done."),
+    ],
+    { level: "guided", auto: { editFiles: true, commands: true } },
+  );
+  await h.task.run("Fix add");
+  assert.deepEqual(h.approvals.map((a) => a.tool), ["replace_in_file", "execute_command"]);
+  assert.equal(h.approvals[1].why, "Checks what changed.");
+  assert.match(h.prompts[0], /# Guidance level: Guided/);
+  assert.equal(h.task.view().level, "guided");
+});
+
+test("Standard runs safe commands on their own and asks for the rest", async () => {
+  const h = harness([call("execute_command", { command: "git status" }), call("execute_command", { command: "touch made.txt" }), say("Done.")], {
+    level: "standard",
+  });
+  await h.task.run("Look around");
+  assert.deepEqual(h.approvals.map((a) => a.target), ["touch made.txt"]);
+});
+
+test("Expert follows auto-approve but still asks before a risky command", async () => {
+  const h = harness([call("execute_command", { command: "echo ok" }), call("execute_command", { command: "git push --force" }), say("Done.")], {
+    level: "expert",
+    auto: { commands: true },
+  });
+  await h.task.run("Ship it");
+  assert.deepEqual(h.approvals.map((a) => a.target), ["git push --force"]);
+  assert.match(h.approvals[0].note ?? "", /^Guidance: /);
+});
+
+test("a skill lowers the level, uses its roles and says which model each step uses", async () => {
+  let mode: Mode = "plan";
+  const h = harness(
+    [call("present_plan", { plan: "1. Fix add." }), call("replace_in_file", { path: "app.py", edits: [{ search: "return a - b", replace: "return a + b" }] }), say("Fixed.")],
+    { level: "expert", skill: { ...SKILL, roles: { plan: "plan", edit: "fast" } }, auto: { editFiles: true } },
+  );
+  // The harness's mode is fixed per run; switch it the way the panel does.
+  (h.task as unknown as { deps: TaskDeps }).deps.mode = () => mode;
+  await h.task.run("Fix a failing test");
+  mode = "act";
+  await h.task.run("Go ahead with the plan.");
+  // Guided (the skill's level) wins over the developer's Expert: the edit asked.
+  assert.deepEqual(h.approvals.map((a) => a.tool), ["replace_in_file"]);
+  assert.equal(h.task.level(), "guided");
+  assert.ok(h.roles.includes("plan") && h.roles.includes("fast"));
+  const steps = h.items().filter((i) => i.kind === "step").map((i) => (i as { text: string }).text);
+  assert.deepEqual(steps, [
+    "Planning with agent-default: the planning model, because Guided plans before changing anything.",
+    "Working with agent-default: the fast model, as the Fix a failing test skill asks.",
+  ]);
+  assert.match(h.prompts[0], /# Skill: Fix a failing test/);
+  assert.match(h.prompts[0], /<skill-instructions>\n1\. Run the test\./);
+  // Saved and loaded, the task keeps its skill.
+  const again = new Task((h.task as unknown as { deps: TaskDeps }).deps, h.task.save());
+  assert.equal(again.view().skill?.title, "Fix a failing test");
+});
+
+test("a read-only skill offers no edits, commands or plan, and refuses them", async () => {
+  const h = harness([call("write_to_file", { path: "x.txt", content: "x" }), say("It adds two numbers.")], {
+    skill: { ...SKILL, name: "explain-code", title: "Explain this code", readOnly: true },
+  });
+  await h.task.run("Explain app.py");
+  const offered = h.requests[0].tools.map((t) => t.function.name);
+  assert.ok(!offered.some((n) => ["write_to_file", "replace_in_file", "execute_command", "present_plan", "attempt_completion"].includes(n)));
+  assert.ok(offered.includes("read_file"));
+  const reply = h.requests[1].messages.find((m) => m.role === "tool");
+  assert.match(String(reply?.content), /only reads and answers/);
+  assert.equal(existsSync(path.join(h.root, "x.txt")), false);
+  assert.match(h.prompts[0], /# Mode: Read only/);
+});
+
+test("files in the running skill's folder are read without asking", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "posterra-skill-"));
+  writeFileSync(path.join(dir, "guide.md"), "Use small steps.");
+  const h = harness([call("read_file", { path: path.join(dir, "guide.md") }), call("read_file", { path: path.join(tmpdir(), "elsewhere.txt") }), say("ok")], {
+    skill: { ...SKILL, dir },
+    approve: () => ({ approved: false }),
+  });
+  await h.task.run("Go");
+  // Only the read outside both the workspace and the skill asked.
+  assert.equal(h.approvals.length, 1);
+  assert.match(h.approvals[0].target, /elsewhere\.txt/);
+  const first = h.requests[1].messages.filter((m) => m.role === "tool")[0];
+  assert.match(String(first.content), /Use small steps\./);
+});
+
+test("a skill that makes changes is asked once for a plan it can have approved", async () => {
+  const h = harness([say("I'd change add to use +."), call("present_plan", { plan: "1. Use +." })], { mode: "plan", skill: SKILL });
+  await h.task.run("Fix a failing test");
+  assert.ok(h.items().some((i) => i.kind === "plan"));
+  assert.match(String(h.requests[1].messages.at(-1)?.content), /call present_plan/);
+  // Asked and still answering in text: the answer becomes the plan card.
+  const stubborn = harness([say("Use + in add."), say("1. Use + in add.\n2. Run the tests.")], { mode: "plan", skill: SKILL });
+  await stubborn.task.run("Fix a failing test");
+  const plans = stubborn.items().filter((i) => i.kind === "plan");
+  assert.equal(plans.length, 1);
+  assert.match((plans[0] as { text: string }).text, /^1\. Use \+ in add\./);
+  assert.ok(!stubborn.items().some((i) => i.kind === "assistant" && i.text.startsWith("1. Use +")));
+  // Without a skill, a plain answer in Plan mode ends the turn.
+  const free = harness([say("It adds two numbers.")], { mode: "plan" });
+  await free.task.run("What does add do?");
+  assert.equal(free.requests.length, 1);
 });

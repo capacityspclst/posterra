@@ -1,6 +1,7 @@
 // Small line icons, drawn to match VS Code's codicons at 16 px.
 
 import type { ReactNode } from "react";
+import type { SkillIcon } from "../src/protocol";
 
 function Svg({ children, size = 16, title }: { children: ReactNode; size?: number; title?: string }) {
   return (
@@ -134,7 +135,62 @@ export const Icon = {
       <path d="M3 6h2.5M10.5 6h2.5M11.75 4.75v2.5M3 10h2.5M10.5 10h2.5" />
     </Svg>
   ),
+  book: () => (
+    <Svg>
+      <path d="M8 4c-1.6-1.2-3.8-1.5-6.5-1v10c2.7-.5 4.9-.2 6.5 1 1.6-1.2 3.8-1.5 6.5-1V3c-2.7-.5-4.9-.2-6.5 1z" />
+      <path d="M8 4v10" />
+    </Svg>
+  ),
+  beaker: () => (
+    <Svg>
+      <path d="M6 1.5h4M6.5 1.5v4.5L2.5 13a1 1 0 0 0 .9 1.5h9.2a1 1 0 0 0 .9-1.5L9.5 6V1.5" />
+      <path d="M4.3 10h7.4" />
+    </Svg>
+  ),
+  wrench: () => (
+    <Svg>
+      <path d="M10.5 1.8a3.5 3.5 0 0 0-3.2 4.8L2 11.9a1.5 1.5 0 0 0 2.1 2.1l5.3-5.3a3.5 3.5 0 0 0 4.8-3.2l-2 2-2-.5-.5-2z" />
+    </Svg>
+  ),
+  eye: () => (
+    <Svg>
+      <path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z" />
+      <circle cx="8" cy="8" r="2" />
+    </Svg>
+  ),
+  commit: () => (
+    <Svg>
+      <circle cx="8" cy="8" r="2.5" />
+      <path d="M1.5 8h4M10.5 8h4" />
+    </Svg>
+  ),
+  level: () => (
+    <Svg>
+      <path d="M2.5 13.5v-3M6.5 13.5v-6M10.5 13.5v-9M14 13.5H1.5" />
+    </Svg>
+  ),
 };
+
+export function skillIcon(icon: SkillIcon) {
+  switch (icon) {
+    case "book":
+      return Icon.book();
+    case "search":
+      return Icon.search();
+    case "beaker":
+      return Icon.beaker();
+    case "wrench":
+      return Icon.wrench();
+    case "plus":
+      return Icon.plus();
+    case "eye":
+      return Icon.eye();
+    case "commit":
+      return Icon.commit();
+    default:
+      return Icon.spark();
+  }
+}
 
 export function toolIcon(tool: string) {
   if (tool === "read_file") return Icon.file();

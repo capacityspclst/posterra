@@ -23,6 +23,8 @@ export function saved<T>(): Partial<T> {
   return (api.getState() as Partial<T>) ?? {};
 }
 
+/** Merges into the panel's saved state, so parts of the panel keep their own drafts. */
 export function save<T>(state: T): void {
-  api.setState(state);
+  const current = (api.getState() as Record<string, unknown> | undefined) ?? {};
+  api.setState({ ...current, ...state });
 }

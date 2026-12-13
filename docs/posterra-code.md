@@ -4,7 +4,7 @@
 
 Without a Posterra, a developer can sign in with their own Anthropic, OpenAI, Google Gemini or other OpenAI-compatible key instead: see [Personal mode](#personal-mode). An organisation can turn that off.
 
-> **Proposed next ([posterra-code-next.md](posterra-code-next.md), [ADR-0023](adr/0023-posterra-code-skills-and-personal-mode.md)):** skills as the main thing a user picks, no model picker by default, and guidance levels for novices. Not built yet. Personal mode (phase 2) is built, apart from local MCP servers.
+> **Where it's going ([posterra-code-next.md](posterra-code-next.md), [ADR-0023](adr/0023-posterra-code-skills-and-personal-mode.md)):** skills as the main thing a user picks, no model picker by default, and guidance levels for novices. Personal mode (phase 2, apart from local MCP servers) and skills in the extension (phase 3) are built. Organisation skills in the console and levels enforced by Posterra are phase 4.
 
 The source is in [`clients/vscode`](../clients/vscode). It uses the [coding agents API](ide-api.md) and the gateway's OpenAI-compatible chat API with tools, and nothing else.
 
@@ -18,11 +18,76 @@ The source is in [`clients/vscode`](../clients/vscode). It uses the [coding agen
 
 Using your own key instead: choose **Sign in**, then **Anthropic**, **OpenAI**, **Google Gemini** or **Another OpenAI-compatible service**, and paste the key. See [Personal mode](#personal-mode).
 
+### Skills
+
+The panel opens on **skills**: cards for the tasks Posterra Code does well. Pick one, answer a question or two, and it runs with the right model for each step and the tools it needs. You don't choose a model or a tool. Skills that fit the open project come first, for example **Fix a failing test** in a project with tests.
+
+1. **Pick a card**, or type what you want: when it matches a skill, a bar above the message box says so ("This looks like **Fix a failing test**") and **Use it** opens that skill with your text.
+2. **Answer its questions.** Choices come from your editor (the files you have open, or the lines you selected), from Git (changed files), or from test failures in earlier tasks. Most questions are optional.
+3. **Check what it will do.** The form says, in plain words, what the agent will be allowed to do at your guidance level and what the skill usually costs.
+4. **Start.** Each step says which model it uses and why ("Planning with agent-reasoning: the planning model, because Guided plans before changing anything"). Changes, approvals, the spend badge, history and undo work as for any task.
+
+Eight skills are built in:
+
+| Skill | What it does | Changes files |
+|---|---|---|
+| Explain this code | Explains a file, a selection or the whole project in plain words | No |
+| Find where something happens | Finds where a behaviour lives and the path through the code | No |
+| Fix a failing test | Reproduces the failure, fixes the code (not the test) and runs the tests again | Yes, each change reviewed |
+| Write tests | Adds tests in the project's own style and runs them | Yes, each change reviewed |
+| Add a small feature | A change of a few files, with tests | Yes, each change reviewed |
+| Clean up this file | Tidies one file without changing what it does | Yes, each change reviewed |
+| Review my changes | Reviews your uncommitted changes for bugs, security and missing tests | No |
+| Write a commit message | Writes a commit message for your uncommitted changes, in the repository's style | No |
+
+**Your own skills.** A skill is a folder in the open [Agent Skills](https://agentskills.io/specification) format: a `SKILL.md` with a `name` and a `description` in its front matter, then the instructions. Posterra Code reads skills from:
+
+| Where | Who it's for |
+|---|---|
+| `.posterra/skills/<name>/` in the workspace | Everyone on the project. Commit it with the code. |
+| `.claude/skills/<name>/` in the workspace | Skills written for Claude Code. Fields in their front matter that the standard doesn't have are ignored. |
+| `~/.posterra/skills/<name>/` | You, in every project |
+| Built in | Everyone |
+
+When two have the same name, the workspace's wins, then yours, then the built-in one. `SKILL.md` must pass the standard's checks (the ones `skills-ref validate` makes); a skill that doesn't is listed under **couldn't load** below the cards, with the reason. Posterra's own settings go in an optional `posterra.yaml` beside it, which other agents ignore:
+
+```yaml
+title: Fix a failing test            # the card's title (default: from the name)
+icon: wrench                         # book, search, beaker, wrench, plus, sparkle, eye or commit
+level: guided                        # the most it may do alone: guided, standard or expert
+read_only: false                     # true: reads and answers, never edits or runs commands
+roles: { plan: plan, edit: act }     # the role for planning and for the step that edits: plan, act or fast
+tools: []                            # Connector Hub tools it needs; it sees only these
+attach: []                           # git-diff: attach the uncommitted changes
+ask:                                 # up to five questions, asked before it starts
+  - id: test
+    question: Which test fails?
+    choices: failing-tests           # or open-files, changed-files, or a list of answers
+    optional: true
+    placeholder: Leave empty and I'll run the tests to find out
+cost_hint_usd: [0.10, 0.40]          # shown on the form
+match: ["**/test_*.py"]              # shown first in projects with these files
+```
+
+Keys Posterra Code doesn't know are an error, so a typo can't quietly fall back to a default. Only the front matter and `posterra.yaml` are read until you start a skill; the instructions are read then. A skill's instructions go to the model after Posterra Code's own working rules and your organisation's rules, which they can't override. The agent can read the files in the running skill's folder without asking; scripts in it run only as commands, with the usual approval. A skill in a repository is the repository's content: read it as you would its code.
+
+### Guidance levels
+
+The level, in the message box's bar, sets how much the agent may do without asking. A skill's `level` is the most it may do, so the lower of the two applies; the task bar shows the level in use.
+
+| Level | Files | Commands | Connector Hub tools | Plan first |
+|---|---|---|---|---|
+| **Guided** (default) | Every change reviewed | Every command asks, with the agent's reason in one sentence | Only tools that read | Always: a new task starts in Plan |
+| **Standard** | Every change reviewed | Tests and read-only commands (for example `git status`, `pytest`, `npm test`) run on their own; anything else asks | Tools that make changes ask | For larger tasks the agent shares a plan first |
+| **Expert** | Your **Edit files** setting | Your **Run commands** setting; risky commands still ask | Tools that make changes ask | When you choose Plan |
+
+With Posterra, the organisation's policies check every action at every level. Here the levels are guidance on your computer. Having Posterra set a group's level and enforce it is phase 4.
+
 ### Working with the agent
 
 - **Describe the task.** The agent reads and searches your code, edits files, runs commands and finishes with a summary of what it changed and how it checked it. Reply to ask for more.
-- **Plan and Act.** In **Plan** the agent explores and proposes a numbered plan without changing anything. **Switch to Act and carry it out** runs it. Each mode has its own model; the picker shows which aliases passed Posterra's agent check and which are local.
-- **Approvals.** Edits and commands ask first. A proposed edit opens in VS Code's diff view; nothing is saved until you choose **Save changes**. Type in the message box instead of pressing a button to decline and say what to do instead. **Runs without asking**, below the conversation, lets chosen kinds of action run on their own. Anything outside the workspace folder always asks.
+- **Plan and Act.** In **Plan** the agent explores and proposes a numbered plan without changing anything. **Switch to Act and carry it out** runs it. Each step uses the default model for its role; **Advanced** (below the conversation) lets you pick another for planning and for changes, and shows which aliases passed Posterra's agent check and which are local.
+- **Approvals.** Edits and commands ask first. A proposed edit opens in VS Code's diff view; nothing is saved until you choose **Save changes**. Type in the message box instead of pressing a button to decline and say what to do instead. **Runs without asking**, below the conversation, says what your level lets run on its own; at **Expert**, its **Advanced** settings choose. Anything outside the workspace folder always asks.
 - **Attach context.** Type `@` to pick a file or folder, or `@path:10-20` for some lines. Select code and press **Ctrl+Alt+P** (**Cmd+Alt+P** on a Mac) to add it. The agent also reads `AGENTS.md`, `.posterra/rules.md`, `.clinerules` or `CLAUDE.md` in the workspace, the first one it finds.
 - **Connector Hub.** Connections you may use appear as tools, so the agent can look up a ticket or a record. Tools that make changes always ask.
 - **Undo and history.** The arrow in the task bar puts back every file the task changed, and deletes files it created. **Task history** (the clock icon) reopens past tasks.
@@ -58,9 +123,10 @@ In personal mode the badge shows this month's spend, worked out on your computer
 | Setting | Default | What it does |
 |---|---|---|
 | `posterra.gatewayUrl` | | Gateway address. Admins can preset it as a machine setting. |
+| `posterra.guidanceLevel` | `guided` | `guided`, `standard` or `expert`: see [Guidance levels](#guidance-levels) |
 | `posterra.autoApprove.readFiles` | on | Read and search workspace files without asking |
-| `posterra.autoApprove.editFiles` | off | Change workspace files without asking |
-| `posterra.autoApprove.commands` | off | Run commands without asking |
+| `posterra.autoApprove.editFiles` | off | At Expert: change workspace files without asking |
+| `posterra.autoApprove.commands` | off | At Expert: run commands without asking (risky ones still ask) |
 | `posterra.autoApprove.connectorReads` | on | Use Connector Hub tools that only read, without asking |
 | `posterra.budget.colorThresholds` | `[50, 75, 90]` | Where the badge turns yellow, orange and red |
 | `posterra.maxRequestsPerTask` | 50 | Model calls per message before the agent pauses |
@@ -162,13 +228,17 @@ With `PERSONAL_URL` set instead, it runs personal mode against that OpenAI-compa
 PERSONAL_URL=http://127.0.0.1:8000/v1 node out-test/e2e-agent.cjs
 ```
 
+Both runs then use the built-in skills as a novice would, at the Guided level: **Fix a failing test** from its card (a plan before any change, each step naming its model, every change reviewed, every command asked with a reason, the test passing and the test file untouched), and **Explain this code** and **Review my changes** changing nothing. `E2E_ONLY=skills` runs only those; `E2E_DEBUG=1` prints each tool call the model sends. CI checks the built-in skills with the standard's own validator (`agentskills validate`, from `scripts/skills-ref-requirements.txt`).
+
 ### How it's built
 
 | Part | Files |
 |---|---|
 | Agent loop: the conversation, tool calls, context trimming, cost | `src/agent/task.ts` |
 | Tools: read, list, search, write, edit, run, ask, finish, plan, Connector Hub; policy check, then approval | `src/agent/tools.ts`, `src/agent/files.ts`, `src/agent/run.ts` |
-| Instructions: mode, environment, organisation and workspace rules | `src/agent/prompt.ts` |
+| Instructions: mode, environment, guidance level, the running skill, organisation and workspace rules | `src/agent/prompt.ts` |
+| Skills: the format and its checks, finding and loading skills, guidance levels, suggestions and failing tests | `src/skills/format.ts`, `src/skills/load.ts`, `src/skills/levels.ts`, `src/skills/match.ts` |
+| The eight built-in skills | `skills/` |
 | Where it runs: five interfaces (setup, model calls, action checks, spend, tools), with an organisation version that uses Posterra and a personal version that uses your own key ([ADR-0023](adr/0023-posterra-code-skills-and-personal-mode.md)) | `src/backend/types.ts`, `src/backend/organisation.ts`, `src/backend/personal.ts` |
 | Posterra API, OpenAI-compatible model calls, MCP | `src/posterra.ts`, `src/llm.ts`, `src/mcp.ts` |
 | Personal mode: the providers and model catalog, Anthropic's Messages API, local guidance | `src/catalog.ts`, `src/anthropic.ts`, `src/guidance.ts` |
@@ -186,6 +256,8 @@ The panel renders model output with its own small Markdown renderer, which build
 
 ## Not yet
 
+- Organisation skills: a **Skills** page in the console, approvals for skills, skills limited to groups, a group's guidance level set and enforced by Posterra (phase 4).
+- Cost estimates worked out for each task, one-click **Connect** for Connector Hub tools, **Ask a person**, and skill usage figures (phase 5).
 - A Claude Code `PreToolUse` hook that calls `/api/ide/actions/check`, for teams that keep Claude Code.
 - Sign-in from the IDE without a key (Keycloak device code) and short-lived session keys.
 - An `ask` decision from policies (confirm with the developer).

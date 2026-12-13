@@ -1116,3 +1116,346 @@ body.vscode-high-contrast .mark {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* ------------------------------------------------------------ skills */
+
+.skills h2 {
+  margin: 2px 0 12px;
+  font-size: 1.2em;
+  font-weight: 600;
+}
+
+.skill-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.skill-card {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  text-align: left;
+  border: 1px solid var(--border);
+  background: var(--card);
+  border-radius: var(--radius);
+  padding: 9px 10px;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.skill-card:hover {
+  border-color: var(--vscode-focusBorder);
+  background: var(--vscode-list-hoverBackground, var(--card));
+}
+
+.skill-icon {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  color: var(--vscode-textLink-foreground, var(--c-blue));
+  background: color-mix(in srgb, var(--vscode-textLink-foreground, #1a85ff) 14%, transparent);
+}
+
+.skill-icon.small {
+  width: 22px;
+  height: 22px;
+}
+
+.skill-main {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.skill-title {
+  font-weight: 600;
+}
+
+.skill-desc {
+  color: var(--muted);
+  font-size: 0.92em;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.skill-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: center;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 0.85em;
+}
+
+.tag {
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 0 7px;
+  line-height: 1.5;
+}
+
+.tag.fit {
+  border-color: color-mix(in srgb, var(--c-green) 55%, transparent);
+  color: var(--vscode-foreground);
+}
+
+.skill-problems {
+  margin: -6px 0 12px;
+}
+
+.skill-problems ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  overflow-wrap: anywhere;
+}
+
+.skill-form {
+  display: grid;
+  gap: 12px;
+  max-width: 560px;
+}
+
+.skill-form > p {
+  margin: -4px 0 0;
+}
+
+.skill-form-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.skill-form-head h2 {
+  margin: 0;
+  font-size: 1.15em;
+  font-weight: 600;
+}
+
+.question-field {
+  border: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.question-field legend {
+  padding: 0;
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+
+.choice-list {
+  display: grid;
+  gap: 4px;
+}
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  border: 1px solid var(--border);
+  background: transparent;
+  border-radius: 4px;
+  padding: 5px 9px;
+  cursor: pointer;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.choice:hover {
+  border-color: var(--vscode-focusBorder);
+}
+
+.choice.on {
+  border-color: var(--vscode-focusBorder);
+  background: var(--vscode-list-activeSelectionBackground, var(--card));
+  color: var(--vscode-list-activeSelectionForeground, inherit);
+}
+
+.choice-dot {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1px solid var(--muted);
+}
+
+.choice.on .choice-dot {
+  border-color: currentColor;
+  background: radial-gradient(circle, currentColor 0 3px, transparent 3.5px);
+}
+
+.text-input {
+  width: 100%;
+  font: inherit;
+  color: var(--vscode-input-foreground);
+  background: var(--vscode-input-background);
+  border: 1px solid var(--vscode-input-border, var(--border));
+  border-radius: 4px;
+  padding: 5px 8px;
+  min-height: 0;
+}
+
+textarea.text-input {
+  resize: vertical;
+  min-height: 52px;
+}
+
+.text-input:focus {
+  outline: none;
+  border-color: var(--vscode-focusBorder);
+}
+
+.text-input::placeholder {
+  color: var(--vscode-input-placeholderForeground);
+}
+
+.may-do {
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--c-blue);
+  border-radius: var(--radius);
+  background: var(--card);
+  padding: 8px 10px;
+  display: grid;
+  gap: 4px;
+}
+
+.may-do-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.may-do ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.skill-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.suggestion {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--vscode-focusBorder);
+  border-radius: var(--radius);
+  padding: 5px 6px 5px 8px;
+  background: var(--card);
+  min-width: 0;
+}
+
+.suggestion-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.btn.small-btn {
+  min-height: 22px;
+  padding: 1px 9px;
+  flex: none;
+}
+
+/* ------------------------------------------------------------ levels and Advanced */
+
+.level-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  flex: none;
+}
+
+.level-select select {
+  background: var(--vscode-dropdown-background);
+  color: var(--vscode-dropdown-foreground);
+  border: 1px solid var(--vscode-dropdown-border, var(--border));
+  border-radius: 4px;
+  padding: 2px 4px;
+  font: inherit;
+  font-size: 0.92em;
+}
+
+.level-pill {
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 0 7px;
+  font-size: 0.85em;
+}
+
+.advanced {
+  display: grid;
+  gap: 8px;
+  padding: 6px 0 2px 16px;
+}
+
+.adv-models {
+  display: grid;
+  gap: 6px;
+}
+
+.adv-models label {
+  display: grid;
+  grid-template-columns: minmax(110px, auto) minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+
+.adv-models select.model {
+  width: 100%;
+  max-width: none;
+  flex-basis: auto;
+}
+
+.advanced .auto-list {
+  padding: 0;
+}
+
+.auto-list label.capped {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+.tool-why {
+  margin: 4px 0 0 22px;
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+}
+
+.step {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 0.88em;
+  padding: 0 2px;
+}
+
+.step .icon {
+  flex: none;
+}
+
+.plan-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 2px 4px;
+}

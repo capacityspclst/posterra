@@ -1,0 +1,12 @@
+title: Fix a failing test
+icon: wrench
+level: guided
+roles: { plan: plan, edit: act }
+ask:
+  - id: test
+    question: Which test fails?
+    choices: failing-tests
+    optional: true
+    placeholder: Leave empty and I'll run the tests to find out
+match: ["**/test_*.py", "**/*_test.py", "**/*.test.*", "**/*.spec.*", "**/*_test.go", "**/tests/**", "**/__tests__/**"]
+cost_hint_usd: [0.10, 0.40]

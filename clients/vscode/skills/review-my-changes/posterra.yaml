@@ -1,0 +1,12 @@
+title: Review my changes
+icon: eye
+read_only: true
+level: guided
+roles: { plan: plan, edit: act }
+attach: [git-diff]
+ask:
+  - id: focus
+    question: Anything to look at especially?
+    choices: ["Anything that looks wrong", "Security", "Missing tests", "Readability"]
+    optional: true
+cost_hint_usd: [0.02, 0.20]

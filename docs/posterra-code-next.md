@@ -1,6 +1,6 @@
 # Posterra Code next: guided skills, with or without a gateway
 
-**Status:** proposed design; the founder answered its open questions on 2026-12-12. Phase 1 (interfaces) is built; phase 2 (personal mode) is built apart from local MCP servers, which follow as phase 2b · **Decision record:** [ADR-0023](adr/0023-posterra-code-skills-and-personal-mode.md) · **Today's extension:** [posterra-code.md](posterra-code.md)
+**Status:** proposed design; the founder answered its open questions on 2026-12-12. Phase 1 (interfaces) is built; phase 2 (personal mode) is built apart from local MCP servers, which follow as phase 2b; phase 3 (skills in the extension) is built, as [posterra-code.md](posterra-code.md#skills) describes · **Decision record:** [ADR-0023](adr/0023-posterra-code-skills-and-personal-mode.md) · **Today's extension:** [posterra-code.md](posterra-code.md)
 
 ## Goal
 
@@ -58,7 +58,7 @@ ask:
   - id: test
     question: Which test fails?
     choices: failing-tests          # filled from the last test run, when there is one
-roles: { plan: plan, edit: act, summary: fast }
+roles: { plan: plan, edit: act }   # the role for planning and for the step that edits
 tools: []                           # MCP tools it needs, for example [jira.search]
 level: guided                       # the most it may do alone: guided, standard or expert
 cost_hint_usd: [0.10, 0.30]
@@ -66,6 +66,8 @@ match: ["**/test_*.py", "**/*.test.ts"]   # shown first in projects with these f
 ```
 
 Only the name, the description and `posterra.yaml` load until a skill is picked. The rest is read when it runs, which keeps prompts small.
+
+As built in phase 3, `posterra.yaml` also has `icon`, `read_only` (a skill that reads and answers, such as *Explain this code*, gets no edit or command tools) and `attach: [git-diff]` (the runner attaches the uncommitted changes, for *Review my changes* and *Write a commit message*). Choices can come from `failing-tests`, `open-files` or `changed-files`, or be listed. Unknown keys are an error. Skills in `.claude/skills/` may have front-matter fields Claude Code uses; those are ignored there rather than refused. The full reference is in [posterra-code.md](posterra-code.md#skills).
 
 ### Where skills come from
 

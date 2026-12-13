@@ -1,0 +1,12 @@
+title: Explain this code
+icon: book
+read_only: true
+level: guided
+roles: { plan: act, edit: act }
+ask:
+  - id: what
+    question: What should I explain?
+    choices: open-files
+    optional: true
+    placeholder: Leave empty to explain how the project is organised
+cost_hint_usd: [0.01, 0.10]

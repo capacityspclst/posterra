@@ -3,12 +3,13 @@
 // refresh, the spend badge, the current task, the panel (webview) and the
 // status bar.
 
+import * as os from "node:os";
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { listFiles, resolvePath } from "./agent/files";
+import { globToRegExp, listFiles, resolvePath } from "./agent/files";
 import { attachMentions } from "./agent/mentions";
 import { systemPrompt, workspaceRules } from "./agent/prompt";
-import { newId, Task, type TaskDeps } from "./agent/task";
+import { newId, Task, titleFrom, type TaskDeps } from "./agent/task";
 import type { Hub } from "./agent/tools";
 import { organisationBackend } from "./backend/organisation";
 import { personalBackend, serviceUrl, type PersonalConnection } from "./backend/personal";
@@ -18,7 +19,10 @@ import { cleanThresholds, type BudgetView } from "./budget";
 import { History } from "./history";
 import { DiffContent, VsHost } from "./host";
 import { normalizeUrl, PosterraError, type ActionCheck } from "./posterra";
-import type { AutoApprove, Connection, FromPanel, IdeConfig, Item, Mode, PanelState, ToPanel } from "./protocol";
+import type { AutoApprove, Connection, FromPanel, IdeConfig, Item, Level, Mode, PanelState, Role, SkillCard, ToPanel } from "./protocol";
+import { LEVELS } from "./skills/levels";
+import { activate, changedFiles, gitChanges, loadSkills, skillFolders, toCard, type Skill } from "./skills/load";
+import { failingTests } from "./skills/match";
 
 const KEY_SECRET = "posterra.key";
 const PERSONAL_KEY_SECRET = "posterra.personal.key";
@@ -29,6 +33,18 @@ const MODEL_STATE = "posterra.model";
 const KIND_STATE = "posterra.connectionKind";
 /** The personal service: { provider, baseUrl }. */
 const PERSONAL_STATE = "posterra.personal";
+/** Built-in skills in the order the panel shows them. */
+const BUILT_IN_ORDER = [
+  "explain-code",
+  "find-where",
+  "fix-failing-test",
+  "write-tests",
+  "add-small-feature",
+  "clean-up-file",
+  "review-my-changes",
+  "write-commit-message",
+];
+const SOURCE_ORDER = ["organisation", "repository", "user", "built-in"];
 
 function settings() {
   return vscode.workspace.getConfiguration("posterra");
@@ -49,6 +65,11 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
   private saveTimer: NodeJS.Timeout | undefined;
   private stateTimer: NodeJS.Timeout | undefined;
   private fileCache: { at: number; files: string[] } | null = null;
+  private skills: Skill[] = [];
+  private skillCards: SkillCard[] = [];
+  private skillProblems: string[] = [];
+  private skillsAt = 0;
+  private skillsTimer: NodeJS.Timeout | undefined;
   private readonly backends: Record<BackendKind, Backend>;
   private readonly history: History;
   private readonly host: VsHost;
@@ -103,12 +124,20 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
         if (e.key === KEY_SECRET || e.key === PERSONAL_KEY_SECRET) void this.refresh(true);
       }),
     );
+    // Repository skills: reload when one changes. The developer's own reload when the panel shows.
+    const watcher = vscode.workspace.createFileSystemWatcher("**/{.posterra,.claude}/skills/**");
+    const reload = () => {
+      clearTimeout(this.skillsTimer);
+      this.skillsTimer = setTimeout(() => void this.loadSkills(true), 500);
+    };
+    this.disposables.push(watcher, watcher.onDidCreate(reload), watcher.onDidChange(reload), watcher.onDidDelete(reload));
   }
 
   dispose(): void {
     clearTimeout(this.timer);
     clearTimeout(this.saveTimer);
     clearTimeout(this.stateTimer);
+    clearTimeout(this.skillsTimer);
     this.task?.cancel();
     for (const d of this.disposables) d.dispose();
   }
@@ -116,6 +145,7 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
   // ---------------------------------------------------------------- connection
 
   async start(): Promise<void> {
+    void this.loadSkills(true);
     await this.refresh(true);
   }
 
@@ -394,14 +424,28 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
     return (this.config?.models ?? []).filter((m) => m.type === "chat");
   }
 
-  /** The alias for a mode: the developer's pick, else the admin's default for that role. */
-  private model(mode: Mode): string {
+  /**
+   * The alias for a role: for plan and act, the developer's pick under
+   * Advanced, else the default for that role (the admin's, or in personal
+   * mode the catalog's pick). Fast has no picker: its default, else act's.
+   */
+  private model(role: Role): string {
     const chat = this.chatModels().map((m) => m.alias);
-    const picked = this.ctx.globalState.get<string>(`${MODEL_STATE}.${mode}`, "");
+    if (role === "fast") {
+      const fast = this.config?.defaults.fast;
+      return fast && chat.includes(fast) ? fast : this.model("act");
+    }
+    const picked = this.ctx.globalState.get<string>(`${MODEL_STATE}.${role}`, "");
     if (picked && chat.includes(picked)) return picked;
-    const fallback = mode === "plan" ? this.config?.defaults.plan : this.config?.defaults.act;
+    const fallback = role === "plan" ? this.config?.defaults.plan : this.config?.defaults.act;
     if (fallback && chat.includes(fallback)) return fallback;
     return chat[0] ?? "";
+  }
+
+  /** The developer's guidance level (posterra.guidanceLevel). */
+  private level(): Level {
+    const v = settings().get<string>("guidanceLevel", "guided");
+    return (LEVELS as readonly string[]).includes(v) ? (v as Level) : "guided";
   }
 
   private budget(): BudgetView {
@@ -421,10 +465,13 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
       // Through the current backend at call time, so a task survives switching.
       models: { chat: (req) => this.backend.models.chat(req) },
       mode: () => this.mode(),
-      model: (m) => this.model(m),
+      model: (role) => this.model(role),
+      level: () => this.level(),
       maxRequests: () => settings().get<number>("maxRequestsPerTask", 50),
-      systemPrompt: async (mode) =>
+      systemPrompt: async (mode, scope) =>
         systemPrompt({
+          level: scope.level,
+          skill: scope.skill,
           mode,
           root: this.host.root,
           workspace: this.host.workspace,
@@ -481,8 +528,10 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
       if (!this.config) return;
     }
     if (this.task?.running) return;
+    const fresh = !this.task;
     const task = (this.task ??= this.newTask());
     this.screen = "chat";
+    if (fresh) await this.planFirst(task);
     const { context, files } = await attachMentions(this.host.root, trimmed);
     const done = task.run(trimmed, context, files);
     this.pushState();
@@ -492,16 +541,171 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
     if (this.kind() === "organisation") setTimeout(() => void this.refresh(), 4000);
   }
 
-  private async mentions(query: string): Promise<string[]> {
+  /** Guided starts a task that may change things in Plan mode, so a plan comes first. */
+  private async planFirst(task: Task): Promise<void> {
+    if (task.level() === "guided" && !task.skill?.readOnly && this.mode() !== "plan") {
+      await this.ctx.globalState.update(MODE_STATE, "plan");
+    }
+  }
+
+  // ---------------------------------------------------------------- skills
+
+  private async workspaceFiles(): Promise<string[]> {
     const root = this.host.root;
     if (!root) return [];
     if (!this.fileCache || Date.now() - this.fileCache.at > 30_000) {
       const { files } = await listFiles(root, ".", true, 20_000);
       this.fileCache = { at: Date.now(), files };
     }
+    return this.fileCache.files;
+  }
+
+  /** Reads the skills again (at most every 10 s unless forced) and the cards the panel shows. */
+  private async loadSkills(force = false): Promise<void> {
+    if (!force && Date.now() - this.skillsAt < 10_000) return;
+    this.skillsAt = Date.now();
+    const folders = skillFolders({
+      builtIn: vscode.Uri.joinPath(this.ctx.extensionUri, "skills").fsPath,
+      root: this.host.root,
+      home: os.homedir(),
+    });
+    const { skills, problems } = await loadSkills(folders);
+    const files = skills.some((s) => s.settings.match.length) ? await this.workspaceFiles().catch(() => []) : [];
+    const matched = (s: Skill) => s.settings.match.some((g) => {
+      const re = globToRegExp(g);
+      return files.some((f) => re.test(f));
+    });
+    const rank = (s: Skill) => {
+      const i = BUILT_IN_ORDER.indexOf(s.name);
+      return SOURCE_ORDER.indexOf(s.source) * 1000 + (i >= 0 ? i : 500);
+    };
+    const cards = skills.map((s) => ({ skill: s, card: toCard(s, matched(s)) }));
+    cards.sort((a, b) => Number(b.card.matched) - Number(a.card.matched) || rank(a.skill) - rank(b.skill) || a.skill.name.localeCompare(b.skill.name));
+    this.skills = cards.map((c) => c.skill);
+    this.skillCards = cards.map((c) => c.card);
+    this.skillProblems = problems;
+    this.pushState();
+  }
+
+  /** Choices for a skill's questions that come from the editor, Git or earlier test runs. */
+  private async skillChoices(name: string): Promise<Record<string, { label: string; value: string }[]>> {
+    const skill = this.skills.find((s) => s.name === name);
+    const out: Record<string, { label: string; value: string }[]> = {};
+    if (!skill) return out;
+    const root = this.host.root;
+    const rel = (abs: string) => {
+      const r = path.relative(root, abs);
+      return r && !r.startsWith("..") && !path.isAbsolute(r) ? r.split(path.sep).join("/") : null;
+    };
+    for (const q of skill.settings.ask) {
+      if (q.choices.length) {
+        out[q.id] = q.choices.map((c) => ({ label: c, value: c }));
+        continue;
+      }
+      if (q.from === "open-files" && root) {
+        const list: { label: string; value: string }[] = [];
+        const editor = vscode.window.activeTextEditor;
+        const active = editor?.document.uri.scheme === "file" ? rel(editor.document.uri.fsPath) : null;
+        if (editor && active && !editor.selection.isEmpty) {
+          const sel = editor.selection;
+          const end = sel.end.character === 0 && sel.end.line > sel.start.line ? sel.end.line : sel.end.line + 1;
+          list.push({ label: `Selected lines ${sel.start.line + 1}–${end} in ${active}`, value: `@${active}:${sel.start.line + 1}-${end}` });
+        }
+        const tabs = vscode.window.tabGroups.all.flatMap((g) => g.tabs);
+        const paths = [active, ...tabs.map((t) => (t.input instanceof vscode.TabInputText && t.input.uri.scheme === "file" ? rel(t.input.uri.fsPath) : null))];
+        for (const p of paths) {
+          if (p && !list.some((c) => c.value === `@${p}`)) list.push({ label: p, value: `@${p}` });
+        }
+        out[q.id] = list.slice(0, 10);
+      } else if (q.from === "changed-files") {
+        out[q.id] = (await changedFiles(root)).slice(0, 10).map((p) => ({ label: p, value: `@${p}` }));
+      } else if (q.from === "failing-tests") {
+        const outputs: string[] = [];
+        const collect = (items: Item[]) => {
+          for (const i of [...items].reverse()) if (i.kind === "tool" && i.tool === "execute_command" && i.output) outputs.push(i.output);
+        };
+        if (this.task) collect(this.task.items);
+        for (const h of this.history.list().slice(0, 3)) {
+          if (h.id === this.task?.id) continue;
+          const saved = await this.history.load(h.id);
+          if (saved) collect(saved.items);
+        }
+        out[q.id] = failingTests(outputs).map((t) => ({ label: t, value: t }));
+      }
+    }
+    return out;
+  }
+
+  /** Starts a new task with a skill: its questions answered, its level and roles applied. */
+  private async runSkill(name: string, answers: Record<string, string>, text: string): Promise<void> {
+    if (this.task?.running || this.connection.state === "switched-off") return;
+    const skill = this.skills.find((s) => s.name === name);
+    if (!skill) {
+      void vscode.window.showWarningMessage("That skill is no longer available.");
+      return this.loadSkills(true);
+    }
+    if (!this.config) {
+      await this.refresh(true);
+      if (!this.config) return;
+    }
+    const missing = skill.settings.ask.filter((q) => !q.optional && !answers[q.id]?.trim());
+    if (missing.length) {
+      void vscode.window.showWarningMessage(`Answer "${missing[0].question}" to start ${skill.settings.title}.`);
+      return;
+    }
+    let active;
+    try {
+      active = await activate(skill);
+    } catch (err) {
+      void vscode.window.showErrorMessage(err instanceof Error ? err.message : String(err));
+      return this.loadSkills(true);
+    }
+    if (this.task) void this.history.save(this.task.save());
+    const task = this.newTask();
+    task.skill = active;
+    this.task = task;
+    this.screen = "chat";
+    await this.planFirst(task);
+    const lines = [active.title];
+    for (const q of skill.settings.ask) {
+      const a = answers[q.id]?.trim();
+      if (a) lines.push(`${q.question} ${a}`);
+    }
+    if (text.trim()) lines.push(text.trim());
+    const message = lines.join("\n");
+    const first = skill.settings.ask.map((q) => answers[q.id]?.trim()).find(Boolean);
+    task.title = titleFrom(first ? `${active.title}: ${first.replace(/^@/, "")}` : active.title);
+    let { context, files } = await attachMentions(this.host.root, message);
+    if (skill.settings.attach.includes("git-diff")) {
+      const changes = await this.readChanges();
+      context = `${context ? `${context}\n\n` : ""}<uncommitted-changes>\n${changes}\n</uncommitted-changes>`;
+    }
+    const done = task.run(message, context, files);
+    this.pushState();
+    await done;
+    void this.history.save(task.save());
+    if (this.kind() === "organisation") setTimeout(() => void this.refresh(), 4000);
+  }
+
+  /** The uncommitted changes, if the organisation's policies allow reading them. */
+  private async readChanges(): Promise<string> {
+    if (this.config?.actions.check) {
+      try {
+        const r = await this.check({ kind: "command", command: "git diff HEAD", workspace: this.host.workspace });
+        if (r.decision === "deny") return `Posterra's policy didn't allow reading the changes: ${r.reasons.join(" ")}`;
+      } catch (err) {
+        return `The changes couldn't be read: ${err instanceof Error ? err.message : String(err)}`;
+      }
+    }
+    return gitChanges(this.host.root);
+  }
+
+  private async mentions(query: string): Promise<string[]> {
+    if (!this.host.root) return [];
+    const all = await this.workspaceFiles();
     const q = query.toLowerCase();
     const scored: [number, string][] = [];
-    for (const f of this.fileCache.files) {
+    for (const f of all) {
       const lower = f.toLowerCase();
       const base = lower.slice(lower.lastIndexOf("/") + 1);
       let score = -1;
@@ -558,7 +762,10 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
     view.webview.html = this.html(view.webview);
     view.webview.onDidReceiveMessage((m: FromPanel) => void this.onMessage(m), null, this.disposables);
     view.onDidChangeVisibility(() => {
-      if (view.visible) this.pushState(true);
+      if (view.visible) {
+        this.pushState(true);
+        void this.loadSkills();
+      }
     });
   }
 
@@ -601,6 +808,9 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
       models: this.chatModels(),
       mode,
       model: { plan: this.model("plan"), act: this.model("act") },
+      level: this.level(),
+      skills: this.skillCards,
+      skillProblems: this.skillProblems,
       defaults: { plan: this.config?.defaults.plan ?? "", act: this.config?.defaults.act ?? "" },
       autoApprove: this.autoApprove(),
       hubTools: this.hub?.tools.length ?? 0,
@@ -663,6 +873,7 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
   private async onMessage(m: FromPanel): Promise<void> {
     switch (m.type) {
       case "ready":
+        void this.loadSkills();
         this.pushState(true);
         if (this.connection.state === "signed-out" && !this.refreshing) void this.refresh();
         return;
@@ -757,7 +968,16 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
         await vscode.commands.executeCommand("workbench.action.openSettings", "@ext:posterra.posterra-code");
         return;
       case "refresh":
+        void this.loadSkills(true);
         return this.refresh(true);
+      case "setLevel":
+        if ((LEVELS as readonly string[]).includes(m.level)) await settings().update("guidanceLevel", m.level, vscode.ConfigurationTarget.Global);
+        return this.pushState();
+      case "skillChoices":
+        this.post({ type: "skillChoices", seq: m.seq, choices: await this.skillChoices(m.name) });
+        return;
+      case "runSkill":
+        return this.runSkill(m.name, m.answers ?? {}, m.text ?? "");
     }
   }
 
