@@ -264,7 +264,8 @@ export class Tools {
     if (this.host.checksOn()) {
       item.status = "checking";
       ctx.emit(item);
-      const r = await this.host.check({ ...action, workspace: this.host.workspace });
+      // auto: whether it would go ahead without asking, so Posterra can hold it to the organisation's level.
+      const r = await this.host.check({ ...action, workspace: this.host.workspace, auto: autoOk });
       if (r.decision === "deny") {
         item.status = "blocked";
         item.policy = r.reasons.length ? r.reasons : ["A Posterra policy blocked this action."];

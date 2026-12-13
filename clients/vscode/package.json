@@ -2,7 +2,7 @@
   "name": "posterra-code",
   "displayName": "Posterra Code",
   "description": "A guided coding agent with ready-made skills. Works through your organisation's Posterra (one Posterra key, with your budget, rules and policies) or with your own Anthropic, OpenAI or Gemini key.",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "publisher": "posterra",
   "license": "Apache-2.0",
   "private": true,

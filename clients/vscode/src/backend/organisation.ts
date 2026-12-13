@@ -87,5 +87,6 @@ export function organisationBackend(o: OrganisationOptions): Backend {
     checks: { check: (action, fail) => api.check(action, fail) },
     spend: new ReportedSpend(),
     tools,
+    orgSkill: (name) => api.skill(name),
   };
 }

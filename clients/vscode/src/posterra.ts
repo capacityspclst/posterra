@@ -2,6 +2,7 @@
 // Posterra key. No Node or VS Code imports, so tests can run it with a fake fetch.
 
 import type { IdeConfig } from "./protocol";
+import type { OrgSkillFiles } from "./skills/org";
 
 export const CLIENT_NAME = "posterra-vscode";
 
@@ -27,6 +28,8 @@ export interface ActionCheck {
   arguments?: string;
   url?: string;
   workspace?: string;
+  /** Would the agent go ahead without asking the developer? The organisation's guidance level is enforced on it. */
+  auto?: boolean;
 }
 
 export interface CheckResult {
@@ -129,6 +132,15 @@ export class Posterra {
     if (!body || !Array.isArray(body.models) || !body.gateway) {
       throw new PosterraError("bad-response", "Posterra's answer wasn't a coding agent setup.");
     }
+    return body;
+  }
+
+  /** An organisation skill's files (the live version the developer's groups may use). */
+  async skill(name: string): Promise<OrgSkillFiles> {
+    const res = await this.request(`/api/ide/skills/${encodeURIComponent(name)}`, {}, 30_000);
+    if (!res.ok) throw new PosterraError("bad-response", (await detail(res)) || `Posterra answered ${res.status}.`, res.status);
+    const body = (await res.json()) as OrgSkillFiles;
+    if (!body || typeof body.sha256 !== "string" || !Array.isArray(body.files)) throw new PosterraError("bad-response", "Posterra's answer wasn't a skill.");
     return body;
   }
 
