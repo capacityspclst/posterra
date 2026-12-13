@@ -262,6 +262,12 @@ export class Task {
             });
             continue;
           }
+          if (turn.content.trim() && planless) {
+            // Asked once already: show the answer as the plan, so the developer can approve it.
+            const last = [...this.items].reverse().find((i) => i.kind === "assistant");
+            this.emit({ id: last?.id ?? newId("p"), kind: "plan", text: turn.content.trim() });
+            break;
+          }
           if (turn.content.trim()) break; // a plain answer ends the turn
           if (nudges++ < 2) {
             this.messages.push({

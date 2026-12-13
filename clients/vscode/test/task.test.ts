@@ -433,6 +433,13 @@ test("a skill that makes changes is asked once for a plan it can have approved",
   await h.task.run("Fix a failing test");
   assert.ok(h.items().some((i) => i.kind === "plan"));
   assert.match(String(h.requests[1].messages.at(-1)?.content), /call present_plan/);
+  // Asked and still answering in text: the answer becomes the plan card.
+  const stubborn = harness([say("Use + in add."), say("1. Use + in add.\n2. Run the tests.")], { mode: "plan", skill: SKILL });
+  await stubborn.task.run("Fix a failing test");
+  const plans = stubborn.items().filter((i) => i.kind === "plan");
+  assert.equal(plans.length, 1);
+  assert.match((plans[0] as { text: string }).text, /^1\. Use \+ in add\./);
+  assert.ok(!stubborn.items().some((i) => i.kind === "assistant" && i.text.startsWith("1. Use +")));
   // Without a skill, a plain answer in Plan mode ends the turn.
   const free = harness([say("It adds two numbers.")], { mode: "plan" });
   await free.task.run("What does add do?");
