@@ -6,8 +6,8 @@ import * as path from "node:path";
 import { test } from "node:test";
 import { toolSpecs, type Hub } from "../src/agent/tools";
 import type { SkillCard } from "../src/protocol";
-import { cardText, minLevel, parsePosterraYaml, parseSkillMd, validateMeta } from "../src/skills/format";
-import { allowed, isSafeCommand, mayDo } from "../src/skills/levels";
+import { cardText, parsePosterraYaml, parseSkillMd, validateMeta } from "../src/skills/format";
+import { allowed, isSafeCommand, mayDo, minLevel } from "../src/skills/levels";
 import { activate, changedFiles, gitChanges, loadSkills, skillFolders, toCard } from "../src/skills/load";
 import { failingTests, suggestSkill } from "../src/skills/match";
 

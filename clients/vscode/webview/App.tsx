@@ -2,9 +2,12 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { money, type BudgetView } from "../src/budget";
-import type { AutoApprove, Item, ModelInfo, PanelState } from "../src/protocol";
+import type { AutoApprove, Item, Level, ModelInfo, PanelState } from "../src/protocol";
+import { allowed, LEVEL_NAMES, LEVEL_SUMMARY, LEVELS } from "../src/skills/levels";
+import { suggestSkill } from "../src/skills/match";
 import { Icon, Mark } from "./icons";
 import { ItemView } from "./items";
+import { SkillCards, SkillForm, SuggestionBar, type Picked } from "./skills";
 import { post, save, saved } from "./vscode";
 
 const LEVEL_TEXT: Record<BudgetView["level"], string> = {
@@ -170,24 +173,22 @@ function Welcome({ state }: { state: PanelState }) {
   );
 }
 
-function Empty({ state }: { state: PanelState }) {
+function Empty({ state, picked, onPick }: { state: PanelState; picked: Picked | null; onPick: (p: Picked | null) => void }) {
+  if (picked) {
+    return (
+      <div className="empty">
+        <SkillForm state={state} picked={picked} onBack={() => onPick(null)} />
+      </div>
+    );
+  }
   const act = state.models.find((m) => m.alias === state.model.act);
   const plan = state.models.find((m) => m.alias === state.model.plan);
-  const ideas = ["Explain how this project is organised", "Find and fix the failing tests", "Add tests for the code I have open"];
   return (
     <div className="empty">
-      <h2>What should we work on{state.workspace ? ` in ${state.workspace}` : ""}?</h2>
-      {!state.workspace && <p className="muted">Open a folder so the agent can read and change your code.</p>}
-      <div className="ideas">
-        {ideas.map((i) => (
-          <button type="button" key={i} className="idea" onClick={() => post({ type: "send", text: i })}>
-            {i}
-          </button>
-        ))}
-      </div>
+      <SkillCards state={state} onPick={onPick} />
       <ul className="facts">
         <li>
-          <strong>Plan</strong> uses <code>{plan?.alias ?? "—"}</code> to explore and propose. <strong>Act</strong> uses <code>{act?.alias ?? "—"}</code> to change files and run commands.
+          {Icon.spark()} Each step uses a model picked for it: <code>{plan?.alias ?? "—"}</code> plans, <code>{act?.alias ?? "—"}</code> makes changes.
         </li>
         {state.personal ? (
           <li>
@@ -207,7 +208,7 @@ function Empty({ state }: { state: PanelState }) {
           </li>
         )}
         <li>
-          Type <code>@</code> to attach a file. Select code and press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd> to add it.
+          Or describe what you want below. Type <code>@</code> to attach a file.
         </li>
       </ul>
     </div>
@@ -235,6 +236,9 @@ function TaskBar({ state }: { state: PanelState }) {
             {compact(t.contextTokens)}/{compact(t.contextWindow!)}
           </span>
         )}
+        <span className="level-pill" title={`${LEVEL_NAMES[t.level]}: ${LEVEL_SUMMARY[t.level]}`}>
+          {LEVEL_NAMES[t.level]}
+        </span>
         <span title="This task's spend, worked out from tokens and the model's price">{money(t.cost)}</span>
         {t.canUndo && (
           <button type="button" className="icon-btn" title="Undo this task's file changes" aria-label="Undo this task's file changes" onClick={() => post({ type: "undoTask" })}>
@@ -272,23 +276,77 @@ const AUTO: [keyof AutoApprove, string][] = [
   ["connectorReads", "Connector look-ups"],
 ];
 
-function AutoApproveBar({ value }: { value: AutoApprove }) {
+/** What runs without asking at this level, in a few words. */
+function runsAlone(level: Level, value: AutoApprove): string {
+  const a = allowed(level, value);
+  const on: string[] = [];
+  if (value.readFiles) on.push("reading files");
+  if (a.autoEdits) on.push("edits");
+  if (a.autoCommands === "all") on.push("commands");
+  else if (a.autoCommands === "safe") on.push("tests");
+  if (value.connectorReads) on.push("look-ups");
+  return on.length ? on.join(", ") : "nothing";
+}
+
+function Advanced({ state }: { state: PanelState }) {
   const [open, setOpen] = useState(false);
-  const on = AUTO.filter(([k]) => value[k]).map(([, l]) => l);
+  const value = state.autoApprove;
+  const level = state.task?.level ?? state.level;
+  const expert = level === "expert";
+  const chat = state.models;
   return (
     <div className="auto">
       <button type="button" className="link small auto-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Icon.chevron open={open} /> Runs without asking: {on.length ? on.join(", ") : "nothing"}
+        <Icon.chevron open={open} /> Runs without asking: {runsAlone(level, value)} · Advanced
       </button>
       {open && (
-        <div className="auto-list">
-          {AUTO.map(([k, l]) => (
-            <label key={k}>
-              <input type="checkbox" checked={value[k]} onChange={(e) => post({ type: "setAutoApprove", key: k, value: e.target.checked })} />
-              {l}
-            </label>
-          ))}
-          <div className="muted small">Policies still check every action. Anything outside the workspace always asks.</div>
+        <div className="advanced">
+          <div className="adv-models">
+            {(["plan", "act"] as const).map((m) => {
+              const alias = state.model[m];
+              const current = chat.find((x) => x.alias === alias);
+              return (
+                <label key={m}>
+                  <span>{m === "plan" ? "Planning model" : "Model for changes"}</span>
+                  <select
+                    className="model"
+                    value={alias}
+                    title={modelTitle(current)}
+                    onChange={(e) => post({ type: "setModel", mode: m, alias: e.target.value })}
+                  >
+                    {chat.length === 0 && <option value="">No chat models on your key</option>}
+                    {chat.map((x) => (
+                      <option key={x.alias} value={x.alias}>
+                        {modelLabel(x, x.alias === state.defaults[m])}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              );
+            })}
+            <div className="muted small">Skills can ask for a different model for a step. The panel says which one each step used.</div>
+          </div>
+          <div className="auto-list">
+            {AUTO.map(([k, l]) => {
+              const capped = !expert && (k === "editFiles" || k === "commands");
+              return (
+                <label key={k} className={capped ? "capped" : ""} title={capped ? `Not at ${LEVEL_NAMES[level]}` : undefined}>
+                  <input
+                    type="checkbox"
+                    checked={value[k]}
+                    disabled={capped}
+                    onChange={(e) => post({ type: "setAutoApprove", key: k, value: e.target.checked })}
+                  />
+                  {l}
+                </label>
+              );
+            })}
+            <div className="muted small">
+              {expert
+                ? "Risky commands still ask. Policies still check every action. Anything outside the workspace always asks."
+                : `At ${LEVEL_NAMES[level]}, you review every change${level === "standard" ? ", and only tests and safe commands run on their own" : " and every command asks"}. Choose Expert to use your own settings.`}
+            </div>
+          </div>
         </div>
       )}
     </div>
@@ -299,8 +357,9 @@ interface Draft {
   draft: string;
 }
 
-function Composer({ state }: { state: PanelState }) {
+function Composer({ state, picked, onPick }: { state: PanelState; picked: Picked | null; onPick: (p: Picked | null) => void }) {
   const [text, setText] = useState(() => saved<Draft>().draft ?? "");
+  const [dismissed, setDismissed] = useState("");
   const [mentions, setMentions] = useState<{ query: string; start: number; paths: string[]; active: number } | null>(null);
   const seq = useRef(0);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -405,18 +464,29 @@ function Composer({ state }: { state: PanelState }) {
           ? "The agent is working…"
           : t
             ? "Reply, or ask for more…"
+            : picked
+              ? "Or describe a different task…"
             : state.mode === "plan"
               ? "Describe the task. The agent explores and proposes a plan."
               : "Describe the task. Type @ to attach files.";
 
-  const chat = state.models;
-  const alias = state.model[state.mode];
-  const current = chat.find((m) => m.alias === alias);
-  const defaultFor = state.defaults[state.mode];
+  const current = state.models.find((m) => m.alias === state.model[state.mode]);
+  const suggestion = !t && !picked && text.trim().length >= 8 ? suggestSkill(text, state.skills) : null;
+  const shown = suggestion && suggestion.skill.name !== dismissed ? suggestion : null;
 
   return (
     <div className="composer">
-      <AutoApproveBar value={state.autoApprove} />
+      {shown && (
+        <SuggestionBar
+          suggestion={shown}
+          onUse={() => {
+            onPick({ name: shown.skill.name, note: text.trim() });
+            setText("");
+          }}
+          onDismiss={() => setDismissed(shown.skill.name)}
+        />
+      )}
+      <Advanced state={state} />
       <div className={`input-wrap${busy ? " busy" : ""}`}>
         {mentions && mentions.paths.length > 0 && (
           <ul className="mentions" role="listbox" aria-label="Files">
@@ -466,20 +536,16 @@ function Composer({ state }: { state: PanelState }) {
               </button>
             ))}
           </div>
-          <select
-            className="model"
-            value={alias}
-            aria-label={`Model for ${state.mode === "plan" ? "Plan" : "Act"} mode`}
-            title={modelTitle(current)}
-            onChange={(e) => post({ type: "setModel", mode: state.mode, alias: e.target.value })}
-          >
-            {chat.length === 0 && <option value="">No chat models on your key</option>}
-            {chat.map((m) => (
-              <option key={m.alias} value={m.alias}>
-                {modelLabel(m, m.alias === defaultFor)}
-              </option>
-            ))}
-          </select>
+          <label className="level-select" title={`${LEVEL_NAMES[state.level]}: ${LEVEL_SUMMARY[state.level]}`}>
+            {Icon.level()}
+            <select value={state.level} aria-label="Guidance level" onChange={(e) => post({ type: "setLevel", level: e.target.value as Level })}>
+              {LEVELS.map((l) => (
+                <option key={l} value={l}>
+                  {LEVEL_NAMES[l]}
+                </option>
+              ))}
+            </select>
+          </label>
           <span className="grow" />
           {running ? (
             <button type="button" className="btn stop" onClick={() => post({ type: "cancel" })} title="Stop the agent">
@@ -580,7 +646,21 @@ function Conversation({ state }: { state: PanelState }) {
   );
 }
 
+interface PickedDraft {
+  picked: Picked | null;
+}
+
 export function App({ state }: { state: PanelState | null }) {
+  const [picked, setPickedState] = useState<Picked | null>(() => saved<PickedDraft>().picked ?? null);
+  const setPicked = (p: Picked | null) => {
+    setPickedState(p);
+    save<PickedDraft>({ picked: p });
+  };
+  const hasTask = Boolean(state?.task);
+  useEffect(() => {
+    // A task started (from the form or the chat box): the form is done.
+    if (hasTask && picked) setPicked(null);
+  }, [hasTask]);
   if (!state) return <div className="loading">Loading…</div>;
   const c = state.connection;
   const signedIn = c.state === "ready" || c.state === "offline" || c.state === "switched-off";
@@ -600,9 +680,9 @@ export function App({ state }: { state: PanelState | null }) {
               <Conversation state={state} />
             </>
           ) : (
-            <Empty state={state} />
+            <Empty state={state} picked={picked} onPick={setPicked} />
           )}
-          <Composer state={state} />
+          <Composer state={state} picked={picked} onPick={setPicked} />
         </>
       )}
     </div>

@@ -3,7 +3,7 @@
 import type { ModelClient } from "../backend/types";
 import { estimateTokens, ModelError, type ChatMessage, type Turn } from "../llm";
 import type { IdeConfig, Item, Level, Mode, ModelInfo, Role, TaskView } from "../protocol";
-import { minLevel } from "../skills/format";
+import { minLevel } from "../skills/levels";
 import type { ActiveSkill } from "../skills/load";
 import { Tools, toolSpecs, type Host, type ToolScope } from "./tools";
 
@@ -215,7 +215,7 @@ export class Task {
   /** Adds the developer's message and runs the agent until it finishes its turn. */
   async run(text: string, context = "", files: string[] = []): Promise<void> {
     if (this.running) return;
-    if (!this.messages.some((m) => m.role === "user")) this.title = titleFrom(text);
+    if (!this.messages.some((m) => m.role === "user") && this.title === "New task") this.title = titleFrom(text);
     this.emit({ id: newId("u"), kind: "user", text, files: files.length ? files : undefined });
     this.messages.push({ role: "user", content: context ? `${text}\n\n${context}` : text });
     await this.loop();

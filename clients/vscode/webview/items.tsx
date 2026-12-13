@@ -41,7 +41,7 @@ function approveLabel(item: ToolItem): string {
 
 function why(item: ToolItem): string {
   if (item.outside) return "It's outside your workspace folder.";
-  if (item.tool === "execute_command") return "Commands ask first. You can let them run on their own below the chat.";
+  if (item.tool === "execute_command") return "Commands ask first at your guidance level, so you can check each one.";
   if (item.tool === "write_to_file" || item.tool === "replace_in_file") return "Changes ask first. The proposed change is open in a diff.";
   if (item.changes) return "This connector tool makes changes in another system.";
   return "";
@@ -86,6 +86,7 @@ export function ToolRow({ item, latest }: { item: ToolItem; latest: boolean }) {
           {STATUS[item.status]}
         </span>
       </div>
+      {item.why && <div className="tool-why">{item.why}</div>}
       {item.outside && item.status !== "done" && <div className="tool-note warn-text">{Icon.warn()} Outside the workspace</div>}
       {item.note && item.status !== "blocked" && <div className="tool-note">{item.status === "denied" ? `Your note: ${item.note}` : item.note}</div>}
       {item.policy && (
@@ -239,5 +240,11 @@ export function ItemView({ item, latest, mode, running }: { item: Item; latest: 
       );
     case "notice":
       return <div className="notice">{item.text}</div>;
+    case "step":
+      return (
+        <div className="step">
+          {Icon.spark()} <span>{item.text}</span>
+        </div>
+      );
   }
 }

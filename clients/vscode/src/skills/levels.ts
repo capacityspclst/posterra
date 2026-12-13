@@ -7,6 +7,13 @@
 
 import type { Level } from "../protocol";
 
+export const LEVELS: readonly Level[] = ["guided", "standard", "expert"];
+
+/** The lower of two levels, in the order guided < standard < expert. */
+export function minLevel(a: Level, b: Level): Level {
+  return LEVELS[Math.min(LEVELS.indexOf(a), LEVELS.indexOf(b))];
+}
+
 export const LEVEL_NAMES: Record<Level, string> = { guided: "Guided", standard: "Standard", expert: "Expert" };
 
 export const LEVEL_SUMMARY: Record<Level, string> = {

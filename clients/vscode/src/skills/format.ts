@@ -7,6 +7,7 @@
 
 import { parse as parseYaml } from "yaml";
 import type { AskSpec, ChoiceSource, Level, Role, SkillIcon } from "../protocol";
+import { LEVELS } from "./levels";
 
 /** The front-matter fields the standard allows; skills-ref rejects any other. */
 export const ALLOWED_FIELDS = new Set(["name", "description", "license", "allowed-tools", "metadata", "compatibility"]);
@@ -14,7 +15,6 @@ const MAX_NAME = 64;
 const MAX_DESCRIPTION = 1024;
 const MAX_COMPATIBILITY = 500;
 
-export const LEVELS: readonly Level[] = ["guided", "standard", "expert"];
 const ROLES: readonly Role[] = ["plan", "act", "fast"];
 const CHOICE_SOURCES: readonly ChoiceSource[] = ["failing-tests", "open-files", "changed-files"];
 const ICONS: readonly SkillIcon[] = ["book", "search", "beaker", "wrench", "plus", "sparkle", "eye", "commit"];
@@ -214,11 +214,6 @@ export function parsePosterraYaml(text: string, name: string): { settings: Poste
     }
   }
   return { settings, errors };
-}
-
-/** Prefer the level lower in the order guided < standard < expert. */
-export function minLevel(a: Level, b: Level): Level {
-  return LEVELS[Math.min(LEVELS.indexOf(a), LEVELS.indexOf(b))];
 }
 
 /** The first sentence of a description, for a card. */

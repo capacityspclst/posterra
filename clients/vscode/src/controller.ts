@@ -9,7 +9,7 @@ import * as vscode from "vscode";
 import { globToRegExp, listFiles, resolvePath } from "./agent/files";
 import { attachMentions } from "./agent/mentions";
 import { systemPrompt, workspaceRules } from "./agent/prompt";
-import { newId, Task, type TaskDeps } from "./agent/task";
+import { newId, Task, titleFrom, type TaskDeps } from "./agent/task";
 import type { Hub } from "./agent/tools";
 import { organisationBackend } from "./backend/organisation";
 import { personalBackend, serviceUrl, type PersonalConnection } from "./backend/personal";
@@ -20,7 +20,7 @@ import { History } from "./history";
 import { DiffContent, VsHost } from "./host";
 import { normalizeUrl, PosterraError, type ActionCheck } from "./posterra";
 import type { AutoApprove, Connection, FromPanel, IdeConfig, Item, Level, Mode, PanelState, Role, SkillCard, ToPanel } from "./protocol";
-import { LEVELS } from "./skills/format";
+import { LEVELS } from "./skills/levels";
 import { activate, changedFiles, gitChanges, loadSkills, skillFolders, toCard, type Skill } from "./skills/load";
 import { failingTests } from "./skills/match";
 
@@ -673,6 +673,8 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
     }
     if (text.trim()) lines.push(text.trim());
     const message = lines.join("\n");
+    const first = skill.settings.ask.map((q) => answers[q.id]?.trim()).find(Boolean);
+    task.title = titleFrom(first ? `${active.title}: ${first.replace(/^@/, "")}` : active.title);
     let { context, files } = await attachMentions(this.host.root, message);
     if (skill.settings.attach.includes("git-diff")) {
       const changes = await this.readChanges();
