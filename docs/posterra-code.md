@@ -216,7 +216,14 @@ Every request to Posterra carries `X-Posterra-Client: posterra-vscode/<version>`
 
 ## Install
 
-The extension isn't on a marketplace yet. Build the VSIX from the repository with Node.js 22:
+The extension isn't on a marketplace yet. Each version is on the repository's [Releases](https://github.com/capacityspclst/posterra/releases) page as **Posterra Code <version>**, built from `main` by the release workflow:
+
+1. Download `posterra-code-<version>.vsix` from the newest **Posterra Code** release.
+2. In VS Code, open **Extensions**, choose **…** → **Install from VSIX…** and pick the file. Or run `code --install-extension posterra-code-<version>.vsix`.
+
+To check the file, compare it with the `.sha256` beside it (`sha256sum -c posterra-code-<version>.vsix.sha256`), or check its build provenance with `gh attestation verify posterra-code-<version>.vsix -R capacityspclst/posterra`. A newer version installs over the old one the same way.
+
+To build it yourself instead, with Node.js 22:
 
 ```bash
 cd clients/vscode

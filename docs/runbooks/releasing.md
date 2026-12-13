@@ -54,3 +54,25 @@ Write the line for an admin, not a developer: what they can now do, and where. E
 ## Checking it
 
 `make up` builds the Platform API image with the new tag. In the console, the sidebar shows **Posterra 0.4.0**, and the Releases page marks 0.4.0 as **Running**.
+
+## Releasing Posterra Code
+
+Posterra Code, the VS Code extension in `clients/vscode`, has its own version and its own releases, separate from the platform's.
+
+1. **Bump the version** in `clients/vscode/package.json` and `package-lock.json` (`npm version 0.5.0 --no-git-tag-version` in `clients/vscode/`), with a line in `CHANGELOG.md`, and merge.
+2. **Get founder approval,** then tag the approved commit from `main`:
+
+   ```bash
+   git tag -a posterra-code-v0.5.0 -m "Posterra Code 0.5.0"
+   git push origin posterra-code-v0.5.0
+   ```
+
+3. **Check the publish.** The tag starts the **release Posterra Code** workflow (`.github/workflows/release-vscode.yml`). It checks that the tagged commit is in main and that the tag matches `package.json`, runs the type check, unit tests and skill validation, builds the VSIX, records build provenance, and creates a GitHub release named **Posterra Code 0.5.0** with `posterra-code-0.5.0.vsix` and its `.sha256`. The release is never marked **Latest**, so the platform release stays the repository's latest.
+
+The download address is fixed for each version, and The Bayes Group's site links to it:
+
+```
+https://github.com/capacityspclst/posterra/releases/download/posterra-code-v<version>/posterra-code-<version>.vsix
+```
+
+To check a download: `sha256sum -c posterra-code-<version>.vsix.sha256`, or `gh attestation verify posterra-code-<version>.vsix -R capacityspclst/posterra`.

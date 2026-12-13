@@ -18,6 +18,10 @@ No Posterra? Sign in with your own **Anthropic**, **OpenAI** or **Google Gemini*
 - **Context.** Type `@` to attach a file or folder, or select code and press **Ctrl+Alt+P** (**Cmd+Alt+P** on a Mac). The agent also reads `AGENTS.md` (or `.posterra/rules.md`) in your workspace.
 - **History and undo.** Past tasks are kept and can be reopened. **Undo** puts back every file a task changed.
 
+## Install
+
+Download `posterra-code-<version>.vsix` from the newest **Posterra Code** release on [GitHub](https://github.com/capacityspclst/posterra/releases). In VS Code, open **Extensions**, choose **…** → **Install from VSIX…** and pick the file. It needs VS Code 1.90 or later.
+
 ## Getting started
 
 With your organisation's Posterra:

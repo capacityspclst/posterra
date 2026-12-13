@@ -10,6 +10,7 @@ The Posterra Admin Console shows this history on its **Releases** page, and the 
 
 ### Added
 
+- **Posterra Code downloads.** Each version of the VS Code extension is published as its own GitHub release, **Posterra Code <version>**, with the VSIX, its SHA-256 and build provenance. Install it with **Install from VSIX…** in VS Code ([docs/posterra-code.md](docs/posterra-code.md#install)) (#75).
 - **Coding agents API.** Coding agents and IDE extensions read their setup from Posterra with the developer's coding-tools key, on the gateway's address: `GET /api/ide/config`. The setup covers the key's aliases and what each can do (context window, tool calling, vision, reasoning, price), the alias to use for planning, acting and quick calls, the organisation's rules for coding agents, and the budget left. Clients never see a vendor's model name ([docs/ide-api.md](docs/ide-api.md), ADR-0022).
 - **Policies on coding agent actions.** A new **Coding agent actions** point checks commands, file writes, MCP tools and web fetches that agents send to `POST /api/ide/actions/check`. Checked actions are kept, with secrets replaced, for replay. New templates: no risky commands, stay in the workspace, approved MCP servers only. Block secrets now applies here too.
 - **Agent checks for aliases.** Admins can test whether an alias can drive a coding agent: it must call a tool and then use the tool's result. Admins can also set an alias's capabilities when Posterra can't work them out.

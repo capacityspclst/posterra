@@ -1,0 +1,108 @@
+name: release Posterra Code
+
+# Publishes Posterra Code, the VS Code extension, when a tag
+# posterra-code-v<version> is pushed (see docs/runbooks/releasing.md):
+#   - the VSIX, built from main, with its SHA-256 and build provenance;
+#   - on a GitHub release of its own, never marked Latest, so the
+#     platform release stays the repository's latest release.
+# Download link: https://github.com/<repo>/releases/download/posterra-code-v<version>/posterra-code-<version>.vsix
+
+on:
+  push:
+    tags: ["posterra-code-v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: VSIX
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write # create the GitHub release
+      id-token: write # keyless provenance
+      attestations: write
+    defaults:
+      run:
+        working-directory: clients/vscode
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Verify the tag commit belongs to main
+        run: git merge-base --is-ancestor HEAD refs/remotes/origin/main
+
+      - name: Version from the tag and package.json
+        id: v
+        run: |
+          pkg="$(node -p "require('./package.json').version")"
+          [ "${GITHUB_REF_NAME#posterra-code-v}" = "$pkg" ] || { echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $pkg"; exit 1; }
+          echo "version=$pkg" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+
+      - name: Type check, unit tests and package
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+          npm run package
+
+      - name: Built-in skills pass the Agent Skills validator
+        run: |
+          python3 -m venv "$RUNNER_TEMP/skills-ref"
+          "$RUNNER_TEMP/skills-ref/bin/pip" install --quiet --require-hashes -r scripts/skills-ref-requirements.txt
+          for d in skills/*/; do "$RUNNER_TEMP/skills-ref/bin/agentskills" validate "$d"; done
+
+      - name: Name the VSIX and write its checksum
+        run: |
+          mkdir -p release
+          mv dist/posterra-code.vsix "release/posterra-code-${VERSION}.vsix"
+          cd release && sha256sum "posterra-code-${VERSION}.vsix" > "posterra-code-${VERSION}.vsix.sha256"
+          cat "posterra-code-${VERSION}.vsix.sha256"
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: clients/vscode/release/posterra-code-${{ steps.v.outputs.version }}.vsix
+
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          vsix="posterra-code-${VERSION}.vsix"
+          sum="$(cut -d' ' -f1 "release/${vsix}.sha256")"
+          cat > release/notes.md <<EOF
+          Posterra Code ${VERSION}, the VS Code extension. Built from \`${GITHUB_SHA}\` by this repository's release workflow.
+
+          **Install:** download \`${vsix}\`, then in VS Code open **Extensions**, choose **…** → **Install from VSIX…** and pick the file. Or run \`code --install-extension ${vsix}\`. Needs VS Code 1.90 or later.
+
+          **Sign in** with your organisation's Posterra coding-tools key, or with your own Anthropic, OpenAI, Google Gemini or OpenAI-compatible key: see [docs/posterra-code.md](https://github.com/${GH_REPO}/blob/${GITHUB_SHA}/docs/posterra-code.md).
+
+          **Check the file:** SHA-256 \`${sum}\`. Build provenance: \`gh attestation verify ${vsix} -R ${GH_REPO}\`.
+
+          What changed: [CHANGELOG.md](https://github.com/${GH_REPO}/blob/${GITHUB_SHA}/CHANGELOG.md).
+          EOF
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "release/${vsix}" "release/${vsix}.sha256" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "release/${vsix}" "release/${vsix}.sha256" \
+              --title "Posterra Code ${VERSION}" --notes-file release/notes.md --latest=false --verify-tag
+          fi
+
+      - name: Summary
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          {
+            echo "### Posterra Code ${VERSION}"
+            echo "- Download: https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/posterra-code-${VERSION}.vsix"
+            echo "- SHA-256: \`$(cut -d' ' -f1 "release/posterra-code-${VERSION}.vsix.sha256")\`"
+          } >> "$GITHUB_STEP_SUMMARY"
