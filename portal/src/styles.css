@@ -2733,3 +2733,113 @@ main {
   border-radius: inherit;
   background: hsl(var(--primary));
 }
+
+/* ---------- skills (library page, editor, Approvals) */
+.skills-table tr.clickable {
+  cursor: pointer;
+}
+.skills-table tr.clickable:hover td {
+  background: hsl(var(--muted) / 0.5);
+}
+.skills-table tr.selected td {
+  background: hsl(var(--primary) / 0.06);
+}
+.skills-table .link-btn {
+  font-weight: 600;
+  text-align: left;
+}
+.chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.skill-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 12px 16px;
+}
+.skill-files summary {
+  cursor: pointer;
+  font-size: 0.85rem;
+  color: hsl(var(--primary));
+}
+.skill-files pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 8px 0 0;
+  max-height: 360px;
+  overflow: auto;
+}
+.skill-file {
+  margin-top: 10px;
+}
+.skill-editor textarea.mono {
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+.skill-editor .tabs {
+  margin-bottom: 0;
+}
+.skill-preview {
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px dashed hsl(var(--border));
+  border-radius: var(--radius);
+}
+.modal-foot .grow {
+  flex: 1;
+  min-width: 0;
+}
+.problems {
+  margin: 0;
+  padding-left: 18px;
+  color: hsl(var(--destructive));
+}
+.problems li + li {
+  margin-top: 2px;
+}
+#skills {
+  scroll-margin-top: calc(var(--topbar-h) + 16px);
+}
+@media (max-width: 720px) {
+  .modal-foot {
+    flex-wrap: wrap;
+  }
+  .modal-foot .grow {
+    flex-basis: 100%;
+  }
+}
+.levels-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 8px;
+}
+.level-card {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--radius);
+}
+.level-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 180px) auto;
+  gap: 8px;
+  align-items: center;
+}
+.checks-stack {
+  flex-direction: column;
+  align-items: flex-start;
+}
+@media (max-width: 560px) {
+  .level-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .level-row select {
+    grid-column: 1;
+  }
+}
+.skills-table .mono {
+  white-space: nowrap;
+}

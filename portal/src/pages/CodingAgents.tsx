@@ -3,7 +3,7 @@
 // the developer's own Posterra key from GET /api/ide/config, whatever provider
 // answers behind the gateway (docs/ide-api.md, ADR-0022).
 import { useEffect, useState } from "react";
-import { api, type IdeAdmin, type IdeAgentCheck, type IdeAlias, type IdeCapabilities, type IdeRole, type IdeSettings } from "../api";
+import { api, type GuidanceLevel, type IdeAdmin, type IdeAgentCheck, type IdeAlias, type IdeCapabilities, type IdeRole, type IdeSettings } from "../api";
 import type { PageId } from "../App";
 import { Alert, Badge, Button, Card, Copy, Empty, Field, Modal, PageHeader, useLoad, when } from "../ui";
 
@@ -92,7 +92,8 @@ export function CodingAgents({ go }: { go: (id: PageId, hash?: string) => void }
     setSaveError("");
     setMessage("");
     try {
-      const next = await api.put<IdeAdmin>("/api/ide/settings", { ...form, rules: form.rules.trim() });
+      // Levels and skill sources have their own card and save: leave them out here.
+      const next = await api.put<IdeAdmin>("/api/ide/settings", { rules: form.rules.trim(), defaults: form.defaults, fail: form.fail });
       setForm(next.settings);
       setMessage("Saved. Coding agents pick up the change at their next refresh, within a minute or two.");
       reload();
@@ -263,6 +264,8 @@ export function CodingAgents({ go }: { go: (id: PageId, hash?: string) => void }
           </form>
         )}
       </Card>
+
+      {data && <LevelsCard data={data} saved={reload} go={go} />}
 
       <Card className="flush" title="What each model can do">
         <div style={{ padding: "0 16px" }}>
@@ -500,5 +503,174 @@ function CapabilitiesModal({ alias, onClose, onSaved }: { alias: IdeAlias; onClo
       </div>
       <Alert>{error}</Alert>
     </Modal>
+  );
+}
+
+const LEVELS: { level: GuidanceLevel; label: string; hint: string }[] = [
+  { level: "guided", label: "Guided", hint: "Plans first. The developer approves every change and every command. Only tools that read." },
+  { level: "standard", label: "Standard", hint: "The developer reviews every change. Tests and read-only commands run on their own." },
+  { level: "expert", label: "Expert", hint: "Follows the developer's own auto-approve settings. Your policies still check every action." },
+];
+const SOURCES: { key: "built_in" | "repository" | "user"; label: string; hint: string }[] = [
+  { key: "built_in", label: "Built-in skills", hint: "the eight that come with Posterra Code" },
+  { key: "repository", label: "Repository skills", hint: "in a project's .posterra/skills or .claude/skills" },
+  { key: "user", label: "Developers' own skills", hint: "in ~/.posterra/skills on their computer" },
+];
+
+/** Guidance levels per group, and where else skills may come from. */
+function LevelsCard({ data, saved, go }: { data: IdeAdmin; saved: () => void; go: (id: PageId, hash?: string) => void }) {
+  const initial = () => ({
+    def: data.settings.levels?.default ?? "",
+    rows: Object.entries(data.settings.levels?.groups ?? {}).map(([group, level]) => ({ group, level })),
+    sources: data.settings.skill_sources ?? { built_in: true, repository: true, user: true },
+  });
+  const [form, setForm] = useState(initial);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const groupsOf = (rows: { group: string; level: GuidanceLevel }[]) =>
+    Object.fromEntries(rows.filter((r) => r.group.trim()).map((r) => [r.group.trim().replace(/^\/+/, ""), r.level]));
+  const before = initial();
+  const dirty =
+    form.def !== before.def ||
+    JSON.stringify(groupsOf(form.rows)) !== JSON.stringify(groupsOf(before.rows)) ||
+    SOURCES.some(({ key }) => form.sources[key] !== before.sources[key]);
+  const names = form.rows.map((r) => r.group.trim().replace(/^\/+/, "")).filter(Boolean);
+  const duplicate = names.find((n, i) => names.indexOf(n) !== i);
+
+  const save = async () => {
+    setSaving(true);
+    setError("");
+    setMessage("");
+    try {
+      const s = data.settings;
+      await api.put<IdeAdmin>("/api/ide/settings", {
+        rules: s.rules,
+        defaults: s.defaults,
+        fail: s.fail,
+        levels: { default: form.def, groups: groupsOf(form.rows) },
+        skill_sources: form.sources,
+      });
+      setMessage("Saved. Posterra Code picks up the change at its next refresh, within a minute or two.");
+      saved();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Card title="Guidance levels and skills">
+      <form
+        className="stack"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save();
+        }}
+      >
+        <p className="small" style={{ margin: 0 }}>
+          The most a developer's agent may do without asking. Developers can choose a lower level in Posterra Code, never a higher one, and Posterra checks it on
+          every action. When someone is in several groups, the highest of their levels applies.
+        </p>
+        <div className="levels-grid">
+          {LEVELS.map((l) => (
+            <div key={l.level} className="level-card">
+              <strong>{l.label}</strong>
+              <span className="muted small">{l.hint}</span>
+            </div>
+          ))}
+        </div>
+        <Field label="Everyone else" hint="For developers in none of the groups below.">
+          <select value={form.def} onChange={(e) => setForm({ ...form, def: e.target.value as GuidanceLevel | "" })}>
+            <option value="">The developer chooses</option>
+            {LEVELS.map((l) => (
+              <option key={l.level} value={l.level}>
+                At most {l.label}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <div className="stack" style={{ gap: 6 }}>
+          <span className="field-label">By group</span>
+          {form.rows.length === 0 && <span className="muted small">No group levels yet.</span>}
+          {form.rows.map((r, i) => (
+            <div key={i} className="level-row">
+              <input
+                aria-label="Group"
+                value={r.group}
+                list="ide-groups"
+                placeholder="Group name"
+                onChange={(e) => setForm({ ...form, rows: form.rows.map((x, j) => (j === i ? { ...x, group: e.target.value } : x)) })}
+              />
+              <select
+                aria-label={`Level for ${r.group || "this group"}`}
+                value={r.level}
+                onChange={(e) => setForm({ ...form, rows: form.rows.map((x, j) => (j === i ? { ...x, level: e.target.value as GuidanceLevel } : x)) })}
+              >
+                {LEVELS.map((l) => (
+                  <option key={l.level} value={l.level}>
+                    At most {l.label}
+                  </option>
+                ))}
+              </select>
+              <Button variant="ghost" onClick={() => setForm({ ...form, rows: form.rows.filter((_, j) => j !== i) })}>
+                Remove
+              </Button>
+            </div>
+          ))}
+          <div>
+            <Button variant="ghost" onClick={() => setForm({ ...form, rows: [...form.rows, { group: "", level: "guided" }] })}>
+              Add a group
+            </Button>
+          </div>
+          <datalist id="ide-groups">
+            {(data.known_groups ?? []).map((g) => (
+              <option key={g} value={g} />
+            ))}
+          </datalist>
+          <span className="muted small">
+            Groups come from each developer's coding-tools key, as they were when the key was issued.
+            {(data.known_groups ?? []).length > 0 && ` Seen on keys: ${(data.known_groups ?? []).slice(0, 6).join(", ")}${(data.known_groups ?? []).length > 6 ? "…" : ""}.`}
+          </span>
+        </div>
+        <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
+          <legend className="field-label">Skills Posterra Code may offer besides your library</legend>
+          <div className="checks checks-stack">
+            {SOURCES.map((s) => (
+              <label key={s.key}>
+                <input type="checkbox" checked={form.sources[s.key]} onChange={(e) => setForm({ ...form, sources: { ...form.sources, [s.key]: e.target.checked } })} />
+                {s.label} <span className="muted small">({s.hint})</span>
+              </label>
+            ))}
+          </div>
+          <span className="field-hint">
+            Your library has {data.skills_live ?? 0} live {data.skills_live === 1 ? "skill" : "skills"}.{" "}
+            <a
+              href="/skills"
+              onClick={(e) => {
+                e.preventDefault();
+                go("skills");
+              }}
+            >
+              Open Skills
+            </a>
+          </span>
+        </fieldset>
+        {form.def && <p className="muted small" style={{ margin: 0 }}>With a level set, Posterra Code checks every action with Posterra, even when no policy covers coding agents.</p>}
+        <Alert>{error || (duplicate ? `${duplicate} is listed twice.` : "")}</Alert>
+        <Alert tone="ok">{message}</Alert>
+        <div className="row">
+          <Button type="submit" variant="primary" disabled={!dirty || saving || !!duplicate}>
+            {saving ? "Saving…" : "Save"}
+          </Button>
+          {dirty && (
+            <Button variant="ghost" onClick={() => setForm(initial())} disabled={saving}>
+              Discard changes
+            </Button>
+          )}
+        </div>
+      </form>
+    </Card>
   );
 }

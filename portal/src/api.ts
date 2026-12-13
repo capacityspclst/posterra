@@ -5,9 +5,12 @@ import { DEMO_BLOCKED, DEMO_ONLY, DEMO_ONLY_BLOCKED, DEMO_PASSTHROUGH, isDemo } 
 
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  /** Each problem found, when the API lists them (for example a skill's checks). */
+  problems: string[];
+  constructor(status: number, message: string, problems: string[] = []) {
     super(message);
     this.status = status;
+    this.problems = problems;
   }
 }
 
@@ -44,8 +47,14 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
         .map((d) => d?.msg)
         .filter(Boolean)
         .join(". ");
+    let problems: string[] = [];
+    if (!message && detail && typeof detail === "object" && !Array.isArray(detail)) {
+      const d = detail as { message?: unknown; problems?: unknown };
+      message = typeof d.message === "string" ? d.message : "";
+      problems = Array.isArray(d.problems) ? d.problems.map(String) : [];
+    }
     if (!message) message = res.status === 401 ? "Your sign-in has expired. Reload the page." : `Request failed (${res.status}).`;
-    throw new ApiError(res.status, message);
+    throw new ApiError(res.status, message, problems);
   }
   return data as T;
 }
@@ -1484,17 +1493,95 @@ export interface IdeClientRow {
   checks: number;
   denied: number;
 }
+export type GuidanceLevel = "guided" | "standard" | "expert";
 export interface IdeSettings {
   rules: string;
   defaults: Record<IdeRole, string>;
   fail: "open" | "closed";
+  /** The most a developer's agent may do alone: by group (the highest of theirs applies), else the default ("" leaves it to them). */
+  levels?: { default: GuidanceLevel | ""; groups: Record<string, GuidanceLevel> };
+  /** Where Posterra Code may take skills from besides the organisation's library. */
+  skill_sources?: { built_in: boolean; repository: boolean; user: boolean };
 }
 export interface IdeAdmin {
   settings: IdeSettings;
+  /** Groups seen on live coding-tools keys. */
+  known_groups?: string[];
+  /** Skills live in the organisation's library. */
+  skills_live?: number;
   automatic: Record<IdeRole, string>;
   gateway_url: string;
   config_url: string;
   policies: { id: string; name: string; mode: string }[];
   aliases: IdeAlias[];
   clients: IdeClientRow[];
+}
+
+// Skills: the organisation's library for Posterra Code (/api/skills).
+export interface SkillSettings {
+  title: string;
+  icon: string;
+  level: GuidanceLevel;
+  read_only: boolean;
+  tools: string[];
+  ask: { id: string; question: string }[];
+  cost_hint_usd: [number, number] | null;
+}
+export interface SkillVersionView {
+  version: number;
+  title: string;
+  description: string;
+  level: GuidanceLevel;
+  read_only: boolean;
+  tools: string[];
+  settings: SkillSettings;
+  groups: string[];
+  files: { path: string; size: number }[];
+  sha256: string;
+  size: number;
+  change_note: string;
+  /** pending | approved | rejected | withdrawn */
+  status: string;
+  submitted_by: string;
+  submitted_at: string;
+  reviewed_by: string;
+  reviewed_at: string | null;
+  review_note: string;
+}
+export interface SkillView {
+  name: string;
+  owner: string;
+  retired: boolean;
+  live_version: number;
+  live: SkillVersionView | null;
+  pending: number | null;
+  versions: SkillVersionView[];
+  created_at: string;
+  updated_at: string;
+  can_change: boolean;
+  message?: string;
+}
+export interface SkillLibrary {
+  me: string;
+  is_admin: boolean;
+  can_review: boolean;
+  skills: SkillView[];
+}
+export interface SkillVersionFiles extends SkillVersionView {
+  name: string;
+  contents: { path: string; size: number; text: string | null }[];
+}
+export interface SkillReview extends SkillVersionView {
+  name: string;
+  owner: string;
+  skill_md: string;
+  posterra_yaml: string;
+  live: { version: number; groups: string[]; level: GuidanceLevel } | null;
+  changed: string[];
+  mine: boolean;
+}
+export interface SkillReviewQueue {
+  me: string;
+  pending: SkillReview[];
+  decided: (SkillVersionView & { name: string })[];
 }
