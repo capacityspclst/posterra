@@ -38,7 +38,12 @@ function weekChange(values: number[]): number | null {
 
 const month = () => new Date().toISOString().slice(0, 7);
 
-export default function Home({ me, go }: { me: Me | null; go: (id: PageId) => void }) {
+export default function Home({ me, go, accessRequests, skillRequests }: {
+  me: Me | null;
+  go: (id: PageId, hash?: string) => void;
+  accessRequests: number;
+  skillRequests: number;
+}) {
   const [period, setPeriod] = usePeriod();
   const [spendScope, setSpendScope] = useState("all");
   const reviews = useLoad(() => api.get<ReviewQueue>("/api/agents/reviews"), [], 60000);
@@ -97,7 +102,7 @@ export default function Home({ me, go }: { me: Me | null; go: (id: PageId) => vo
 
   const status = (() => {
     const bits: string[] = [];
-    if (health.data) bits.push(unhealthy.length ? `${unhealthy.length} of ${services.length} services need a look` : "Everything is running");
+    if (health.data) bits.push(unhealthy.length ? `${unhealthy.length} of ${services.length} services need a look` : services.length ? "All checked services operational" : "No services reported");
     const ch = spendChange;
     if (ch != null && Math.abs(ch) >= 0.05) bits.push(`AI spend is ${ch > 0 ? "up" : "down"} ${pct(Math.abs(ch))} on last week`);
     if (attention.length) bits.push(`${attention.length} agent${attention.length === 1 ? "" : "s"} need${attention.length === 1 ? "s" : ""} attention`);
@@ -106,9 +111,9 @@ export default function Home({ me, go }: { me: Me | null; go: (id: PageId) => vo
 
   const sources = u?.sources.filter((source) => source.enabled) ?? [];
   const synced = sources.filter((source) => source.last_sync_at && source.last_outcome !== "failed").length;
-  const issues: { id: PageId; title: string; detail: string; tone: "bad" | "warn" | "info"; icon: typeof ICONS.agent }[] = [];
+  const issues: { id: PageId; hash?: string; title: string; detail: string; tone: "bad" | "warn" | "info"; icon: typeof ICONS.agent }[] = [];
   const down = unhealthy.filter((service) => service.status === "down").length;
-  const pending = reviews.data?.pending.length ?? 0;
+  const pending = reviews.data?.pending.filter((agent) => agent.owner !== reviews.data?.me).length ?? 0;
   if (unhealthy.length) issues.push({
     id: "health", title: down ? `${down} ${down === 1 ? "service" : "services"} down` : "Services need attention",
     detail: "Check affected services and recovery options", tone: down ? "bad" : "warn", icon: ICONS.pulse,
@@ -118,8 +123,16 @@ export default function Home({ me, go }: { me: Me | null; go: (id: PageId) => vo
     detail: "Review owners, risk and agent status", tone: "warn", icon: ICONS.agent,
   });
   if (pending) issues.push({
-    id: "approvals", title: pending === 1 ? "1 agent awaiting review" : `${pending} agents awaiting review`,
+    id: "approvals", hash: "#agent-reviews", title: pending === 1 ? "1 agent awaiting review" : `${pending} agents awaiting review`,
     detail: "Review what each agent can access before publishing", tone: "info", icon: ICONS.check,
+  });
+  if (accessRequests) issues.push({
+    id: "approvals", hash: "#key-requests", title: `${accessRequests} coding access ${accessRequests === 1 ? "request" : "requests"} ready to review`,
+    detail: "Review the requested models and budget", tone: "info", icon: ICONS.check,
+  });
+  if (skillRequests) issues.push({
+    id: "approvals", hash: "#skills", title: `${skillRequests} ${skillRequests === 1 ? "skill" : "skills"} awaiting review`,
+    detail: "Review the skill files and who can use them", tone: "info", icon: ICONS.check,
   });
   if (u && (!sources.length || synced < sources.length)) issues.push({
     id: "usage", title: sources.length ? "Some usage sources need a check" : "Connect outside usage",
@@ -148,7 +161,21 @@ export default function Home({ me, go }: { me: Me | null; go: (id: PageId) => vo
         </div>
       </header>
 
-      <SetupChecklist go={go} />
+      <Card title="Needs your attention">
+        {issues.length > 0 && <ul className="home-issue-list">
+          {issues.map((issue) => <li key={issue.hash ?? issue.id}>
+            <button type="button" onClick={() => go(issue.id, issue.hash)} className="home-issue">
+              <span className={`home-issue-icon tone-${issue.tone}`}>{issue.icon}</span>
+              <span className="grow"><strong>{issue.title}</strong><span className="muted small">{issue.detail}</span></span>
+              <span aria-hidden="true">›</span>
+            </button>
+          </li>)}
+        </ul>}
+        {checksUnavailable && <p className="muted small">Some checks are unavailable. This list may be incomplete.</p>}
+        {!issues.length && !checksUnavailable && <Empty>{checking ? "Checking for issues…" : "No action needed in the latest checks."}</Empty>}
+      </Card>
+
+      <SetupChecklist go={go} studioUrl={me?.studio_url} />
 
       <div className="stats">
         <Stat
@@ -196,60 +223,42 @@ export default function Home({ me, go }: { me: Me | null; go: (id: PageId) => vo
         />
       </div>
 
-      <div className="home-overview">
-        <div className="home-attention">
-          <Card title="Needs attention">
-            {issues.length > 0 && <ul className="home-issue-list">
-              {issues.map((issue) => <li key={issue.id}>
-                <button type="button" onClick={() => go(issue.id)} className="home-issue">
-                  <span className={`home-issue-icon tone-${issue.tone}`}>{issue.icon}</span>
-                  <span className="grow"><strong>{issue.title}</strong><span className="muted small">{issue.detail}</span></span>
-                  <span aria-hidden="true">›</span>
-                </button>
-              </li>)}
-            </ul>}
-            {checksUnavailable && <p className="muted small">Some checks are unavailable. This list may be incomplete.</p>}
-            {!issues.length && !checksUnavailable && <Empty>{checking ? "Checking for issues…" : "No action needed in the latest checks."}</Empty>}
-          </Card>
-        </div>
-        <div className="home-usage">
-        <Card
-          title="Daily AI spend"
-          actions={
-            <div className="row">
-              <select aria-label="Spend scope" value={spendScope} onChange={(event) => setSpendScope(event.target.value)}>
-                <option value="all">All recorded spend</option>
-                <option value="gateway">Through Posterra</option>
-                <option value="outside">Outside Posterra</option>
-              </select>
-              <button className="link-btn" onClick={() => go("usage")}>AI usage</button>
-            </div>
-          }
-        >
-          {u && <div className="home-coverage muted small">
-            {sources.length ? `${synced} of ${sources.length} outside sources have synced.` : "Gateway data only. No outside sources enabled."}
-            {" "}Local inference costs are estimates when pricing is configured.
-          </div>}
-          {u && u.daily.length > 0 ? (
-            <AreaChart
-              label={`Daily AI spend, ${spendScope === "all" ? "all recorded" : spendScope === "gateway" ? "through Posterra" : "outside Posterra"}, last ${days} days`}
-              data={daily}
-              x="day"
-              stacked
-              format={money}
-              series={[
-                ...(spendScope !== "outside" ? [{ key: "loom_cost_usd", label: "Through Posterra", color: SERIES[0] }] : []),
-                ...(spendScope !== "gateway" ? [{ key: "outside_cost_usd", label: "Outside Posterra", color: SERIES[1] }] : []),
-                ...(cardSpend > 0 && spendScope !== "gateway" ? [{ key: "expenses_usd", label: "Cards and expenses" }] : []),
-              ]}
-              height={240}
-            />
-          ) : (
-            <Empty>{usage.loading ? "Loading…" : `No spend recorded in the last ${days} days.`}</Empty>
-          )}
-        </Card>
-        </div>
-      </div>
+      <Card
+        title="Daily AI spend"
+        actions={
+          <div className="row">
+            <select aria-label="Spend scope" value={spendScope} onChange={(event) => setSpendScope(event.target.value)}>
+              <option value="all">All recorded spend</option>
+              <option value="gateway">Through Posterra</option>
+              <option value="outside">Outside Posterra</option>
+            </select>
+            <button className="link-btn" onClick={() => go("usage")}>AI usage</button>
+          </div>
+        }
+      >
+        {u && <div className="home-coverage muted small">
+          {sources.length ? `${synced} of ${sources.length} outside sources have synced.` : "Gateway data only. No outside sources enabled."}
+          {" "}Local inference costs are estimates when pricing is configured.
+        </div>}
+        {u && u.daily.length > 0 ? (
+          <AreaChart
+            label={`Daily AI spend, ${spendScope === "all" ? "all recorded" : spendScope === "gateway" ? "through Posterra" : "outside Posterra"}, last ${days} days`}
+            data={daily}
+            x="day"
+            stacked
+            format={money}
+            series={[
+              ...(spendScope !== "outside" ? [{ key: "loom_cost_usd", label: "Through Posterra", color: SERIES[0] }] : []),
+              ...(spendScope !== "gateway" ? [{ key: "outside_cost_usd", label: "Outside Posterra", color: SERIES[1] }] : []),
+              ...(cardSpend > 0 && spendScope !== "gateway" ? [{ key: "expenses_usd", label: "Cards and expenses" }] : []),
+            ]}
+            height={240}
+          />
+        ) : (
+          <Empty>{usage.loading ? "Loading…" : `No spend recorded in the last ${days} days.`}</Empty>
+        )}
+      </Card>
+
 
 
       <div className="home-supporting">

@@ -54,6 +54,8 @@ export type PageId =
   | "key-governance"
   | "copilot"
   | "my-ai"
+  | "my-access"
+  | "my-usage"
   | "models"
   | "gateway"
   | "coding-agents"
@@ -99,7 +101,7 @@ interface NavPage {
 }
 
 const P: Record<PageId, NavPage> = {
-  home: { id: "home", label: "Home", icon: icon("M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"), keywords: "dashboard overview start" },
+  home: { id: "home", label: "Overview", icon: icon("M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"), keywords: "dashboard overview start" },
   copilot: {
     id: "copilot",
     label: "Ask Posterra",
@@ -110,7 +112,7 @@ const P: Record<PageId, NavPage> = {
   usage: { id: "usage", label: "AI usage", icon: icon("M4 20V10M10 20V4M16 20v-7M22 20H2"), keywords: "tokens spend providers openai anthropic" },
   ledger: { id: "ledger", label: "AI ledger", icon: icon("M4 4h16v16H4zM4 9h16M9 9v11"), keywords: "cost chargeback finops focus invoices seats" },
   value: { id: "value", label: "Value", icon: icon("M3 17l6-6 4 4 8-8M15 7h6v6"), keywords: "roi return outcomes use cases hours saved investment" },
-  finops: { id: "finops", label: "Budgets", icon: icon("M4 18a8 8 0 1 1 16 0M12 18l4-6M4 18h16"), keywords: "finops budget forecast anomaly alert overspend" },
+  finops: { id: "finops", label: "Budgets", icon: icon("M4 18a8 8 0 1 1 16 0M12 18l4-6M4 18h16"), keywords: "finops budget forecast anomaly alert overspend spending limits" },
   savings: { id: "savings", label: "Savings", icon: ICONS.spend, keywords: "shadow tests cheaper model" },
   policies: { id: "policies", label: "Policies", icon: ICONS.shield, keywords: "rego opa guardrails block redact" },
   inventory: { id: "inventory", label: "Agents", icon: ICONS.agent, keywords: "inventory risk owners kill switch attestation" },
@@ -134,7 +136,7 @@ const P: Record<PageId, NavPage> = {
     keywords: "ediscovery holds prompts records",
   },
   models: { id: "models", label: "Models", icon: icon("M4 7l8-4 8 4-8 4-8-4zm0 5l8 4 8-4M4 17l8 4 8-4"), keywords: "ollama vllm providers deploy" },
-  gateway: { id: "gateway", label: "Gateway", icon: ICONS.calls, keywords: "aliases keys budgets litellm" },
+  gateway: { id: "gateway", label: "Gateway", icon: ICONS.calls, keywords: "aliases keys budgets litellm routing model fallback" },
   "coding-agents": {
     id: "coding-agents",
     label: "Coding agents",
@@ -147,7 +149,7 @@ const P: Record<PageId, NavPage> = {
     icon: icon("M12 3l2.5 5.5L20 9.3l-4 4 1 5.7-5-2.8-5 2.8 1-5.7-4-4 5.5-.8z"),
     keywords: "skills posterra code cards tasks agent skills skill.md library",
   },
-  studio: { id: "studio", label: "Studio", icon: icon("M4 5h7v7H4zM13 5h7v4h-7zM13 11h7v8h-7zM4 14h7v5H4z"), keywords: "components templates langflow" },
+  studio: { id: "studio", label: "Studio catalog", icon: icon("M4 5h7v7H4zM13 5h7v4h-7zM13 11h7v8h-7zM4 14h7v5H4z"), keywords: "approved components templates langflow manage" },
   connections: {
     id: "connections",
     label: "Connections",
@@ -159,7 +161,7 @@ const P: Record<PageId, NavPage> = {
     id: "aiops",
     label: "AI operations",
     icon: icon("M3 12h4l3-8 4 16 3-8h4"),
-    keywords: "aiops agent runs traces latency errors slo health targets fallback reliability",
+    keywords: "aiops agent runs traces latency errors slo health targets fallback reliability trace failed run",
   },
   observability: { id: "observability", label: "Observability", icon: icon("M3 3v18h18M7 15l4-4 3 3 5-6"), keywords: "alerts traces datadog destinations" },
   activity: { id: "activity", label: "Activity", icon: icon("M12 8v4l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z"), keywords: "audit log changes" },
@@ -175,7 +177,9 @@ const P: Record<PageId, NavPage> = {
     icon: icon("M7 3h7l5 5v13H7zM14 3v5h5M10 17v-3M13 17v-5M16 17v-2"),
     keywords: "board cfo monthly summary pdf print leadership",
   },
-  "my-ai": { id: "my-ai", label: "My AI", icon: icon("M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0"), keywords: "me my usage keys" },
+  "my-ai": { id: "my-ai", label: "My agents", icon: ICONS.agent },
+  "my-access": { id: "my-access", label: "Access & requests", icon: ICONS.tools },
+  "my-usage": { id: "my-usage", label: "My usage & privacy", icon: ICONS.shield },
   docs: {
     id: "docs",
     label: "Docs",
@@ -190,12 +194,12 @@ const P: Record<PageId, NavPage> = {
   },
 };
 
-export const SECTIONS: { label: string; pages: PageId[] }[] = [
-  { label: "Overview", pages: ["home", "report", "copilot", "docs"] },
-  { label: "Visibility", pages: ["estate", "usage", "ledger", "value", "finops", "savings"] },
-  { label: "Governance", pages: ["policies", "inventory", "approvals", "key-governance", "compliance", "discovery"] },
-  { label: "Build", pages: ["models", "gateway", "coding-agents", "skills", "studio", "connections"] },
-  { label: "Operations", pages: ["aiops", "health", "observability", "activity", "users", "releases"] },
+const SECTIONS: { label: string; pages: PageId[]; icon?: ReactNode }[] = [
+  { label: "Overview", pages: ["home", "approvals"] },
+  { label: "AI usage & costs", icon: ICONS.spend, pages: ["estate", "usage", "finops", "ledger", "savings", "value", "report"] },
+  { label: "Governance", icon: ICONS.shield, pages: ["inventory", "policies", "key-governance", "compliance", "discovery"] },
+  { label: "Platform settings", icon: ICONS.tools, pages: ["models", "gateway", "studio", "connections", "coding-agents", "skills", "users", "aiops", "health", "observability", "activity"] },
+  { label: "Help", icon: P.docs.icon, pages: ["copilot", "docs", "releases"] },
 ];
 
 // See docs/feature-validation.md for the evidence and exit checks for each workflow.
@@ -214,12 +218,12 @@ const sectionOf = (id: PageId) => SECTIONS.find((s) => s.pages.includes(id))?.la
 // Platform admins see everything except legal discovery; compliance officers
 // see legal discovery and compliance, and reviewers see Approvals (and only
 // those, unless they're also admins). Everyone who can open the console sees
-// Releases, Docs and My AI. My AI is only in My workspace (below).
+// Releases, Docs and personal pages. Personal pages are in My workspace.
 function allowed(me: Me | null): PageId[] {
   const all = Object.keys(P) as PageId[];
   if (!me) return all.filter((p) => p !== "discovery");
   return all.filter((p) =>
-    p === "releases" || p === "my-ai" || p === "docs"
+    p === "releases" || p === "my-ai" || p === "my-access" || p === "my-usage" || p === "docs"
       ? true
       : p === "discovery"
         ? me.is_compliance
@@ -283,13 +287,14 @@ function Palette({ pages, onGo, onClose, tools }: { pages: PageId[]; onGo: (id: 
   const [q, setQ] = useState("");
   const [sel, setSel] = useState(0);
   const items = useMemo(() => {
-    const s = q.trim().toLowerCase();
+    const words = q.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+    const matches = (text: string) => words.every((word) => text.toLowerCase().includes(word));
     const pageItems = pages
       .map((id) => P[id])
-      .filter((p) => !s || `${p.label} ${sectionOf(p.id)} ${p.keywords ?? ""}`.toLowerCase().includes(s))
+      .filter((p) => matches(`${p.label} ${sectionOf(p.id)} ${p.keywords ?? ""}`))
       .map((p) => ({ key: p.id, label: p.label, hint: betaPages.has(p.id) ? `${sectionOf(p.id)} · Beta` : sectionOf(p.id), icon: p.icon, run: () => onGo(p.id) }));
     const toolItems = (tools ?? [])
-      .filter((t) => !s || `${t.name} ${t.description} tools`.toLowerCase().includes(s))
+      .filter((t) => matches(`${t.name} ${t.description} tools`))
       .map((t) => ({
         key: `tool-${t.id}`,
         label: `Open ${t.name}`,
@@ -353,12 +358,10 @@ function Palette({ pages, onGo, onClose, tools }: { pages: PageId[]; onGo: (id: 
   );
 }
 
-// Admins, compliance officers and reviewers have two views, switched in the
-// header: the console for their role, and My workspace, which is exactly what
-// every other user sees (My AI, Releases, Docs). Everyone else only has My
-// workspace. The last choice is kept per browser.
+// Everyone has My workspace. Staff can switch to the console for their role;
+// the last choice is kept per browser.
 type View = "admin" | "workspace";
-const WORKSPACE_PAGES: PageId[] = ["my-ai", "skills", "releases", "docs"];
+const WORKSPACE_PAGES: PageId[] = ["my-ai", "my-access", "my-usage", "skills", "releases", "docs"];
 // Skills in My workspace: for builders, who add skills for review.
 const workspacePages = (me: Me): PageId[] => WORKSPACE_PAGES.filter((p) => p !== "skills" || me.is_builder || me.is_admin || me.is_reviewer);
 const VIEW_KEY = "posterra.view";
@@ -371,9 +374,12 @@ function storedView(): View {
   }
 }
 
-// My AI is personal, so it is always My workspace; Releases and Docs open in
+// Personal pages always open in My workspace; Releases and Docs open in
 // whichever view you are in; every other page is the console.
-const viewFor = (id: PageId, current: View): View => (id === "my-ai" ? "workspace" : WORKSPACE_PAGES.includes(id) ? current : "admin");
+const viewFor = (id: PageId, current: View): View => {
+  if (id === "my-ai" || id === "my-access" || id === "my-usage") return "workspace";
+  return WORKSPACE_PAGES.includes(id) ? current : "admin";
+};
 
 const isStaff = (me: Me | null) => !!me && (me.is_admin || me.is_compliance || !!me.is_reviewer);
 const consoleName = (me: Me) => (me.is_admin ? "Admin console" : me.is_compliance ? "Compliance" : "Reviews");
@@ -417,9 +423,9 @@ function AccountMenu({ me, go }: { me: Me; go: (id: PageId) => void }) {
             <div style={{ fontWeight: 600 }}>{me.name || me.username}</div>
             <div className="muted small">{me.is_admin ? "Platform admin" : me.is_compliance ? "Compliance officer" : me.is_reviewer ? "Reviewer" : me.username}</div>
           </div>
-          <a role="menuitem" href={me.studio_url}>
-            Open Posterra Studio <span className="muted">↗</span>
-          </a>
+          {(me.is_builder || me.is_admin) && !isDemo() && <a role="menuitem" href={me.studio_url}>
+            Open agent builder <span className="muted">↗</span>
+          </a>}
           {me.is_admin && (
             <button
               role="menuitem"
@@ -469,6 +475,7 @@ export default function App() {
   const [palette, setPalette] = useState(false);
   const [toolsMenu, setToolsMenu] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
+  const [openGroup, setOpenGroup] = useState<string | null | undefined>(undefined);
   const [collapsed, setCollapsed] = useState(() => {
     try {
       return localStorage.getItem("posterra.nav.collapsed") === "1";
@@ -550,6 +557,7 @@ export default function App() {
 
   function show(id: PageId) {
     setPage(id);
+    setOpenGroup(undefined);
     setView((v) => viewFor(id, v));
   }
   const go = (id: PageId, hash = "") => {
@@ -574,7 +582,9 @@ export default function App() {
   const staff = isStaff(me);
   const consoleHome = (): PageId => (me?.is_admin ? "home" : pages.includes("compliance") ? "compliance" : "approvals");
   useEffect(() => {
-    if (me && pages.length && !pages.includes(page)) show(!staff ? "my-ai" : consoleHome());
+    if (!me || pages.includes(page)) return;
+    if (!staff && workspacePages(me).includes(page)) return;
+    show(staff ? consoleHome() : "my-ai");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me]);
   useEffect(() => {
@@ -653,18 +663,16 @@ export default function App() {
           <Skills />
         ) : page === "releases" ? (
           <Releases />
+        ) : page === "my-access" ? (
+          <div className="stack"><h1>Access &amp; requests</h1><CodingTools /></div>
+        ) : page === "my-usage" ? (
+          <div className="stack"><h1>My usage &amp; privacy</h1><MyAiPanel /></div>
         ) : (
-          <>
-            <h1>My AI {betaPages.has("my-ai") && <BetaBadge />}</h1>
-            <p className="lead">
-              Your own AI use through Posterra, signed in as {me.username}. To build agents, open <a href={me.studio_url}>Posterra Studio</a>.
-            </p>
-            <div className="stack">
-              <MyAiPanel />
-              <CodingTools />
-              <MyAgents />
-            </div>
-          </>
+          <div className="stack">
+            <h1>My agents</h1>
+            <MyAgents studioUrl={!isDemo() && (me.is_builder || me.is_admin) ? me.studio_url : undefined}
+              demoBuilder={isDemo() && !!me.is_builder} />
+          </div>
         )}
       </main>
     </div>
@@ -679,35 +687,40 @@ export default function App() {
           <span className="wordmark">posterra</span>
           <span className="brand-sub">{me ? consoleName(me).replace(" console", "") : "Admin"}</span>
         </div>
-        {SECTIONS.map((s) => {
-          const visible = s.pages.filter((id) => pages.includes(id));
-          if (!visible.length) return null;
+        {SECTIONS.map((section, index) => {
+          const visible = section.pages.filter((id) => pages.includes(id));
+          if (visible.length === 0) return null;
+          const expanded = (openGroup === undefined ? sectionOf(page) : openGroup) === section.label;
+          const groupId = `console-nav-${index}`;
+          const links = visible.map((id) => {
+            const item = P[id];
+            const count = id === "inventory" ? badges.agents : id === "approvals" ? waiting : 0;
+            const label = `${item.label}${betaPages.has(id) ? " (Beta)" : ""}${count ? `, ${count} need attention` : ""}`;
+            return (
+              <a key={id} href={`/${id}`} className={`nav-item ${page === id ? "active" : ""}`}
+                aria-current={page === id ? "page" : undefined} aria-label={label} title={collapsed ? label : undefined}
+                onClick={(event) => {
+                  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                  event.preventDefault();
+                  go(id);
+                }}>
+                {item.icon}
+                <span className="nav-label">{item.label}</span>
+                {betaPages.has(id) && <BetaBadge />}
+                {count > 0 && <span className="nav-count">{count}</span>}
+              </a>
+            );
+          });
+          if (!section.icon) return <div key={section.label} className="nav-section">{links}</div>;
           return (
-            <div key={s.label} className="nav-section" role="group" aria-label={s.label}>
-              <div className="nav-section-label">{s.label}</div>
-              {visible.map((id) => {
-                const p = P[id];
-                const count = id === "inventory" ? badges.agents : id === "approvals" ? waiting : 0;
-                return (
-                  <button
-                    key={id}
-                    className={`nav-item ${page === id ? "active" : ""}`}
-                    onClick={() => go(id)}
-                    aria-current={page === id ? "page" : undefined}
-                    title={collapsed ? `${p.label}${betaPages.has(id) ? " (Beta)" : ""}` : undefined}
-                    aria-label={collapsed ? `${p.label}${betaPages.has(id) ? " (Beta)" : ""}` : undefined}
-                  >
-                    {p.icon}
-                    <span className="nav-label">{p.label}</span>
-                    {betaPages.has(id) && <BetaBadge />}
-                    {count > 0 && (
-                      <span className="nav-count" aria-label={`${count} need attention`}>
-                        {count}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
+            <div key={section.label} className="nav-section nav-disclosure">
+              <button className="nav-item nav-section-toggle" aria-expanded={expanded} aria-controls={groupId}
+                onClick={() => setOpenGroup(expanded ? null : section.label)}>
+                {section.icon}
+                <span>{section.label}</span>
+                <span className="nav-chevron" aria-hidden="true" />
+              </button>
+              <div className="nav-children" id={groupId} data-expanded={expanded}>{links}</div>
             </div>
           );
         })}
@@ -722,7 +735,7 @@ export default function App() {
             {ICONS.menu}
           </button>
           <div className="crumbs">
-            <span className="crumbs-group">{sectionOf(page)} / </span>
+            {page !== "home" && <span className="crumbs-group">{sectionOf(page)} / </span>}
             <strong>{P[page]?.label}</strong>
             {betaPages.has(page) && <BetaBadge />}
           </div>
@@ -777,7 +790,7 @@ export default function App() {
           <Alert>{error}</Alert>
           {pages.includes(page) && (
             <>
-              {page === "home" && <Home me={me} go={go} />}
+              {page === "home" && <Home me={me} go={go} accessRequests={badges.keys} skillRequests={badges.skills} />}
               {page === "report" && <Report go={go} />}
               {page === "health" && <Health />}
               {page === "aiops" && <Operations go={go} />}

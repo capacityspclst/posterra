@@ -20,6 +20,9 @@
     ["Your new favorite way to ship Agents", "Pick what it should help with and we'll set up the pieces."],
     ["Create first flow", "Create your first agent"],
     ["New Flow", "New agent"],
+    ["Let us set things up first", "Start with an approved template"],
+    ["Add a model provider to describe your flow with AI, or pick a template below to get going right away.", "Choose a template to use the models your organization has already made available."],
+    ["Browse more...", "Browse templates"],
     ["Already have a flow? Drag and drop to upload.", "Already have an agent file? Drag and drop it here."],
   ];
   var HIDE = [
@@ -52,7 +55,7 @@
       img.alt = "";
       var word = document.createElement("span");
       word.className = "loom-wordmark";
-      word.textContent = "loom";
+      word.textContent = "posterra";
       home.appendChild(img);
       home.appendChild(word);
     }
@@ -137,8 +140,8 @@
   }
 
   function closeDialog() {
-    var d = document.querySelector(".loom-dialog-backdrop");
-    if (d) d.remove();
+    var current = document.querySelector("dialog.loom-dialog[open]");
+    if (current) current.close();
   }
 
   function copyRow(label, value) {
@@ -164,22 +167,24 @@
 
   function dialog(title, build) {
     closeDialog();
-    var backdrop = el("div", "loom-dialog-backdrop");
-    var box = el("div", "loom-dialog");
-    box.setAttribute("role", "dialog");
-    box.setAttribute("aria-modal", "true");
+    var box = el("dialog", "loom-dialog");
     box.setAttribute("aria-label", title);
     box.appendChild(el("h2", "loom-dialog-title", title));
     var body = el("div", "loom-dialog-body");
     box.appendChild(body);
     var foot = el("div", "loom-dialog-foot");
     box.appendChild(foot);
-    backdrop.appendChild(box);
-    backdrop.addEventListener("click", function (e) {
-      if (e.target === backdrop) closeDialog();
+    box.addEventListener("click", function (event) {
+      if (event.target !== box) return;
+      var bounds = box.getBoundingClientRect();
+      if (event.clientX < bounds.left || event.clientX > bounds.right ||
+          event.clientY < bounds.top || event.clientY > bounds.bottom) closeDialog();
     });
-    document.body.appendChild(backdrop);
+    box.addEventListener("close", function () { box.remove(); }, { once: true });
     build(body, foot);
+    document.body.appendChild(box);
+    box.showModal();
+
   }
 
   function showPublished(data) {
@@ -226,22 +231,23 @@
   // The Publish button's label for where the agent is in its review.
   function markButton(btn, a) {
     btn.dataset.state = a.status || "draft";
+    if (typeof a.review_required === "boolean") btn.dataset.reviewRequired = String(a.review_required);
     btn.dataset.note = a.review_note || "";
     btn.dataset.reviewer = a.reviewed_by || "";
     if (a.status === "published") {
       btn.textContent = "Republish";
       btn.title = "Published. Republish to show the endpoint and a new API key.";
-    } else if (a.status === "pending") {
+    } else if (a.status === "pending" && btn.dataset.reviewRequired !== "false") {
       btn.textContent = "Waiting for review";
       btn.title = "A reviewer has to approve this agent before it is published.";
-    } else if (a.status === "approved") {
-      btn.textContent = "Publish";
+    } else if (a.status === "approved" && btn.dataset.reviewRequired !== "true") {
+      btn.textContent = "Publish agent";
       btn.title = "Approved" + (a.reviewed_by ? " by " + a.reviewed_by : "") + ". Publish to get its endpoint and key.";
     } else if (a.status === "rejected") {
-      btn.textContent = "Publish";
+      btn.textContent = btn.dataset.reviewRequired === "false" ? "Publish agent" : "Resubmit for review";
       btn.title = "Not approved" + (a.review_note ? ": " + a.review_note : "") + ". Change it and send it again.";
     } else {
-      btn.textContent = "Publish";
+      btn.textContent = btn.dataset.reviewRequired === "true" ? "Submit for review" : "Publish agent";
       btn.title = "";
     }
   }
@@ -249,11 +255,18 @@
   function publish(button) {
     var id = flowId();
     if (!id) return;
+    var statusKnown = typeof button.dataset.reviewRequired === "string";
     var state = button.dataset.state || "draft";
-    var title =
-      state === "pending" ? "Waiting for a reviewer" : state === "rejected" ? "Send it for review again?" : "Publish this agent?";
+    var reviewRequired = statusKnown
+      ? button.dataset.reviewRequired === "true"
+      : state === "pending" || state === "rejected";
+    var resubmitting = reviewRequired && (state === "pending" || state === "rejected");
+    var label = reviewRequired ? (resubmitting ? "Resubmit for review" : "Submit for review") : "Publish agent";
+    if (state === "published") label = "Republish";
+    if (!statusKnown && !button.dataset.state) label = "Continue";
+    var title = state === "pending" && reviewRequired ? "Waiting for a reviewer" : label === "Continue" ? "Publish options" : label + "?";
     dialog(title, function (body, foot) {
-      if (state === "pending") {
+      if (state === "pending" && reviewRequired) {
         body.appendChild(
           el(
             "p",
@@ -267,8 +280,14 @@
           el("p", null, (button.dataset.reviewer || "The reviewer") + " didn't approve it" + (button.dataset.note ? ":" : "."))
         );
         if (button.dataset.note) body.appendChild(el("blockquote", "loom-note", button.dataset.note));
-        body.appendChild(el("p", "loom-muted", "Make the changes, then send it again."));
-      } else {
+        if (reviewRequired) body.appendChild(el("p", "loom-muted", "Make the changes, then send it again."));
+      }
+      if (reviewRequired && state !== "pending" && state !== "rejected") {
+        var detail = state === "approved" ? "This draft needs a current approval. " : "";
+        body.appendChild(el("p", null, detail + "A reviewer must approve this draft before you can publish it. You can keep testing in the Playground."));
+      } else if (label === "Continue") {
+        body.appendChild(el("p", null, "Posterra will check whether this draft needs review and show the result here."));
+      } else if (!reviewRequired) {
         body.appendChild(
           el(
             "p",
@@ -285,15 +304,15 @@
       var cancel = el("button", "loom-btn loom-btn-ghost", "Cancel");
       cancel.type = "button";
       cancel.onclick = closeDialog;
-      var label = state === "pending" || state === "rejected" ? "Send again" : "Publish";
       var go = el("button", "loom-btn loom-btn-primary", label);
       go.type = "button";
       go.onclick = function () {
         go.disabled = true;
-        go.textContent = "Publishing…";
+        go.textContent = "Working…";
         error.textContent = "";
         request("POST", "/agents/" + id + "/publish", { create_api_key: true })
           .then(function (data) {
+            data.review_required = data.status === "pending";
             markButton(button, data);
             if (data.status === "pending") showSentForReview(data);
             else showPublished(data);
@@ -309,7 +328,6 @@
     });
   }
 
-  var statusFor = null;
   function publishButton() {
     var share = document.querySelector('[data-testid="publish-button"]');
     var existing = document.querySelector(".loom-publish");
@@ -320,22 +338,71 @@
     }
     if (existing && existing.dataset.flow === id) return;
     if (existing) existing.remove();
-    var btn = el("button", "loom-btn loom-btn-primary loom-publish", "Publish");
+    var btn = el("button", "loom-btn loom-btn-primary loom-publish", "Checking status…");
+    btn.disabled = true;
     btn.type = "button";
     btn.dataset.flow = id;
+    function refreshStatus() {
+      return request("GET", "/agents/" + id)
+        .then(function (agent) { markButton(btn, agent); })
+        .catch(function () {
+          delete btn.dataset.reviewRequired;
+          delete btn.dataset.state;
+          btn.textContent = "Publish options";
+          btn.title = "Posterra couldn’t check the current publishing status.";
+        });
+    }
     btn.onclick = function () {
-      publish(btn);
+      if (btn.getAttribute("aria-busy") === "true") return;
+      btn.setAttribute("aria-busy", "true");
+      refreshStatus().then(function () {
+        btn.removeAttribute("aria-busy");
+        if (btn.isConnected && flowId() === id) publish(btn);
+      });
     };
     share.parentElement.insertBefore(btn, share);
-    if (statusFor !== id) {
-      statusFor = id;
-      request("GET", "/agents/" + id)
-        .then(function (a) {
-          markButton(btn, a);
-        })
-        .catch(function () {
-          /* Posterra platform not reachable: keep the plain button */
-        });
+    refreshStatus().then(function () { btn.disabled = false; });
+  }
+
+  var guideRequested = new URLSearchParams(window.location.search).get("guide") === "first-agent";
+
+  function openFirstAgentGuide() {
+    dialog("Create and test your first agent", function (body, foot) {
+      var list = el("ol", "loom-guide-steps");
+      [
+        ["Choose a template", "Select Create your first agent or New agent, then Browse templates. Pick a template for your task. If templates are missing, ask your admin to check the Studio catalog."],
+        ["Test in the Playground", "Open the agent and select Playground. Ask a question you know the answer to. For a document agent, upload a sample document first and ask about a specific detail in it."],
+        ["Check access and publish", "Check which model, documents and connections the agent uses. Choose Submit for review when required or Publish agent when available. My agents in the console shows any pending request or reviewer feedback."],
+      ].forEach(function (step) {
+        var item = el("li");
+        item.appendChild(el("strong", null, step[0]));
+        item.appendChild(el("p", null, step[1]));
+        list.appendChild(item);
+      });
+      body.appendChild(list);
+      var done = el("button", "loom-btn loom-btn-primary", "Continue in Studio");
+      done.type = "button";
+      done.onclick = closeDialog;
+      foot.appendChild(done);
+    });
+  }
+
+  function firstAgentGuide() {
+    var header = document.querySelector('[data-testid="header_right_section_wrapper"]');
+    if (!header || !me || !(me.is_builder || me.is_admin)) return;
+    var guide = header.querySelector(".loom-guide");
+    if (!guide) {
+      guide = el("button", "loom-btn loom-btn-ghost loom-guide", "First agent guide");
+      guide.type = "button";
+      guide.onclick = openFirstAgentGuide;
+      header.insertBefore(guide, header.firstChild);
+    }
+    if (guideRequested) {
+      guideRequested = false;
+      var url = new URL(window.location.href);
+      url.searchParams.delete("guide");
+      window.history.replaceState(window.history.state, "", url.href);
+      openFirstAgentGuide();
     }
   }
 
@@ -355,11 +422,11 @@
     var right = document.querySelector('[data-testid="header_right_section_wrapper"]');
     if (!right || right.querySelector(".loom-console-link")) return;
     var admin = me.is_admin || me.is_compliance;
-    var a = el("a", "loom-btn loom-btn-ghost loom-console-link", admin ? "Admin console" : "My AI");
+    var a = el("a", "loom-btn loom-btn-ghost loom-console-link", admin ? "Admin console" : "My agents");
     a.href = admin ? me.console_url : me.console_url.replace(/\/$/, "") + "/my-ai";
     a.title = admin
       ? "Back to the Posterra admin console"
-      : "Your AI use, and your own key for coding tools such as Cline and Claude Code";
+      : "See your agents and publishing requests in My workspace";
     right.insertBefore(a, right.firstChild);
   }
 
@@ -371,6 +438,7 @@
     hideLinks();
     publishButton();
     consoleLink();
+    firstAgentGuide();
     if (document.body) rewriteText(document.body);
   }
   function schedule() {

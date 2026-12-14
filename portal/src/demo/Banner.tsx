@@ -33,9 +33,10 @@ export function DemoBanner() {
             ? "This is a demo of Posterra with a sample organisation, Acme. Click around: nothing here can be changed."
             : "You're looking at a sample organisation, Acme. This install's data is unchanged, and changes are turned off.")}
       </span>
-      <button className="btn btn-secondary demo-exit" onClick={startTour}>
-        Take the tour
+      <button className="btn btn-secondary demo-exit" onClick={() => startTour()}>
+        Organization tour
       </button>
+      <button className="btn btn-secondary demo-exit" onClick={() => startTour("builder")}>First-agent tour</button>
       {!DEMO_ONLY && (
         <button className="btn btn-secondary demo-exit" onClick={() => setDemo(false)}>
           Leave demo

@@ -34,7 +34,11 @@ A demo uploaded by hand stays on the commit it was built from. Connecting the Wo
 
 ## The guided tour
 
-The demo opens with a short tour the first time someone visits. It has nine steps, from AI estate to the executive report, and each one opens a page and says what to look at. To send someone straight into the tour, use a link ending in `?tour`, for example `https://demo.thebayesgroup.com/?tour`. The **Take the tour** button in the demo banner starts it again. The steps and their wording are in `portal/src/demo/Tour.tsx`.
+The **Organization tour** starts on a first visit. Its nine steps cover AI estate, spending, governance, and the executive report. Link to it with `?tour`.
+
+The **First-agent tour** follows a sample business builder from an approved template through testing, review, and publishing. Link to it with `?tour=builder`. The walkthrough uses sample data. Creating, testing, and publishing an agent require a live Studio installation.
+
+Both tours can be restarted from the demo banner.
 
 ## Host it on Cloudflare Workers
 

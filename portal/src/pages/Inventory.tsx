@@ -926,56 +926,123 @@ function OwnerChecks({
   );
 }
 
-// Shown to signed-in people who aren't admins: the agents they own, to confirm.
-export function MyAgents() {
+export function firstAgentGuideUrl(studioUrl: string) {
+  const url = new URL(studioUrl, window.location.href);
+  url.searchParams.set("guide", "first-agent");
+  return url.href;
+}
+
+interface AgentPublication {
+  flow_id: string;
+  name: string;
+  status: string;
+  reviewed_by: string;
+  review_note: string;
+}
+
+const REVIEW_STATUS: Record<string, { label: string; action: string }> = {
+  pending: { label: "Waiting for review", action: "Open draft" },
+  approved: { label: "Approval received", action: "Open draft" },
+  rejected: { label: "Changes requested", action: "Open draft to make changes" },
+};
+
+function MyAgentReviews({ studioUrl }: { studioUrl?: string }) {
+  const { data, error } = useLoad(() => api.get<AgentPublication[]>("/api/agents?mine=true"), [], 30000);
+  const reviews = data?.filter((agent) => Object.hasOwn(REVIEW_STATUS, agent.status)) ?? [];
+  if (!error && reviews.length === 0) return null;
+  return <Card title="Publishing requests">
+    <Alert>{error}</Alert>
+    {reviews.map((agent) => {
+      const status = REVIEW_STATUS[agent.status];
+      const href = studioUrl && `${studioUrl.replace(/\/$/, "")}/flow/${encodeURIComponent(agent.flow_id)}`;
+      return <div className="row spread" key={agent.flow_id}>
+        <div>
+          <strong>{agent.name}</strong>
+          <div className="small">{status.label}{agent.reviewed_by && ` · ${agent.reviewed_by}`}</div>
+          {agent.review_note && <p className="small">{agent.review_note}</p>}
+        </div>
+        {href && <a className="btn btn-secondary" href={href}>{status.action}</a>}
+      </div>;
+    })}
+  </Card>;
+}
+
+// Workspace ownership checks and publication status.
+export function MyAgents({ studioUrl, demoBuilder }: { studioUrl?: string; demoBuilder?: boolean }) {
   const data = useLoad(() => api.get<InventoryAgent[]>("/api/inventory/mine"), []);
   const [message, setMessage] = useState("");
-  if (!data.data || data.data.length === 0) return null;
+  const [switchingOff, setSwitchingOff] = useState<InventoryAgent | null>(null);
+  const [busy, setBusy] = useState(false);
   const attest = async (a: InventoryAgent, still: boolean) => {
+    setBusy(true);
+    setMessage("");
     try {
       await api.post(`/api/inventory/${encodeURIComponent(a.id)}/attest`, { still_needed: still });
+      setSwitchingOff(null);
       setMessage(still ? `Thanks. ${a.name} is confirmed for another quarter.` : `${a.name} is switched off.`);
     } catch (e) {
       setMessage((e as Error).message);
+    } finally {
+      setBusy(false);
     }
     data.reload();
   };
   return (
-    <Card title="Agents you own">
-      {message && <Alert tone="info">{message}</Alert>}
-      <p className="small">Each quarter, confirm that the agents you own are still needed and still yours.</p>
-      <div className="table-wrap">
-        <table>
-          <tbody>
-            {data.data.map((a) => (
-              <tr key={a.id}>
-                <td>
-                  <strong>{a.name}</strong>
-                  <div className="muted small">{KIND_LABEL[a.kind]}</div>
-                </td>
-                <td className="small">
-                  {a.attestation_overdue ? (
-                    <Badge tone="warn">Confirmation overdue</Badge>
-                  ) : (
-                    `Confirmed until ${new Date(a.attestation_due).toLocaleDateString()}`
-                  )}
-                </td>
-                <td className="actions-cell">
-                  {a.state === "active" && (
-                    <span className="row" style={{ gap: 6 }}>
-                      <Button onClick={() => attest(a, true)}>Still needed</Button>
-                      <Button variant="ghost" onClick={() => attest(a, false)}>
-                        Not needed, switch off
-                      </Button>
-                    </span>
-                  )}
-                  {a.state !== "active" && <StateBadge a={a} />}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </Card>
+    <>
+      {(studioUrl || demoBuilder) && <MyAgentReviews studioUrl={studioUrl} />}
+      <Card title="Agent ownership" actions={studioUrl && <a className="btn btn-primary" href={firstAgentGuideUrl(studioUrl)}>Create an agent</a>}>
+        <Alert>{data.error}</Alert>
+        {data.loading && !data.data && <p role="status">Loading your agents…</p>}
+        {data.data?.length === 0 && <Empty>{demoBuilder
+          ? "This demo uses sample data. In a live workspace you can create an agent from an approved template."
+          : studioUrl ? "Start from an approved template or resume a draft in the agent builder." : "Agents assigned to you will appear here."}</Empty>}
+        {message && <Alert tone="info">{message}</Alert>}
+        {!!data.data?.length && <>
+          <p className="small">Each quarter, confirm that the agents you own are still needed and still yours.</p>
+          <div className="table-wrap">
+            <table>
+              <tbody>
+                {data.data.map((a) => (
+                  <tr key={a.id}>
+                    <td>
+                      <strong>{a.name}</strong>
+                      <div className="muted small">{KIND_LABEL[a.kind]}</div>
+                    </td>
+                    <td className="small">
+                      {a.attestation_overdue ? (
+                        <Badge tone="warn">Confirmation overdue</Badge>
+                      ) : (
+                        `Confirmed until ${new Date(a.attestation_due).toLocaleDateString()}`
+                      )}
+                    </td>
+                    <td className="actions-cell">
+                      {a.state === "active" && (
+                        <span className="row" style={{ gap: 6 }}>
+                          <Button disabled={busy} onClick={() => attest(a, true)}>Still needed</Button>
+                          <Button variant="ghost" disabled={busy} onClick={() => { setMessage(""); setSwitchingOff(a); }}>
+                            Switch off agent
+                          </Button>
+                        </span>
+                      )}
+                      {a.state !== "active" && <StateBadge a={a} />}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>}
+      </Card>
+      {switchingOff && <Modal title={`Switch off ${switchingOff.name}?`} onClose={() => !busy && setSwitchingOff(null)}
+        footer={<>
+          <Button disabled={busy} onClick={() => setSwitchingOff(null)}>Cancel</Button>
+          <Button variant="danger" disabled={busy} onClick={() => attest(switchingOff, false)}>
+            {busy ? "Switching off…" : "Switch off agent"}
+          </Button>
+        </>}>
+        <p>This switches off the agent. People and workflows that rely on it may stop working.</p>
+        <Alert>{message}</Alert>
+      </Modal>}
+    </>
   );
 }

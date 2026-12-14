@@ -1,5 +1,5 @@
 // Developers' requests for a coding-tools key, for platform admins to decide.
-// Shown on Governance → Approvals. When a ServiceNow catalog approval is still
+// Shown on Approvals. When a ServiceNow catalog approval is still
 // pending, an admin can approve ahead of it with a reason that goes on the
 // ticket and in the audit log.
 import { useEffect, useState } from "react";
@@ -58,7 +58,7 @@ export default function KeyRequests({ onChange }: { onChange?: () => void }) {
         {itsm.problem && <Alert>Key requests can't reach ITSM: {itsm.problem}</Alert>}
         {d.pending.length === 0 ? (
           <p className="small muted" style={{ margin: 0 }}>
-            Nothing is waiting. Developers request coding-tools keys on My AI
+            Nothing is waiting. Developers request coding-tools keys in Access & requests
             {itsm.kind ? `; each request is also a ${itsm.kind === "catalog" ? "catalog request" : "incident"} in ${itsm.connection_name}` : ""}. Only platform admins approve them, here.
           </p>
         ) : (
@@ -168,7 +168,7 @@ function PendingRequest({
           ...(waiting ? { override_reason: reason.trim() } : {}),
         });
         const ticket = r.ticket ? ` ${r.ticket} is closed${waiting ? ", with your reason for not waiting" : ""}.` : "";
-        done(r.change_request ? `Existing key updated for ${r.requester}.${ticket}` : `Key issued to ${r.requester}. They collect it once on My AI within ${defaults.collect_days} days.${ticket}`);
+        done(r.change_request ? `Existing key updated for ${r.requester}.${ticket}` : `Key issued to ${r.requester}. They collect it once in Access & requests within ${defaults.collect_days} days.${ticket}`);
       } else {
         await api.post(`/api/key-requests/${r.id}/reject`, { note });
         done(`Request from ${r.requester} not approved.${r.ticket ? ` ${r.ticket} is closed.` : ""}`);
@@ -322,7 +322,7 @@ function ItsmSettingsModal({ d, onClose, onDone }: { d: KeyRequestQueue; onClose
     >
       <Alert>{error}</Alert>
       <p className="small" style={{ marginTop: 0 }}>
-        Each request from My AI can also be a ServiceNow ticket that Posterra keeps up to date and closes. Posterra uses the connection as itself, so its actions don't need to be turned on for agents. The key itself never goes into the ticket.
+        Each request from Access & requests can also be a ServiceNow ticket that Posterra keeps up to date and closes. Posterra uses the connection as itself, so its actions don't need to be turned on for agents. The key itself never goes into the ticket.
       </p>
       <div className="form-grid">
         <div className="full">

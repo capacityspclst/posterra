@@ -122,11 +122,19 @@ async def test_review_before_first_publish(api):
     assert (await api.put("/api/agents/approval", json={"required": True}, headers=ADMIN)).status_code == 200
     assert (await api.get("/api/agents/reviews", headers=BUILDER)).status_code == 403
 
+    status_path = f"/api/agents/{FLOW}"
+    assert (await api.get(status_path, headers=BUILDER)).json()["review_required"]
+    assert not (await api.get(status_path, headers=ADMIN)).json()["review_required"]
+
     # A builder's publish becomes a request: no key, no endpoint key, not callable
     r = await publish(api)
     assert r.status_code == 200, r.text
     assert r.json()["status"] == "pending" and r.json()["api_key"] == "" and "sent for review" in r.json()["message"]
     assert api.gw.keys == []
+    [own] = (await api.get("/api/agents?mine=true", headers=BUILDER)).json()
+    assert own["flow_id"] == FLOW and own["status"] == "pending"
+    assert (await api.get("/api/agents?mine=true", headers=ADMIN)).json() == []
+    assert (await api.get("/api/agents?mine=true", headers=OTHER_BUILDER)).json() == []
     g = (await api.get(f"/internal/agents/{FLOW}/gateway", headers=INTERNAL)).json()
     assert not g["published"]
     assert (await api.post(f"/internal/agents/{FLOW}/run", json={"input": "hi"}, headers=INTERNAL)).status_code == 404
@@ -221,6 +229,8 @@ async def test_first_publish_requires_review_of_the_current_flow(api, monkeypatc
     approved = await api.post(path, json={"note": "Approved draft", "revision": revision}, headers=REVIEWER)
     assert approved.status_code == 200 and approved.json()["status"] == "approved"
 
+    assert not (await api.get(f"/api/agents/{FLOW}", headers=BUILDER)).json()["review_required"]
+
     original_flow = FakeStudio.flow
 
     async def edited_flow(self, token, flow_id):
@@ -229,6 +239,7 @@ async def test_first_publish_requires_review_of_the_current_flow(api, monkeypatc
         return flow
 
     monkeypatch.setattr(FakeStudio, "flow", edited_flow)
+    assert (await api.get(f"/api/agents/{FLOW}", headers=BUILDER)).json()["review_required"]
     result = await publish(api)
     assert result.status_code == 200 and result.json()["status"] == "pending"
     assert not result.json()["api_key"] and not api.gw.keys

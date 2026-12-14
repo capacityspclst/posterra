@@ -13,8 +13,12 @@ import {
   type UserEntry,
 } from "../api";
 import type { PageId } from "../App";
-import { setDemo } from "../demo";
+import { isDemo, setDemo } from "../demo";
 import { Button, useLoad } from "../ui";
+
+import { firstAgentGuideUrl } from "./Inventory";
+import type { GatewayData, TestResult } from "./Gateway";
+import type { CatalogData } from "./Studio";
 
 const HIDE_KEY = "posterra.setup.hidden";
 const SKIP_KEY = "posterra.setup.skipped";
@@ -51,14 +55,16 @@ interface Step {
   id: string;
   title: string;
   why: string;
-  page: PageId;
+  page?: PageId;
+  href?: string;
+  run?: () => void;
   action: string;
   done: boolean | null; // null: still loading, or the check failed
 }
 
 const month = () => new Date().toISOString().slice(0, 7);
 
-export function SetupChecklist({ go }: { go: (id: PageId) => void }) {
+export function SetupChecklist({ go, studioUrl }: { go: (id: PageId) => void; studioUrl?: string }) {
   const [hidden, setHidden] = useState(() => read(HIDE_KEY, false));
   const [skipped, setSkipped] = useState<string[]>(() => read(SKIP_KEY, []));
   // Opened from the account menu: show it even when every step is settled.
@@ -80,11 +86,68 @@ export function SetupChecklist({ go }: { go: (id: PageId) => void }) {
   const inventory = useLoad(() => api.get<InventoryOverview>("/api/inventory"));
   const obs = useLoad(() => api.get<ObservabilityStatus>("/api/observability"));
 
+  const gateway = useLoad(() => api.get<GatewayData>("/api/gateway"));
+  const catalog = useLoad(() => api.get<CatalogData>("/api/studio/catalog"));
+  const [modelTest, setModelTest] = useState<{ alias: string; result: TestResult } | null>(null);
+  const [testing, setTesting] = useState(false);
+  const [testError, setTestError] = useState("");
+  const chatAliases = gateway.data?.aliases.filter((alias) => alias.type === "chat" && alias.models.length);
+  const alias = chatAliases?.find((item) => item.name === "agent-default") ?? chatAliases?.[0];
+  const testModel = async () => {
+    if (!alias) return;
+    setTesting(true);
+    setTestError("");
+    try {
+      const result = await api.post<TestResult>(`/api/gateway/aliases/${encodeURIComponent(alias.name)}/test`);
+      setModelTest({ alias: alias.name, result });
+      if (!result.ok) setTestError(result.error || "The model test failed. Check your routing settings.");
+    } catch (e) {
+      setTestError((e as Error).message);
+    } finally {
+      setTesting(false);
+    }
+  };
+  const launchBuilder = studioUrl && !isDemo();
+  const firstAgentLive = inventory.data?.agents.some((a) => a.kind === "studio" && a.state === "active") ?? false;
+  const firstAgent: Step = {
+    id: "agent",
+    title: "Get your first agent running",
+    why: "Choose an approved template, test it in the Playground, then publish when ready.",
+    action: "Open agent builder",
+    href: launchBuilder ? firstAgentGuideUrl(studioUrl) : undefined,
+    done: firstAgentLive,
+  };
+  if (catalog.error || (catalog.data && (!catalog.data.in_sync || !catalog.data.templates.some((t) => t.approved)))) {
+    firstAgent.why = catalog.error ? "Posterra couldn’t check the template catalog." : "Apply the Studio catalog with at least one approved template.";
+    firstAgent.page = "studio";
+    firstAgent.action = "Manage Studio catalog";
+    firstAgent.href = undefined;
+  } else if (gateway.error || (gateway.data && (!gateway.data.gateway.reachable || !alias))) {
+    firstAgent.why = "A working chat model is needed. Check the gateway and configure a chat alias if needed.";
+    firstAgent.page = "gateway";
+    firstAgent.action = "Check model routing";
+    firstAgent.href = undefined;
+  } else if (alias && catalog.data && !firstAgentLive && !(modelTest?.alias === alias.name && modelTest.result.ok) && !isDemo()) {
+    firstAgent.why = `Send a sample prompt through ${alias.name} to check that it returns a response.`;
+    firstAgent.action = testing ? "Testing model…" : "Test the model";
+    firstAgent.run = testModel;
+    firstAgent.href = undefined;
+  }
+  if (!firstAgent.page && ((!gateway.data && !gateway.error) || (!catalog.data && !catalog.error))) {
+    firstAgent.why = "Checking the template catalog and available models…";
+    firstAgent.href = undefined;
+  } else if (!firstAgent.page && isDemo()) {
+    firstAgent.why = "In a live workspace, choose an approved template and test it in the Playground.";
+    firstAgent.page = "studio";
+    firstAgent.action = "View sample Studio catalog";
+  }
+
   const check = <T,>(l: { data: T | null }, f: (d: T) => boolean) => (l.data ? f(l.data) : null);
   const steps: Step[] = [
+    firstAgent,
     {
       id: "models",
-      title: "Connect a frontier model",
+      title: "Connect an additional model provider",
       why: "Add Anthropic, OpenAI, Azure OpenAI or another provider next to the local models, behind the same aliases.",
       page: "models",
       action: "Connect a provider",
@@ -121,14 +184,6 @@ export function SetupChecklist({ go }: { go: (id: PageId) => void }) {
       page: "ledger",
       action: "Add cost centres",
       done: check(ledger, (d) => d.cost_centres.length > 0),
-    },
-    {
-      id: "agent",
-      title: "Publish a first agent",
-      why: "Build one in Studio from a template. Publishing gives it its own key, budget and owner.",
-      page: "studio",
-      action: "Open Studio",
-      done: check(inventory, (d) => d.agents.some((a) => a.kind === "studio" && a.state !== "retired")),
     },
     {
       id: "alerts",
@@ -190,19 +245,19 @@ export function SetupChecklist({ go }: { go: (id: PageId) => void }) {
             <button className="link-btn muted" onClick={() => skip(next.id)}>
               Skip
             </button>
-            <Button variant="primary" onClick={() => go(next.page)}>
-              {next.action}
-            </Button>
+            {next.href ? <a className="btn btn-primary" href={next.href}>{next.action}</a> :
+              <Button variant="primary" disabled={testing || (!next.page && !next.run)}
+                onClick={next.run ?? (() => next.page && go(next.page))}>{next.action}</Button>}
           </div>
         </div>
       )}
+      {testError && <p role="alert">{testError}</p>}
+      {modelTest?.result.ok && <p role="status">The model returned a response. You can test a template in the Playground.</p>}
       <ol className="setup-steps">
         {steps.map((s) => {
           const isSkipped = !s.done && skipped.includes(s.id);
           const state = s.done ? "done" : isSkipped ? "skipped" : s === next ? "next" : "todo";
-          return (
-            <li key={s.id} className={`setup-step setup-${state}`}>
-              <button className="setup-link" onClick={() => go(s.page)} title={s.why}>
+          const label = <>
                 <span className="setup-mark" aria-hidden="true">
                   {s.done ? (
                     <svg viewBox="0 0 24 24">
@@ -214,7 +269,12 @@ export function SetupChecklist({ go }: { go: (id: PageId) => void }) {
                   {s.title}
                   {s.done && <span className="sr-only"> (done)</span>}
                 </span>
-              </button>
+          </>;
+          return (
+            <li key={s.id} className={`setup-step setup-${state}`}>
+              {s.href ? <a className="setup-link" href={s.href} title={s.why}>{label}</a> :
+                <button className="setup-link" disabled={!s.page && !s.run || !!s.run && testing}
+                  onClick={s.run ?? (() => s.page && go(s.page))} title={s.why}>{label}</button>}
               {isSkipped && (
                 <button className="link-btn muted" onClick={() => skip(s.id)} aria-label={`Undo skipping ${s.title}`}>
                   Undo skip

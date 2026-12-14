@@ -569,6 +569,9 @@ export function demoGet(url: string) {
       return { outcomes: valueOutcomes.outcomes.filter((o) => !u.searchParams.get("use_case_id") || o.use_case_id === u.searchParams.get("use_case_id")) };
     case "/api/policies":
       return policiesDemo;
+    case "/api/agents":
+      if (u.searchParams.get("mine") === "true") return [reviewsDemo.pending[0]];
+      break;
     case "/api/my-ai":
       return myai;
   }

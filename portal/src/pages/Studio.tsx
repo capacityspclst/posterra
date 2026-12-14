@@ -12,7 +12,7 @@ interface CatalogComponent {
   approved: boolean;
   visible: boolean;
 }
-interface CatalogData {
+export interface CatalogData {
   components: CatalogComponent[];
   templates: { key: string; name: string; approved: boolean }[];
   providers: string[];
@@ -92,7 +92,7 @@ export default function Studio() {
   return (
     <>
       <PageHeader
-        title="Studio"
+        title="Studio catalog"
         lead="What builders can use in Studio. Components you don't approve are hidden, and agents that use them won't run. Posterra components are always on."
         actions={
           <>
