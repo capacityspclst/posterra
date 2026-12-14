@@ -8,6 +8,10 @@ The Posterra Admin Console shows this history on its **Releases** page, and the 
 
 ## Unreleased
 
+## 0.7.0 - 2026-12-14 · Posterra: coding agents, Posterra Code and skills
+
+Posterra now governs coding agents. Coding agents read their setup from Posterra, every command, file write and tool call can be checked by policy, and Posterra Code, Posterra's own VS Code extension, works through the gateway or on its own. Organisations publish reviewed skills to their developers and set how much an agent may do without asking. This release also closes several security gaps, including builders running their own Python in Studio.
+
 ### Added
 
 - **Posterra Code downloads.** Each version of the VS Code extension is published as its own GitHub release, **Posterra Code <version>**, with the VSIX, its SHA-256 and build provenance. Install it with **Install from VSIX…** in VS Code ([docs/posterra-code.md](docs/posterra-code.md#install)) (#75).
