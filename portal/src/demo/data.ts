@@ -532,6 +532,8 @@ export function demoGet(url: string) {
   const u = new URL(url, "http://demo");
   const p = u.pathname;
   const days = Number(u.searchParams.get("days")) || 30;
+  const skillFiles = p.match(/^\/api\/skills\/([a-z0-9-]+)\/versions\/(\d+)$/);
+  if (skillFiles) return skillVersionDemo(skillFiles[1], Number(skillFiles[2]));
   switch (p) {
     case "/api/inventory/studio%3Af-it/workflow":
       return {
@@ -590,6 +592,8 @@ export function demoGet(url: string) {
     },
     "/api/key-requests": keyRequestsDemo,
     "/api/ide/settings": ideSettingsDemo(),
+    "/api/skills": skillsDemo(),
+    "/api/skills/reviews/queue": skillReviewsDemo(),
   };
   if (p in table) return table[p];
   const detail = homeless(p);
@@ -643,6 +647,8 @@ function ideSettingsDemo() {
       rules: "- Never commit secrets, keys or .env files.\n- Install packages from the internal registry (npm.acme.example), not public mirrors.\n- Ask before running database migrations or changing CI pipelines.\n- Customer data stays out of prompts: use the anonymised fixtures in /testdata.",
       defaults: { plan: "agent-reasoning", act: "", fast: "" },
       fail: "open",
+      levels: { default: "guided", groups: { "platform-team": "expert", payments: "standard" } },
+      skill_sources: { built_in: true, repository: true, user: false },
     },
     automatic: { plan: "agent-reasoning", act: "agent-default", fast: "agent-fast" },
     gateway_url: "https://gateway.acme.example",
@@ -657,9 +663,82 @@ function ideSettingsDemo() {
       },
       { alias: "agent-reasoning", description: "Hard problems and planning", capabilities: caps(200000, 64000, true, true, true, 15, 75), set: {}, agent_check: ideCheck(true, 26, 7800, passed) },
     ],
+    known_groups: ["data-analysts", "payments", "platform-team", "support", "workspaces/default"],
+    skills_live: 3,
     clients: [
       { agent: "ide:k-dana", user: "dana", client: "posterra-vscode", version: "0.1.0", first_seen: ago(24 * 129), last_seen: ago(0.3), checks: 1412, denied: 3 },
       { agent: "ide:k-dana", user: "dana", client: "claude-code-hook", version: "0.1.0", first_seen: ago(24 * 60), last_seen: ago(5), checks: 386, denied: 1 },
     ],
+  };
+}
+
+// Skills page and Approvals: the organisation's skill library.
+const skillMd = (name: string, description: string, steps: string) => `---\nname: ${name}\ndescription: ${description}\n---\n\n${steps}\n`;
+const SKILL_SOURCES = {
+  "query-sales-warehouse": {
+    md: skillMd("query-sales-warehouse", "Answer a question about sales from the warehouse with one read-only query. Use when someone asks for sales numbers.", "1. Ask which numbers they need and for which period.\n2. Write one read-only SQL query with the warehouse tool. Never write to the warehouse.\n3. Explain the answer in plain words, with the query you ran."),
+    yml: "title: Query the sales warehouse\nicon: search\nlevel: guided\nread_only: true\ntools: [warehouse.query]\nask:\n  - id: question\n    question: What do you want to know?\n",
+  },
+  "draft-jira-ticket": {
+    md: skillMd("draft-jira-ticket", "Draft a Jira ticket from the code you're looking at. Use when you find a bug or a follow-up.", "1. Read the code the developer points at.\n2. Draft a title, the steps to reproduce and what should happen.\n3. Show the draft. Create it with jira.create_issue only after the developer agrees."),
+    yml: "title: Draft a Jira ticket\nicon: plus\nlevel: standard\ntools: [jira.search, jira.create_issue]\n",
+  },
+  "payments-release-check": {
+    md: skillMd("payments-release-check", "Check a payments-service change against the release checklist. Use before asking for review.", "1. Read the uncommitted changes.\n2. Check each item on the payments release checklist in docs/release.md.\n3. List what's missing, with the file and line."),
+    yml: "title: Payments release check\nicon: eye\nlevel: guided\nread_only: true\nattach: [git-diff]\n",
+  },
+};
+const skillVersion = (name: string, version: number, title: string, description: string, o: Record<string, unknown> = {}) => ({
+  version, title, description, level: "guided", read_only: false, tools: [], settings: {}, groups: [],
+  files: [{ path: "SKILL.md", size: 512 }, { path: "posterra.yaml", size: 140 }], sha256: `${name}-${version}`.padEnd(64, "0"), size: 652,
+  change_note: "", status: "approved", submitted_by: "jordan.patel", submitted_at: ago(24 * 9), reviewed_by: "rita.mendes", reviewed_at: ago(24 * 8), review_note: "", ...o,
+});
+function skillsDemo() {
+  const sales = skillVersion("query-sales-warehouse", 2, "Query the sales warehouse", "Answer a question about sales from the warehouse with one read-only query.", {
+    read_only: true, tools: ["warehouse.query"], groups: ["data-analysts", "payments"], change_note: "Asks for the period first", submitted_at: ago(24 * 3), reviewed_at: ago(24 * 2), review_note: "Good: read-only and asks first.",
+  });
+  const jira = skillVersion("draft-jira-ticket", 1, "Draft a Jira ticket", "Draft a Jira ticket from the code you're looking at.", { level: "standard", tools: ["jira.search", "jira.create_issue"] });
+  const release = skillVersion("payments-release-check", 1, "Payments release check", "Check a payments-service change against the release checklist.", { read_only: true, groups: ["payments"], submitted_by: "sam.rivera", reviewed_by: "jordan.patel" });
+  return {
+    me: "alex.morgan", is_admin: true, can_review: true,
+    skills: [
+      { name: "draft-jira-ticket", owner: "jordan.patel", retired: false, live_version: 1, live: jira, pending: 2, versions: [skillVersion("draft-jira-ticket", 2, "Draft a Jira ticket", jira.description, { level: "standard", tools: jira.tools, status: "pending", submitted_by: "casey.okafor", submitted_at: ago(5), reviewed_by: "", reviewed_at: null, change_note: "Adds the component field" }), jira], created_at: ago(24 * 9), updated_at: ago(5), can_change: true },
+      { name: "payments-release-check", owner: "sam.rivera", retired: false, live_version: 1, live: release, pending: null, versions: [release], created_at: ago(24 * 20), updated_at: ago(24 * 8), can_change: true },
+      { name: "query-sales-warehouse", owner: "jordan.patel", retired: false, live_version: 2, live: sales, pending: null, versions: [sales, skillVersion("query-sales-warehouse", 1, sales.title, sales.description, { read_only: true, tools: ["warehouse.query"], groups: ["data-analysts"] })], created_at: ago(24 * 30), updated_at: ago(24 * 2), can_change: true },
+    ],
+  };
+}
+function skillVersionDemo(name: string, version: number) {
+  const lib = skillsDemo().skills.find((s) => s.name === name);
+  const v = lib?.versions.find((x) => x.version === version);
+  const src = SKILL_SOURCES[name];
+  if (!v || !src) return undefined;
+  return { name, ...v, contents: [{ path: "SKILL.md", size: src.md.length, text: src.md }, { path: "posterra.yaml", size: src.yml.length, text: src.yml }] };
+}
+function skillReviewsDemo() {
+  const src = SKILL_SOURCES["draft-jira-ticket"];
+  return {
+    me: "alex.morgan",
+    pending: [
+      {
+        name: "draft-jira-ticket", owner: "jordan.patel", mine: false,
+        ...skillVersion("draft-jira-ticket", 2, "Draft a Jira ticket", "Draft a Jira ticket from the code you're looking at. Use when you find a bug or a follow-up.", {
+          level: "standard", tools: ["jira.search", "jira.create_issue"], groups: [], status: "pending", submitted_by: "casey.okafor", submitted_at: ago(5), reviewed_by: "", reviewed_at: null, change_note: "Adds the component field",
+        }),
+        skill_md: src.md.replace("what should happen.", "what should happen, and the component."), posterra_yaml: src.yml,
+        live: { version: 1, groups: [], level: "standard" }, changed: ["SKILL.md"],
+      },
+      {
+        name: "refactor-legacy-billing", owner: "sam.rivera", mine: false,
+        ...skillVersion("refactor-legacy-billing", 1, "Refactor legacy billing", "Move a legacy billing module to the new ledger API, one file at a time.", {
+          level: "expert", groups: ["payments"], status: "pending", submitted_by: "sam.rivera", submitted_at: ago(26), reviewed_by: "", reviewed_at: null,
+          files: [{ path: "SKILL.md", size: 1400 }, { path: "posterra.yaml", size: 90 }, { path: "references/ledger-api.md", size: 5200 }],
+        }),
+        skill_md: skillMd("refactor-legacy-billing", "Move a legacy billing module to the new ledger API, one file at a time.", "1. Read references/ledger-api.md.\n2. Pick one file in billing/legacy and move its calls to the ledger API.\n3. Run the billing tests after each file."),
+        posterra_yaml: "title: Refactor legacy billing\nlevel: expert\nroles: { plan: plan, edit: act }\n",
+        live: null, changed: [],
+      },
+    ],
+    decided: [],
   };
 }

@@ -41,8 +41,10 @@ LIVE = ("enforce", "monitor")
 POINTS = ("gateway", "connector", "ide")
 CONNECTOR_FIELDS = ("connection", "connector", "action", "access", "via", "agent_stage")
 # ide point: kind (command|read|write|mcp|fetch|browser), the command, path,
-# MCP tool or URL, and the client that asked (posterra-vscode, claude-code-hook, ...)
-IDE_FIELDS = ("kind", "command", "path", "tool", "url", "client")
+# MCP tool or URL, the client that asked (posterra-vscode, claude-code-hook, ...)
+# and the guidance level the organisation set for the developer ("" if none).
+# auto (true, false or null) says whether the agent would go ahead without asking.
+IDE_FIELDS = ("kind", "command", "path", "tool", "url", "client", "level")
 SYNC_SECONDS = 5.0
 LOCATION_SECONDS = 30.0
 MAX_EXAMPLES = 200
@@ -155,12 +157,14 @@ def build_input(
     call_type: str = "",
     findings: detect.Findings | None = None,
     outside_workspace: bool = False,
+    auto: bool | None = None,
     **fields: str,
 ) -> dict[str, Any]:
     """The policy input. At the connector point, `fields` adds connection,
     connector, action, access (read|write), via (flow|mcp|console) and
     agent_stage (published|draft, for Studio agents). At the ide point it adds
-    kind, command, path, tool, url and client, and outside_workspace is set."""
+    kind, command, path, tool, url, client and level, and outside_workspace
+    and auto are set."""
     f = findings or detect.scan(text)
     return {
         "point": point,
@@ -175,6 +179,7 @@ def build_input(
         **{k: str(fields.get(k, "")) for k in CONNECTOR_FIELDS},
         **{k: str(fields.get(k, "")) for k in IDE_FIELDS},
         "outside_workspace": bool(outside_workspace),
+        "auto": auto,
         "text": text[: detect.MAX_TEXT],
         "detections": f.as_input(),
     }
@@ -312,6 +317,8 @@ def ide_input(a: IdeAction) -> dict[str, Any]:
         tool=a.tool,
         url=url,
         client=a.client,
+        level=a.level or "",
+        auto=a.auto,
     )
 
 

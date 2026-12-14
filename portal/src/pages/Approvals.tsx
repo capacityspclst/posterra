@@ -7,6 +7,7 @@ import { useState } from "react";
 import { api, type AgentReview, type ReviewQueue } from "../api";
 import { Alert, Badge, Button, Card, Empty, PageHeader, useLoad, usd, when } from "../ui";
 import KeyRequests from "./KeyRequests";
+import { SkillReviews } from "./Skills";
 
 const DECISION: Record<string, { label: string; tone: "ok" | "bad" | "info" | "muted" }> = {
   approved: { label: "Approved", tone: "info" },
@@ -40,12 +41,13 @@ export default function Approvals({ isAdmin = false, onChange }: { isAdmin?: boo
         title="Approvals"
         lead={
           isAdmin
-            ? "Requests waiting for a decision: developers asking for a coding-tools key, and agents waiting for a reviewer before they are published."
-            : "Agents waiting for a reviewer before they are published. Check what each one is for and what it's built from, then approve it or say what to change. Approved agents go live when their builder clicks Publish again."
+            ? "Requests waiting for a decision: developers asking for a coding-tools key, skills for Posterra Code, and agents waiting for a reviewer before they are published."
+            : "Skills and agents waiting for a reviewer. Check what each one does, who gets it and what it's built from, then approve it or say what to change. Approved agents go live when their builder clicks Publish again."
         }
       />
       {isAdmin && <KeyRequests onChange={onChange} />}
-      {isAdmin && <h2 className="section-title">Agents</h2>}
+      <SkillReviews onChange={onChange} />
+      <h2 className="section-title">Agents</h2>
       <Alert>{q.error || error}</Alert>
       {d && (
         <Card

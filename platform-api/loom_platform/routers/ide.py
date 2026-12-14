@@ -7,8 +7,11 @@ else, whatever model provider is behind the gateway:
                                the key's aliases and what each can do, role
                                defaults, organisation rules, budget, action checks
 - POST /api/ide/actions/check  may the agent run this command, write this file,
-                               call this MCP tool? Checked against the policies
-                               at the "ide" point and kept for replay
+                               call this MCP tool? Checked against the guidance
+                               level the organisation set for the developer and
+                               the policies at the "ide" point, and kept for replay
+- GET  /api/ide/skills/{name}  the files of an organisation skill the key's
+                               groups may use (routers/skills.py)
 
 Both are also served on the gateway's address, so a client needs only the
 gateway URL and the key. Platform admins set the rules, role defaults and
@@ -26,15 +29,17 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import audit, ide
+from .. import audit, ide, skills
 from ..adapters.litellm import GatewayError
 from ..auth import Principal, require_admin
 from ..config import Settings, get_settings
 from ..db import Alias, ApiKey, IdeAction, IdeClient, Policy, get_session, now
+from ..db import Skill as SkillRow
 from ..deps import adapters
 from ..policy import detect, service
 from ..policy.engine import PolicyError
 from .keys import _alias as key_alias
+from .skills import live_skill, live_skills
 
 router = APIRouter(prefix="/api/ide", tags=["ide"])
 SECRET_TYPES = {kind for kind, _ in detect.SECRETS}
@@ -93,8 +98,10 @@ async def config(
         )
     chat = [m["alias"] for m in models if m["type"] == "chat"]
     saved = await ide.get_settings_row(session)
+    level = ide.level_for(saved["levels"], k.groups or [])
     try:
-        checks = service.applies(await service.sync(session), "ide")
+        # A level is enforced at the check, so a client with one always checks.
+        checks = level is not None or service.applies(await service.sync(session), "ide")
     except PolicyError:
         checks = True  # can't tell: let the client check, and follow the fail mode
     info: dict[str, Any] = {}
@@ -105,6 +112,17 @@ async def config(
     await ide.check_in(session, k, caller.client)
     await session.commit()
     gateway = settings.gateway_public_url.rstrip("/")
+    library = [
+        {
+            "name": v.skill,
+            "version": v.version,
+            "sha256": v.sha256,
+            "title": v.title,
+            "description": v.description,
+            "url": f"{gateway}/api/ide/skills/{v.skill}",
+        }
+        for v in await live_skills(session, k.groups or [])
+    ]
     return {
         "version": 1,
         "user": k.owner,
@@ -129,6 +147,33 @@ async def config(
         },
         "key": {"hint": k.key_hint, "expires_at": k.expires_at},
         "refresh_seconds": max(15, settings.ide_refresh_seconds),
+        # The most the agent may do without asking (guided, standard, expert),
+        # or null when the developer chooses. Enforced at actions/check.
+        "level": level,
+        # The organisation's skills for this key's groups; files from each url.
+        "skills": library,
+        # Where else the client may take skills from.
+        "skill_sources": saved["skill_sources"],
+    }
+
+
+@router.get("/skills/{name}")
+async def skill_files(
+    name: str,
+    caller: Caller = Depends(key_caller),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    """The live version's files, if the key's groups may use the skill."""
+    v = await live_skill(session, name, caller.key.groups or [])
+    if v is None:
+        raise HTTPException(
+            404, "No such skill for you. Your organisation may have retired it or limited it to groups."
+        )
+    return {
+        "name": v.skill,
+        "version": v.version,
+        "sha256": v.sha256,
+        "files": [{"path": p, "content_b64": b} for p, b in sorted((v.files or {}).items())],
     }
 
 
@@ -144,6 +189,9 @@ class ActionIn(BaseModel):
     url: str = Field(default="", max_length=4_000)
     # The folder or repository the developer has open
     workspace: str = Field(default="", max_length=200)
+    # Would the agent go ahead without asking the developer first? Leave it
+    # out and the organisation's guidance level counts it as not asking.
+    auto: bool | None = None
 
 
 def _text(body: ActionIn) -> str:
@@ -179,6 +227,8 @@ async def check_action(
     """allow or deny, with the reasons. Monitor-mode policies only log. If this
     fails the client does what the config's actions.fail says (open or closed)."""
     k = caller.key
+    level = await ide.key_level(session, k)
+    held = ide.level_denies(level, body.kind, body.command, body.auto)
     inp = service.build_input(
         point="ide",
         text=_text(body),
@@ -192,11 +242,16 @@ async def check_action(
         tool=body.tool,
         url=body.url,
         client=caller.client.name,
+        level=level or "",
+        auto=body.auto,
     )
     try:
         d = await service.decide(session, inp)
     except PolicyError as exc:
-        raise HTTPException(503, f"Posterra couldn't check this action: {exc}") from exc
+        if not held:
+            raise HTTPException(503, f"Posterra couldn't check this action: {exc}") from exc
+        d = service.Decision()
+    reasons = ([held] if held else []) + d.reasons
     action = IdeAction(
         user=k.owner,
         key_lineage=ide.lineage(k),
@@ -207,8 +262,10 @@ async def check_action(
         path=detect.redact(body.path, SECRET_TYPES)[0][:4000],
         tool=body.tool,
         outside_workspace=body.outside_workspace,
-        decision="deny" if d.action == "deny" else "allow",
-        reasons=d.reasons[:20],
+        auto=body.auto,
+        level=level or "",
+        decision="deny" if held or d.action == "deny" else "allow",
+        reasons=reasons[:20],
         monitored=sorted({h["policy"] for h in d.hits if h["mode"] == "monitor" and h["deny"]}),
     )
     session.add(action)
@@ -226,10 +283,30 @@ class DefaultsIn(BaseModel):
     fast: str = Field(default="", max_length=100)
 
 
+Level = Literal["guided", "standard", "expert"]
+
+
+class LevelsIn(BaseModel):
+    """The most a developer's agent may do alone: by group, else the default.
+    "" as the default leaves it to each developer."""
+
+    default: Literal["", "guided", "standard", "expert"] = ""
+    groups: dict[str, Level] = Field(default_factory=dict, max_length=200)
+
+
+class SkillSourcesIn(BaseModel):
+    built_in: bool = True
+    repository: bool = True
+    user: bool = True
+
+
 class SettingsIn(BaseModel):
     rules: str = Field(default="", max_length=20_000)
     defaults: DefaultsIn = Field(default_factory=DefaultsIn)
     fail: Literal["open", "closed"] = "open"
+    # Left out, the saved values stay (clients of the console before levels).
+    levels: LevelsIn | None = None
+    skill_sources: SkillSourcesIn | None = None
 
 
 class CapabilitiesIn(BaseModel):
@@ -262,8 +339,19 @@ async def _admin_view(session: AsyncSession, settings: Settings) -> dict[str, An
         )
     ).all()
     gateway = settings.gateway_public_url.rstrip("/")
+    # Groups seen on live coding-tools keys, to choose from when setting levels.
+    keys = (await session.scalars(select(ApiKey).where(ApiKey.owner_type == "user", ApiKey.status == "active"))).all()
+    seen = sorted({str(g).lstrip("/") for k in keys if k.name == ide.KEY_NAME for g in (k.groups or [])})
     return {
         "settings": await ide.get_settings_row(session),
+        "known_groups": seen[:500],
+        "skills_live": len(
+            (
+                await session.scalars(
+                    select(SkillRow.name).where(SkillRow.retired.is_(False), SkillRow.live_version > 0)
+                )
+            ).all()
+        ),
         # What each role gets when the admin leaves it on automatic.
         "automatic": ide.role_defaults([a.name for a in aliases], {}),
         "gateway_url": gateway,
@@ -318,7 +406,22 @@ async def put_ide_settings(
     if unknown:
         raise HTTPException(400, f"Not a chat alias: {', '.join(unknown)}")
     before = await ide.get_settings_row(session)
-    value = {"rules": body.rules.strip(), "defaults": defaults, "fail": body.fail}
+    levels = before["levels"]
+    if body.levels is not None:
+        groups = {g.strip().lstrip("/"): lv for g, lv in body.levels.groups.items() if g.strip()}
+        try:
+            skills.clean_groups(list(groups))
+        except skills.SkillError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        levels = {"default": body.levels.default, "groups": dict(sorted(groups.items()))}
+    sources = body.skill_sources.model_dump() if body.skill_sources else before["skill_sources"]
+    value = {
+        "rules": body.rules.strip(),
+        "defaults": defaults,
+        "fail": body.fail,
+        "levels": levels,
+        "skill_sources": sources,
+    }
     await ide.save_settings(session, value)
     await session.commit()
     await audit.record(
@@ -330,6 +433,8 @@ async def put_ide_settings(
             "fail": body.fail,
             "rules_changed": before["rules"] != value["rules"],
             "rules_chars": len(value["rules"]),
+            "levels": levels,
+            "skill_sources": sources,
         },
     )
     return await _admin_view(session, settings)

@@ -30,6 +30,8 @@ CLIENT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
 VERSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.+_-]{0,39}$")
 FAIL_MODES = ("open", "closed")
 ROLES = ("plan", "act", "fast")
+LEVELS = ("guided", "standard", "expert")
+SKILL_SOURCES = ("built_in", "repository", "user")
 # Conventional role aliases, used when an admin hasn't picked defaults.
 ROLE_ALIASES = {"plan": "agent-reasoning", "act": "agent-default", "fast": "agent-fast"}
 CAPABILITIES = (
@@ -50,7 +52,15 @@ _deployments: dict[str, Any] = {"at": 0.0, "rows": []}
 
 # ------------------------------------------------------------------ settings
 def default_settings() -> dict[str, Any]:
-    return {"rules": "", "defaults": {r: "" for r in ROLES}, "fail": "open"}
+    return {
+        "rules": "",
+        "defaults": {r: "" for r in ROLES},
+        "fail": "open",
+        # Guidance levels: "" leaves the level to the developer.
+        "levels": {"default": "", "groups": {}},
+        # Where Posterra Code may take skills from besides the organisation's library.
+        "skill_sources": dict.fromkeys(SKILL_SOURCES, True),
+    }
 
 
 async def get_settings_row(session: AsyncSession) -> dict[str, Any]:
@@ -65,7 +75,86 @@ async def get_settings_row(session: AsyncSession) -> dict[str, Any]:
         out["defaults"].update({r: str(v) for r, v in (saved.get("defaults") or {}).items() if r in ROLES})
         if saved.get("fail") in FAIL_MODES:
             out["fail"] = saved["fail"]
+        levels = saved.get("levels") or {}
+        if levels.get("default") in LEVELS:
+            out["levels"]["default"] = levels["default"]
+        out["levels"]["groups"] = {
+            str(g): v for g, v in (levels.get("groups") or {}).items() if v in LEVELS and str(g).strip()
+        }
+        sources = saved.get("skill_sources") or {}
+        out["skill_sources"].update({k: bool(v) for k, v in sources.items() if k in SKILL_SOURCES})
     return out
+
+
+# ------------------------------------------------------------------ guidance levels
+def level_for(levels: dict[str, Any], groups: frozenset[str] | set[str] | list[str]) -> str | None:
+    """The most a developer's agent may do alone: the highest level any of
+    their groups has, else the default, else None (the developer chooses).
+    Groups grant, so a developer in a Guided group and an Expert group gets
+    Expert."""
+    mine = {str(g).lstrip("/") for g in groups}
+    found = [lv for g, lv in (levels.get("groups") or {}).items() if g.lstrip("/") in mine and lv in LEVELS]
+    if found:
+        return max(found, key=LEVELS.index)
+    return levels.get("default") or None
+
+
+async def key_level(session: AsyncSession, k: ApiKey) -> str | None:
+    return level_for((await get_settings_row(session))["levels"], k.groups or [])
+
+
+# Commands that only read, or run the project's tests, with no chaining,
+# redirection or substitution: Standard lets them run without asking. The
+# same list as clients/vscode/src/skills/levels.ts.
+SAFE_COMMANDS = [
+    re.compile(p)
+    for p in (
+        r"^git\s+(status|diff|log|show|branch|rev-parse|ls-files|blame)(\s|$)",
+        r"^(python3?\s+-m\s+)?pytest(\s|$)",
+        r"^python3?\s+-m\s+unittest(\s|$)",
+        r"^(npm|pnpm|yarn|bun)\s+(test|run\s+test(:[\w-]+)?|run\s+lint|run\s+typecheck)(\s|$)",
+        r"^npx\s+(--no-install\s+)?(jest|vitest|mocha|tsc\s+--noEmit|eslint)(\s|$)",
+        r"^go\s+(test|vet)(\s|$)",
+        r"^cargo\s+(test|check|clippy)(\s|$)",
+        r"^(mvn|\./mvnw)\s+(-q\s+)?test(\s|$)",
+        r"^(gradle|\./gradlew)\s+test(\s|$)",
+        r"^dotnet\s+test(\s|$)",
+        r"^make\s+(test|check|lint)(\s|$)",
+        r"^(ruff\s+check|mypy|flake8|rspec|phpunit|bundle\s+exec\s+rspec)(\s|$)",
+        r"^(ls|pwd|tree|which)(\s|$)",
+    )
+]
+_UNSAFE = re.compile(r"[;&|<>`\n\r]|\$\(|\$\{")
+
+
+def is_safe_command(command: str) -> bool:
+    c = command.strip()
+    if not c or _UNSAFE.search(c):
+        return False
+    return any(r.search(c) for r in SAFE_COMMANDS)
+
+
+def level_denies(level: str | None, kind: str, command: str, auto: bool | None) -> str | None:
+    """Why the organisation's level doesn't let the agent do this without
+    asking, or None. A client that doesn't say whether it asks counts as not
+    asking. Guided: every command and every change is approved by the
+    developer. Standard: every change, and every command but the safe ones.
+    Expert: the policies alone decide."""
+    if not level or level == "expert" or auto is False:
+        return None
+    name = level.capitalize()
+    if kind == "write":
+        return (
+            f"Your organisation's guidance level for you is {name}: the developer reviews every change "
+            "before it is made."
+        )
+    if kind == "command" and (level == "guided" or not is_safe_command(command)):
+        return (
+            f"Your organisation's guidance level for you is {name}: the developer approves "
+            + ("every command" if level == "guided" else "commands other than tests and read-only ones")
+            + " before it runs."
+        )
+    return None
 
 
 async def save_settings(session: AsyncSession, value: dict[str, Any]) -> None:

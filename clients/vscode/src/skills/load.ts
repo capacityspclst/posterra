@@ -53,15 +53,28 @@ export const SOURCE_LABEL: Record<SkillSource, string> = {
   "built-in": "Posterra Code",
 };
 
-/** Where skills come from, in precedence order: the first folder with a name wins. */
-export function skillFolders(opts: { builtIn: string; root: string; home: string; userSkills?: boolean }): SkillFolder[] {
+/**
+ * Where skills come from, in precedence order: the first folder with a name
+ * wins. The organisation's come first; in organisation mode the admin can
+ * turn the other sources off.
+ */
+export function skillFolders(opts: {
+  builtIn: string;
+  root: string;
+  home: string;
+  /** The folder the organisation's skills were downloaded to (organisation mode). */
+  organisation?: string;
+  sources?: { built_in: boolean; repository: boolean; user: boolean };
+}): SkillFolder[] {
+  const on = opts.sources ?? { built_in: true, repository: true, user: true };
   const folders: SkillFolder[] = [];
-  if (opts.root) {
+  if (opts.organisation) folders.push({ source: "organisation", dir: opts.organisation });
+  if (opts.root && on.repository !== false) {
     folders.push({ source: "repository", dir: path.join(opts.root, ".posterra", "skills") });
     folders.push({ source: "repository", dir: path.join(opts.root, ".claude", "skills"), lenient: true });
   }
-  if (opts.home && opts.userSkills !== false) folders.push({ source: "user", dir: path.join(opts.home, ".posterra", "skills") });
-  folders.push({ source: "built-in", dir: opts.builtIn });
+  if (opts.home && on.user !== false) folders.push({ source: "user", dir: path.join(opts.home, ".posterra", "skills") });
+  if (on.built_in !== false) folders.push({ source: "built-in", dir: opts.builtIn });
   return folders;
 }
 

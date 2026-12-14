@@ -543,14 +543,21 @@ function Composer({ state, picked, onPick }: { state: PanelState; picked: Picked
               </button>
             ))}
           </div>
-          <label className="level-select" title={`${LEVEL_NAMES[state.level]}: ${LEVEL_SUMMARY[state.level]}`}>
+          <label
+            className="level-select"
+            title={`${LEVEL_NAMES[state.level]}: ${LEVEL_SUMMARY[state.level]}${state.levelCap ? `. Your organisation allows up to ${LEVEL_NAMES[state.levelCap]}.` : ""}`}
+          >
             {Icon.level()}
             <select value={state.level} aria-label="Guidance level" onChange={(e) => post({ type: "setLevel", level: e.target.value as Level })}>
-              {LEVELS.map((l) => (
-                <option key={l} value={l}>
-                  {LEVEL_NAMES[l]}
-                </option>
-              ))}
+              {LEVELS.map((l) => {
+                const over = state.levelCap !== null && LEVELS.indexOf(l) > LEVELS.indexOf(state.levelCap);
+                return (
+                  <option key={l} value={l} disabled={over}>
+                    {LEVEL_NAMES[l]}
+                    {over ? " (not allowed)" : ""}
+                  </option>
+                );
+              })}
             </select>
           </label>
           <span className="grow" />

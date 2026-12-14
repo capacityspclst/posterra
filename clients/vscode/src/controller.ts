@@ -22,8 +22,9 @@ import { commandLine, LocalTools, type FileRead } from "./mcp-local";
 import { DiffContent, VsHost } from "./host";
 import { normalizeUrl, PosterraError, type ActionCheck } from "./posterra";
 import type { AutoApprove, Connection, FromPanel, IdeConfig, Item, Level, Mode, PanelState, Role, SkillCard, ToPanel } from "./protocol";
-import { LEVELS } from "./skills/levels";
+import { LEVELS, minLevel } from "./skills/levels";
 import { activate, changedFiles, gitChanges, loadSkills, skillFolders, toCard, type Skill } from "./skills/load";
+import { clearOrgSkills, syncOrgSkills } from "./skills/org";
 import { failingTests } from "./skills/match";
 
 const KEY_SECRET = "posterra.key";
@@ -71,6 +72,9 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
   private skillCards: SkillCard[] = [];
   private skillProblems: string[] = [];
   private skillsAt = 0;
+  /** Organisation mode: the skill list and sources last synced, and skills that could not be downloaded. */
+  private orgSkillsSig = "";
+  private orgSkillProblems: string[] = [];
   private skillsTimer: NodeJS.Timeout | undefined;
   private mcpTimer: NodeJS.Timeout | undefined;
   private mcpLog: vscode.OutputChannel | undefined;
@@ -267,6 +271,7 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
       this.connection = { state: "ready", gatewayUrl, user: cfg.user, keyHint: cfg.key.hint };
       this.refreshedAt = Date.now();
       if (full || Date.now() - this.hubAt > 10 * 60_000) void this.loadHub(cfg);
+      if (this.kind() === "organisation") void this.syncOrgSkills(cfg);
     } catch (err) {
       const e = err instanceof PosterraError ? err : new PosterraError("offline", String(err));
       if (e.kind === "switched-off") {
@@ -513,10 +518,14 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
       await this.ctx.globalState.update(PERSONAL_STATE, undefined);
     } else {
       await this.ctx.secrets.delete(KEY_SECRET);
+      // The organisation's skills stay with the organisation.
+      this.orgSkillsSig = "";
+      await clearOrgSkills(this.orgSkillsDir()).catch(() => undefined);
     }
     this.config = null;
     this.hub = null;
     await this.refresh(true);
+    void this.loadSkills(true);
   }
 
   // ---------------------------------------------------------------- choices
@@ -557,10 +566,19 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
     return chat[0] ?? "";
   }
 
-  /** The developer's guidance level (posterra.guidanceLevel). */
+  /** The developer's guidance level (posterra.guidanceLevel), at most the organisation's. */
   private level(): Level {
     const v = settings().get<string>("guidanceLevel", "guided");
-    return (LEVELS as readonly string[]).includes(v) ? (v as Level) : "guided";
+    const mine = (LEVELS as readonly string[]).includes(v) ? (v as Level) : "guided";
+    const cap = this.levelCap();
+    return cap ? minLevel(mine, cap) : mine;
+  }
+
+  /** The most the organisation lets the agent do alone; Posterra enforces it at each check. */
+  private levelCap(): Level | null {
+    if (this.kind() !== "organisation") return null;
+    const cap = this.config?.level;
+    return cap && (LEVELS as readonly string[]).includes(cap) ? cap : null;
   }
 
   private budget(): BudgetView {
@@ -676,16 +694,41 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
     return this.fileCache.files;
   }
 
+  private orgSkillsDir(): string {
+    return vscode.Uri.joinPath(this.ctx.globalStorageUri, "org-skills").fsPath;
+  }
+
+  /** Downloads the organisation's skills when the list or the allowed sources changed. */
+  private async syncOrgSkills(cfg: IdeConfig): Promise<void> {
+    const fetchSkill = this.backend.orgSkill;
+    if (!fetchSkill) return;
+    const sig = JSON.stringify([cfg.skills ?? [], cfg.skill_sources ?? null]);
+    if (sig === this.orgSkillsSig && !this.orgSkillProblems.length) return;
+    this.orgSkillsSig = sig;
+    try {
+      const r = await syncOrgSkills(this.orgSkillsDir(), cfg.skills ?? [], fetchSkill);
+      this.orgSkillProblems = r.problems;
+    } catch (err) {
+      this.orgSkillProblems = [`Your organisation's skills couldn't be saved: ${err instanceof Error ? err.message : String(err)}`];
+    }
+    await this.loadSkills(true);
+  }
+
   /** Reads the skills again (at most every 10 s unless forced) and the cards the panel shows. */
   private async loadSkills(force = false): Promise<void> {
     if (!force && Date.now() - this.skillsAt < 10_000) return;
     this.skillsAt = Date.now();
+    const org = this.kind() === "organisation" && this.config !== null;
     const folders = skillFolders({
       builtIn: vscode.Uri.joinPath(this.ctx.extensionUri, "skills").fsPath,
       root: this.host.root,
       home: os.homedir(),
+      organisation: org ? this.orgSkillsDir() : undefined,
+      sources: org ? this.config?.skill_sources : undefined,
     });
-    const { skills, problems } = await loadSkills(folders);
+    const loaded = await loadSkills(folders);
+    const skills = loaded.skills;
+    const problems = org ? [...this.orgSkillProblems, ...loaded.problems] : loaded.problems;
     const files = skills.some((s) => s.settings.match.length) ? await this.workspaceFiles().catch(() => []) : [];
     const matched = (s: Skill) => s.settings.match.some((g) => {
       const re = globToRegExp(g);
@@ -807,7 +850,8 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
   private async readChanges(): Promise<string> {
     if (this.config?.actions.check) {
       try {
-        const r = await this.check({ kind: "command", command: "git diff HEAD", workspace: this.host.workspace });
+        // Not the agent acting alone: the developer started the skill, whose card says it reads the changes.
+        const r = await this.check({ kind: "command", command: "git diff HEAD", workspace: this.host.workspace, auto: false });
         if (r.decision === "deny") return `Posterra's policy didn't allow reading the changes: ${r.reasons.join(" ")}`;
       } catch (err) {
         return `The changes couldn't be read: ${err instanceof Error ? err.message : String(err)}`;
@@ -927,6 +971,7 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
       mode,
       model: { plan: this.model("plan"), act: this.model("act") },
       level: this.level(),
+      levelCap: this.levelCap(),
       skills: this.skillCards,
       skillProblems: this.skillProblems,
       defaults: { plan: this.config?.defaults.plan ?? "", act: this.config?.defaults.act ?? "" },

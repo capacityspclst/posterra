@@ -147,7 +147,7 @@ test("repository skills win over the developer's, which win over built-in ones",
   assert.match(problems.join("\n"), /bad \(this project\): posterra\.yaml has unknown keys: levle/);
   assert.match(problems.join("\n"), /strict \(this project\): unexpected front-matter fields: model/);
   // Without a workspace or with user skills off, those folders aren't read.
-  assert.deepEqual(skillFolders({ builtIn, root: "", home, userSkills: false }).map((f) => f.source), ["built-in"]);
+  assert.deepEqual(skillFolders({ builtIn, root: "", home, sources: { built_in: true, repository: true, user: false } }).map((f) => f.source), ["built-in"]);
 });
 
 test("levels: the lower one applies, and each allows what the design says", () => {

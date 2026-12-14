@@ -7,7 +7,7 @@ from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -908,8 +908,60 @@ class IdeAction(Base):
     # allow | deny
     decision: Mapped[str] = mapped_column(String(10), default="allow")
     reasons: Mapped[list[Any]] = mapped_column(default=list)
+    # Would the agent have gone ahead without asking the developer? None when
+    # the client didn't say (clients before Posterra Code 0.5.0).
+    auto: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=None)
+    # The guidance level the organisation set for the developer, if any
+    level: Mapped[str] = mapped_column(String(20), default="", server_default="")
     # Monitor-mode policies that would have denied it
     monitored: Mapped[list[Any]] = mapped_column(default=list)
+
+
+class Skill(Base):
+    """A skill in the organisation's library (docs/posterra-code-next.md):
+    an Agent Skills folder that coding agents such as Posterra Code offer to
+    developers. Its versions are reviewed before anyone gets them."""
+
+    __tablename__ = "skills"
+    # The skill's name from SKILL.md: lowercase letters, digits and hyphens
+    name: Mapped[str] = mapped_column(String(64), primary_key=True)
+    # Who added it; builders change only their own skills
+    owner: Mapped[str] = mapped_column(String(200), default="")
+    # The approved version clients get, or 0 while none is approved
+    live_version: Mapped[int] = mapped_column(Integer, default=0)
+    retired: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class SkillVersion(Base):
+    """One version of a skill: its files, the groups that get it, and the review."""
+
+    __tablename__ = "skill_versions"
+    __table_args__ = (UniqueConstraint("skill", "version", name="uq_skill_versions_skill_version"),)
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=new_id)
+    skill: Mapped[str] = mapped_column(String(64), index=True)
+    version: Mapped[int] = mapped_column(Integer)
+    title: Mapped[str] = mapped_column(String(100), default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    # posterra.yaml as Posterra Code reads it (defaults filled in)
+    settings: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    # Keycloak groups that get it; empty means everyone with a coding-tools key
+    groups: Mapped[list[Any]] = mapped_column(default=list)
+    # Paths and sizes, and the files themselves (base64 by path), loaded only when needed
+    file_list: Mapped[list[Any]] = mapped_column(default=list)
+    files: Mapped[dict[str, Any]] = mapped_column(default=dict, deferred=True)
+    sha256: Mapped[str] = mapped_column(String(64), default="")
+    size: Mapped[int] = mapped_column(Integer, default=0)
+    # What the author says changed
+    change_note: Mapped[str] = mapped_column(Text, default="")
+    # pending | approved | rejected | withdrawn (replaced by a newer version before review)
+    status: Mapped[str] = mapped_column(String(20), default="pending", index=True)
+    submitted_by: Mapped[str] = mapped_column(String(200), default="")
+    submitted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    reviewed_by: Mapped[str] = mapped_column(String(200), default="")
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    review_note: Mapped[str] = mapped_column(Text, default="")
 
 
 class InventoryAgent(Base):

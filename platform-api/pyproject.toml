@@ -24,6 +24,8 @@ dependencies = [
   # Decodes OTLP/HTTP protobuf trace exports from other gateways (AI usage)
   "opentelemetry-proto==1.45.2",
   "regopy==1.5.2",
+  # Skill settings (posterra.yaml) and SKILL.md front matter
+  "pyyaml==6.0.4",
 ]
 
 [project.optional-dependencies]

@@ -86,6 +86,22 @@ export interface IdeConfig {
   budget: Budget;
   key: { hint: string; expires_at: string | null };
   refresh_seconds: number;
+  /** The most the agent may do alone, set by the organisation for the developer's groups; null leaves it to them. Posterra enforces it. */
+  level?: Level | null;
+  /** The organisation's skills for the developer's groups (live versions). */
+  skills?: OrgSkillRef[];
+  /** Where else skills may come from (organisation mode). Missing means all. */
+  skill_sources?: { built_in: boolean; repository: boolean; user: boolean };
+}
+
+/** One organisation skill as /api/ide/config lists it; its files come from /api/ide/skills/{name}. */
+export interface OrgSkillRef {
+  name: string;
+  version: number;
+  sha256: string;
+  title: string;
+  description: string;
+  url: string;
 }
 
 export type ToolStatus = "approval" | "checking" | "running" | "done" | "denied" | "blocked" | "error";
@@ -190,8 +206,10 @@ export interface PanelState {
   personal: { provider: string } | null;
   /** An administrator locked Posterra Code to the organisation (posterra.mode). */
   locked: boolean;
-  /** The developer's guidance level (posterra.guidanceLevel). */
+  /** The guidance level that applies: the developer's (posterra.guidanceLevel), at most the organisation's. */
   level: Level;
+  /** The most the organisation allows, or null when it leaves the level to the developer. */
+  levelCap: Level | null;
   skills: SkillCard[];
   /** Skills found but not loaded, and why. */
   skillProblems: string[];

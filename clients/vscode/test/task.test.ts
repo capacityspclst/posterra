@@ -159,6 +159,7 @@ test("the agent reads, edits with approval, runs a check command and finishes", 
       ["command", "grep -c 'a + b' app.py", "demo"],
     ],
   );
+  assert.deepEqual(h.checks.map((c) => c.auto), [true, false, false]);
   const kinds = h.items().map((i) => (i.kind === "tool" ? `${i.tool}:${i.status}` : i.kind));
   assert.ok(kinds.includes("read_file:done"));
   assert.ok(kinds.includes("replace_in_file:done"));
@@ -220,6 +221,8 @@ test("auto-approve lets edits run without asking, but never outside the workspac
   assert.equal(h.approvals.length, 1);
   assert.equal(h.approvals[0].outside, true);
   assert.equal(h.checks[1].outside_workspace, true);
+  // Each check says whether it would go ahead without asking: Posterra holds that to the organisation's level.
+  assert.deepEqual(h.checks.map((c) => c.auto), [true, false]);
 });
 
 test("Plan mode can't change files and ends with a plan", async () => {

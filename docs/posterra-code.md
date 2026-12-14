@@ -44,10 +44,13 @@ Eight skills are built in:
 
 | Where | Who it's for |
 |---|---|
+| Your organisation's library (with Posterra) | The groups the skill is published to. Approved in Posterra before anyone gets it. |
 | `.posterra/skills/<name>/` in the workspace | Everyone on the project. Commit it with the code. |
 | `.claude/skills/<name>/` in the workspace | Skills written for Claude Code. Fields in their front matter that the standard doesn't have are ignored. |
 | `~/.posterra/skills/<name>/` | You, in every project |
 | Built in | Everyone |
+
+**Organisation skills.** With Posterra, the skills your organisation has approved for your groups arrive with the configuration and are kept in VS Code's own storage for the extension. Each download is checked against the checksum Posterra lists before it's used, and a skill that's withdrawn disappears at the next refresh. When names clash, the organisation's skill wins over the workspace's, yours and the built-in one, so a repository can't replace a skill your organisation has reviewed. An admin can also turn off the built-in, repository or personal skills for everyone; the ones turned off aren't listed.
 
 When two have the same name, the workspace's wins, then yours, then the built-in one. `SKILL.md` must pass the standard's checks (the ones `skills-ref validate` makes); a skill that doesn't is listed under **couldn't load** below the cards, with the reason. Posterra's own settings go in an optional `posterra.yaml` beside it, which other agents ignore:
 
@@ -81,7 +84,7 @@ The level, in the message box's bar, sets how much the agent may do without aski
 | **Standard** | Every change reviewed | Tests and read-only commands (for example `git status`, `pytest`, `npm test`) run on their own; anything else asks | Tools that make changes ask | For larger tasks the agent shares a plan first |
 | **Expert** | Your **Edit files** setting | Your **Run commands** setting; risky commands still ask | Tools that make changes ask | When you choose Plan |
 
-With Posterra, the organisation's policies check every action at every level. Here the levels are guidance on your computer. Having Posterra set a group's level and enforce it is phase 4.
+With Posterra, your organisation can set the level for your groups. That level is the most you can choose: higher levels show as **(not allowed)** in the bar. Posterra also checks it at each action: at Guided, a write or command the extension doesn't report as approved by you is denied, and at Standard, so is a command outside the safe list. The approval itself is reported by the extension, so this stops a different level being used, not a modified extension; policies and the network are the hard limits. A Guided key sees only the Connector Hub tools that read. Policies at the coding agent point can also use the level. Without an organisation level, you choose, and the organisation's policies still check every action. In personal mode the levels are guidance on your computer.
 
 ### Working with the agent
 
@@ -200,6 +203,10 @@ Everything the extension follows is set in Posterra, on the **Coding agents** pa
 - **Rules.** Added to every task's instructions, ahead of the workspace's own rules file.
 - **Fail mode.** Whether agents go ahead or stop when Posterra can't answer an action check.
 - **What each alias can do.** The extension warns when the chosen alias didn't pass the agent check.
+- **Guidance levels.** A level for everyone and a level for each group. A developer in several groups gets the highest of their groups' levels; with no level set, developers choose. Groups are the ones on the developer's key, from when it was issued.
+- **Skill sources.** Whether developers see the built-in skills, skills in repositories and their own personal skills. The organisation's skills are always shown.
+
+**Skills** (under Build) is the organisation's skill library. Add a skill by writing it in the console, uploading a zip or choosing a folder; Posterra makes the same checks as the extension and shows what's wrong. Each version names the groups that get it (none means everyone with a coding-tools key) and waits on **Approvals** until a reviewer approves it; nobody approves their own, and an admin's own versions go live straight away, as with agents. Admins can make an earlier version live again, retire a skill and restore it. Builders add skills from **Skills** in My workspace.
 
 **Policies** at the **Coding agent actions** point check each action before it runs: reads, writes, commands and Connector Hub calls. Each developer's extension appears in the **agent inventory** as a coding agent, where **Switch off** stops it at its next call.
 
@@ -208,7 +215,8 @@ What the extension sends where:
 | To | What |
 |---|---|
 | `GET /api/ide/config` on the gateway | Every `refresh_seconds`, on sign-in and when VS Code regains focus |
-| `POST /api/ide/actions/check` | Before each action, while a live policy applies at the coding agent point |
+| `GET /api/ide/skills/<name>` | When an organisation skill is new or changed |
+| `POST /api/ide/actions/check` | Before each action, while a live policy applies at the coding agent point or the organisation sets the developer's level |
 | `/v1/chat/completions` on the gateway | Each model call, with the alias name and the developer's key |
 | The Connector Hub's `/mcp` | Listing and calling the developer's connector tools |
 
@@ -295,8 +303,8 @@ The panel renders model output with its own small Markdown renderer, which build
 
 ## Not yet
 
-- Organisation skills: a **Skills** page in the console, approvals for skills, skills limited to groups, a group's guidance level set and enforced by Posterra (phase 4).
 - Cost estimates worked out for each task, one-click **Connect** for Connector Hub tools, **Ask a person**, and skill usage figures (phase 5).
+- Groups that follow Keycloak as they change: a key's groups are read when it's issued, so a developer who changes groups needs a new key.
 - A Claude Code `PreToolUse` hook that calls `/api/ide/actions/check`, for teams that keep Claude Code.
 - Sign-in from the IDE without a key (Keycloak device code) and short-lived session keys.
 - An `ask` decision from policies (confirm with the developer).

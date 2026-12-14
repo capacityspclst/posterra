@@ -1,7 +1,8 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { api, type AlertEntry, type InventoryOverview, type KeyRequestQueue, type Me, type ReviewQueue } from "./api";
+import { api, type AlertEntry, type InventoryOverview, type KeyRequestQueue, type Me, type ReviewQueue, type SkillReviewQueue } from "./api";
 import Activity from "./pages/Activity";
 import Approvals from "./pages/Approvals";
+import Skills from "./pages/Skills";
 import Connections from "./pages/Connections";
 import Discovery from "./pages/Discovery";
 import Docs from "./pages/Docs";
@@ -56,6 +57,7 @@ export type PageId =
   | "models"
   | "gateway"
   | "coding-agents"
+  | "skills"
   | "studio"
   | "connections"
   | "observability"
@@ -139,6 +141,12 @@ const P: Record<PageId, NavPage> = {
     icon: icon("M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"),
     keywords: "ide vscode claude code cline continue cursor developers rules harness",
   },
+  skills: {
+    id: "skills",
+    label: "Skills",
+    icon: icon("M12 3l2.5 5.5L20 9.3l-4 4 1 5.7-5-2.8-5 2.8 1-5.7-4-4 5.5-.8z"),
+    keywords: "skills posterra code cards tasks agent skills skill.md library",
+  },
   studio: { id: "studio", label: "Studio", icon: icon("M4 5h7v7H4zM13 5h7v4h-7zM13 11h7v8h-7zM4 14h7v5H4z"), keywords: "components templates langflow" },
   connections: {
     id: "connections",
@@ -186,7 +194,7 @@ export const SECTIONS: { label: string; pages: PageId[] }[] = [
   { label: "Overview", pages: ["home", "report", "copilot", "docs"] },
   { label: "Visibility", pages: ["estate", "usage", "ledger", "value", "finops", "savings"] },
   { label: "Governance", pages: ["policies", "inventory", "approvals", "key-governance", "compliance", "discovery"] },
-  { label: "Build", pages: ["models", "gateway", "coding-agents", "studio", "connections"] },
+  { label: "Build", pages: ["models", "gateway", "coding-agents", "skills", "studio", "connections"] },
   { label: "Operations", pages: ["aiops", "health", "observability", "activity", "users", "releases"] },
 ];
 
@@ -350,7 +358,9 @@ function Palette({ pages, onGo, onClose, tools }: { pages: PageId[]; onGo: (id: 
 // every other user sees (My AI, Releases, Docs). Everyone else only has My
 // workspace. The last choice is kept per browser.
 type View = "admin" | "workspace";
-const WORKSPACE_PAGES: PageId[] = ["my-ai", "releases", "docs"];
+const WORKSPACE_PAGES: PageId[] = ["my-ai", "skills", "releases", "docs"];
+// Skills in My workspace: for builders, who add skills for review.
+const workspacePages = (me: Me): PageId[] => WORKSPACE_PAGES.filter((p) => p !== "skills" || me.is_builder || me.is_admin || me.is_reviewer);
 const VIEW_KEY = "posterra.view";
 
 function storedView(): View {
@@ -466,7 +476,13 @@ export default function App() {
       return false;
     }
   });
-  const [badges, setBadges] = useState<{ agents: number; alerts: number; approvals: number; keys: number }>({ agents: 0, alerts: 0, approvals: 0, keys: 0 });
+  const [badges, setBadges] = useState<{ agents: number; alerts: number; approvals: number; keys: number; skills: number }>({
+    agents: 0,
+    alerts: 0,
+    approvals: 0,
+    keys: 0,
+    skills: 0,
+  });
   const toolsRef = useClickAway(toolsMenu, () => setToolsMenu(false));
 
   useEffect(() => {
@@ -499,6 +515,14 @@ export default function App() {
         setBadges((b) => ({ ...b, approvals }));
       })
       .catch(() => undefined);
+  const loadSkillReviews = () =>
+    api
+      .get<SkillReviewQueue>("/api/skills/reviews/queue")
+      .then((q) => {
+        const skills = q.pending.filter((r) => !r.mine).length;
+        setBadges((b) => ({ ...b, skills }));
+      })
+      .catch(() => undefined);
   const loadKeyRequests = () =>
     api
       .get<KeyRequestQueue>("/api/key-requests")
@@ -508,7 +532,10 @@ export default function App() {
       })
       .catch(() => undefined);
   useEffect(() => {
-    if (me?.is_admin || me?.is_reviewer) loadApprovals();
+    if (me?.is_admin || me?.is_reviewer) {
+      loadApprovals();
+      loadSkillReviews();
+    }
     if (!me?.is_admin) return;
     loadKeyRequests();
     api
@@ -569,7 +596,7 @@ export default function App() {
       go(last && pages.includes(last) ? last : consoleHome());
     }
   };
-  const waiting = badges.approvals + badges.keys;
+  const waiting = badges.approvals + badges.keys + badges.skills;
 
   useEffect(() => {
     document.title = `${P[page]?.label ?? "Admin"} · Posterra`;
@@ -601,8 +628,8 @@ export default function App() {
       <main className="ws-main">
         {isDemo() && <DemoBanner />}
         <nav className="tabs ws-tabs" aria-label="Your pages">
-          {WORKSPACE_PAGES.map((id) => {
-            const current = id === "my-ai" ? !WORKSPACE_PAGES.includes(page) || page === id : page === id;
+          {workspacePages(me).map((id) => {
+            const current = id === "my-ai" ? !workspacePages(me).includes(page) || page === id : page === id;
             return (
               <a
                 key={id}
@@ -622,6 +649,8 @@ export default function App() {
         <Alert>{error}</Alert>
         {page === "docs" ? (
           <Docs />
+        ) : page === "skills" && workspacePages(me).includes("skills") ? (
+          <Skills />
         ) : page === "releases" ? (
           <Releases />
         ) : (
@@ -764,6 +793,7 @@ export default function App() {
                   isAdmin={!!me?.is_admin}
                   onChange={() => {
                     loadApprovals();
+                    loadSkillReviews();
                     if (me?.is_admin) loadKeyRequests();
                   }}
                 />
@@ -775,6 +805,7 @@ export default function App() {
               {page === "models" && <Models />}
               {page === "gateway" && <Gateway keyRequests={badges.keys} openApprovals={() => go("approvals", "#key-requests")} />}
               {page === "coding-agents" && <CodingAgents go={go} />}
+              {page === "skills" && <Skills />}
               {page === "studio" && <Studio />}
               {page === "connections" && <Connections />}
               {page === "observability" && <Observability />}

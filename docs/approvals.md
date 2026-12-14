@@ -45,3 +45,22 @@ Every step is in **Operations → Activity**: `agents.review_requested`, `agents
 | `PUT /api/agents/approval` with `{"required": true}` | Platform admins |
 
 Use the pending request’s `revision` from the review queue for each decision. A stale or missing revision returns HTTP 409.
+
+## Skills
+
+Every version of a skill for [Posterra Code](posterra-code.md#for-platform-admins) is reviewed before developers get it, whether or not agent approval is turned on. Skills waiting appear at the top of **Approvals**, and the console's badge counts them.
+
+| Person | What they do |
+|---|---|
+| Builder | Adds a skill, or a new version of one, from **Skills** in My workspace. A new version replaces one still waiting |
+| Reviewer | Reads the `SKILL.md`, the `posterra.yaml`, the groups it goes to and the files changed since the live version, then **Approve** or **Don't approve** with a note. The console flags a version that reaches more groups or asks for a higher level than the live one |
+| Platform admin | Can review too. Their own versions go live without review. Makes an earlier version live again, retires and restores skills |
+
+Rules Posterra enforces:
+
+- Nobody approves their own version, admins included.
+- **Don't approve** needs a note, which the author sees on the skill.
+- The decision is for the exact version the reviewer saw: its files and checksum can't change afterwards. A version that's been replaced or decided returns HTTP 409.
+- Approving a version newer than the live one makes it live; developers get it at their next configuration refresh. A retired skill reaches nobody.
+
+The record: `skills.add`, `skills.version`, `skills.approve`, `skills.reject` (with the note), `skills.live`, `skills.retire` and `skills.restore`, each with the version's checksum and groups. The calls are in [ide-api.md](ide-api.md#skills).

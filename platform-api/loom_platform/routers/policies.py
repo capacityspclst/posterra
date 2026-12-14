@@ -275,6 +275,7 @@ async def try_policy(
         },
         providers=list(raw.get("providers") or []),
         outside_workspace=raw.get("outside_workspace") in (True, "true", "1", 1),
+        auto=None if raw.get("auto") is None else raw.get("auto") in (True, "true", "1", 1),
         text=str(raw.get("text") or ""),
     )
     try:

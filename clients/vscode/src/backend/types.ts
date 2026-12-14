@@ -10,6 +10,7 @@ import type { BudgetView } from "../budget";
 import type { ChatRequest, Turn } from "../llm";
 import type { ActionCheck, CheckResult } from "../posterra";
 import type { IdeConfig } from "../protocol";
+import type { OrgSkillFiles } from "../skills/org";
 
 export type BackendKind = "organisation" | "personal";
 
@@ -59,4 +60,6 @@ export interface Backend {
   readonly checks: ActionChecker;
   readonly spend: SpendMeter;
   readonly tools: ToolSource;
+  /** Organisation mode: an organisation skill's files. */
+  readonly orgSkill?: (name: string) => Promise<OrgSkillFiles>;
 }

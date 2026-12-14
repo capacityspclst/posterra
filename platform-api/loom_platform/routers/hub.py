@@ -247,6 +247,12 @@ async def _mcp(
     except ValueError:
         return JSONResponse(mcp_server._error(None, -32700, "Parse error"), status_code=400)
     caller = person_caller(who, hub.trace_headers(request.headers))
+    # A coding-tools key whose organisation level is Guided gets read-only tools only.
+    reads_only = False
+    if who.sub.startswith("key:"):
+        from .. import ide
+
+        reads_only = ide.level_for((await ide.get_settings_row(session))["levels"], who.groups) == "guided"
 
     async def tools() -> list[mcp_server.Tool]:
         if conn_id:
@@ -256,6 +262,8 @@ async def _mcp(
         out: list[mcp_server.Tool] = []
         for conn in conns:
             for a in hub.usable(conn, caller):
+                if reads_only and a.write:
+                    continue
                 out.append((mcp_server.tool_name(conn.id, a.name, prefixed=conn_id is None), conn.id, a, conn.name))
         return out
 

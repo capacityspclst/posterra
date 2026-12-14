@@ -485,6 +485,8 @@ IDE_EXAMPLE = {
     "tool": "",
     "url": "",
     "client": "claude-code-hook",
+    "level": "standard",
+    "auto": False,
     "text": "git push --force origin main",
     "detections": {"pii": {}, "secrets": {}, "jailbreak": {"score": 0.0, "signals": []}},
 }

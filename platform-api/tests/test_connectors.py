@@ -362,6 +362,71 @@ async def test_hub_as_mcp_server(api):
     assert r.status_code == 403
 
 
+async def test_guided_coding_keys_get_only_read_tools(api):
+    """A coding-tools key whose organisation level is Guided sees and calls
+    only tools that read (phase 4 of docs/posterra-code-next.md)."""
+    import hashlib
+    import json as _json
+
+    from loom_platform import coding_keys
+
+    await make(
+        api,
+        type="microsoft-graph",
+        name="Entra ID",
+        allow_write=True,
+        workspaces=["it"],
+        enabled_actions=["find_users", "add_group_member"],
+        settings=GRAPH,
+    )
+    key = "sk-sam-coding-key-0123456789"
+    async with db.sessions()() as s:
+        s.add(
+            db.ApiKey(
+                id="k-sam",
+                name=coding_keys.KEY_NAME,
+                owner_type="user",
+                owner="sam",
+                key_token=hashlib.sha256(key.encode()).hexdigest(),
+                models=[],
+                status="active",
+                lineage_id="k-sam",
+                groups=["workspaces/it"],
+            )
+        )
+        await s.commit()
+    by_key = {"Authorization": f"Bearer {key}"}
+
+    async def names():
+        r = await api.post("/mcp", headers=by_key, json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+        assert r.status_code == 200, r.text
+        return {t["name"] for t in r.json()["result"]["tools"]}
+
+    assert {"entra-id__find_users", "entra-id__add_group_member"} <= await names()
+    for level in ("guided", "standard"):
+        async with db.sessions()() as s:
+            row = await s.get(db.Setting, "ide.settings") or db.Setting(key="ide.settings")
+            row.value = _json.dumps({"levels": {"default": "", "groups": {"workspaces/it": level}}})
+            s.add(row)
+            await s.commit()
+        got = await names()
+        assert "entra-id__find_users" in got
+        assert ("entra-id__add_group_member" in got) == (level != "guided")
+    # Calling a hidden tool doesn't work either.
+    async with db.sessions()() as s:
+        row = await s.get(db.Setting, "ide.settings")
+        row.value = _json.dumps({"levels": {"default": "guided", "groups": {}}})
+        await s.commit()
+    call = {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "tools/call",
+        "params": {"name": "entra-id__add_group_member", "arguments": {"group": "g", "user": "u"}},
+    }
+    r = await api.post("/mcp", headers=by_key, json=call)
+    assert r.json()["error"]["message"].startswith("Unknown tool")
+
+
 async def test_studio_flows_draft_vs_published(api):
     await make(
         api,
