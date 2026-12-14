@@ -2,7 +2,7 @@
 
 **December 3, 2026 · Phase 0 baseline recorded. Phase 1 in progress.**
 
-- Local scope: `codex/security-hardening` from `main` at `5eefe5c`. Source version 0.6.0. Latest observed release tag v0.4.0.
+- Local scope: `codex/security-hardening` from `main` at `5eefe5c`. Source version 0.7.0. Latest observed release tag v0.4.0.
 - Coordination: clean initial checkout, seven Claude branch tips outside main by ancestry, zero open PRs or issues at discovery. Recheck overlap before submission.
 - Completed: shared engineering instructions, Contributor Lite, PR template, immutable workflow actions, bounded jobs, checkout credential hardening and dependency updates.
 - Decisions: reuse the static demo build for lightweight frontend work. Follow [ADRs](adr) and the [release runbook](runbooks/releasing.md). Keep sensitive findings in a founder-approved private location.

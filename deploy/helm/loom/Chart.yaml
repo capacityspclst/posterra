@@ -5,8 +5,8 @@ description: >-
   machine (personal profile) or an enterprise cluster such as AKS
   (enterprise profile).
 type: application
-version: 0.6.0
-appVersion: "0.6.0"
+version: 0.7.0
+appVersion: "0.7.0"
 kubeVersion: ">=1.28.0-0"
 keywords: [agents, langflow, litellm, keycloak, langfuse, ollama, vllm]
 home: https://github.com/capacityspclst/posterra
