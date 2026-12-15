@@ -11,6 +11,14 @@
 - Next: verify GitHub controls, Cloudflare preview isolation and an isolated fork PR. Validate the container build and compare audited dependencies with the image inventory.
 - Pending decisions: secure reporting destination, GitHub administrative rules and approval to push or open a PR. Deployment, release and publication each require separate authorization.
 
+## December 15 plan: Posterra that runs itself
+
+Branch `claude/care-plan` from `main` at `4483ebc`, by Claude Code. From 2026-12-15 the founder moved all Posterra development to Claude Code; the Codex branches `codex/console-self-service` and `codex/overview-reports-first` were merged as #78 and #79, and no other work is in progress. Open overlap: PR #80 (`claude/demo-roles`, public demo only).
+
+Scope: documentation only. [runs-itself.md](runs-itself.md) sets out the founder's goals (quick deployment for a small IT team, a UI and settings people understand, executive reports, Posterra Code in minutes, easy component updates and little ongoing care, an emergency stop and automatic blocking of agents and models, AIOps) and the plan to meet them, release by release. [ADR-0024](adr/0024-posterra-cares-for-itself.md) records the decisions: one version tested together, a signed self-update with rollback, security releases automatic by default and feature releases by an admin, proven backups, an emergency stop the gateway enforces without the Platform API, and automatic blocking rules that start in monitor mode.
+
+Next: the founder approves tagging `v0.7.0` (R1); then install-from-release in CI (R2) for 0.7.1.
+
 ## December 13 Posterra Code release downloads
 
 Branch `claude/code-release` from `main` at `1a3f4cf` (after PR #73), rebased onto `2dbe69c` (after PR #74), by Claude Code. The founder wants a download for Posterra Code on The Bayes Group's site and chose a GitHub release built by CI over hosting the file on the site. The founder chose to wait for 0.3.0 (skills); main is now 0.4.0 (skills and local MCP servers), and the workflow can only release commits that contain it, so the first public version is 0.4.0. Scope: a tag-triggered workflow (`posterra-code-v<version>`) that checks the tag is on main and matches `package.json`, runs the extension's checks, builds the VSIX, records build provenance and creates a release never marked Latest; install steps in the extension's README and `docs/posterra-code.md`; a section in the release runbook. No code changes. Expected paths: `.github/workflows/release-vscode.yml`, `clients/vscode/README.md`, `docs/posterra-code.md`, `docs/runbooks/releasing.md`, `CHANGELOG.md`, this file. Overlap: the phase 2b branch `claude/code-local-mcp` merged first (PR #74) and edited `clients/vscode/README.md`, `docs/posterra-code.md`, `CHANGELOG.md` and this file in other sections; the rebase was clean. Marketplace and Open VSX publishing still wait for the trademark search.
