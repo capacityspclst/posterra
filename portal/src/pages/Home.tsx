@@ -170,161 +170,7 @@ export default function Home({ me, go, accessRequests, skillRequests }: {
         </div>
       </header>
 
-      <Card title="Needs your attention">
-        {nextAction ? <>
-          <div className={`home-next-action home-next-${nextAction.tone}`}>
-            <span className={`home-issue-icon tone-${nextAction.tone}`} aria-hidden="true">{nextAction.icon}</span>
-            <div className="home-next-title">
-              <span className="muted small">Start here</span>
-              <strong>{nextAction.title}</strong>
-              {nextAction.context && <span className="muted small">{nextAction.context}</span>}
-            </div>
-            <Button variant="primary" onClick={() => go(nextAction.id, nextAction.hash)}>{nextAction.action}</Button>
-          </div>
-          {otherActions.length > 0 && <ul className="home-issue-list">
-            {otherActions.map((issue) => <li key={issue.hash ?? issue.id}>
-              <button type="button" onClick={() => go(issue.id, issue.hash)} className="home-issue" aria-label={`${issue.title}. ${issue.action}`}>
-                <span className={`home-issue-icon tone-${issue.tone}`} aria-hidden="true">{issue.icon}</span>
-                <span className="grow"><strong>{issue.label ?? issue.title}</strong></span>
-                {issue.count != null && <strong className="home-issue-count">{issue.count}</strong>}
-                <span aria-hidden="true">›</span>
-              </button>
-            </li>)}
-          </ul>}
-        </> : (
-          <div className="home-next-action">
-            <span className="home-issue-icon tone-info" aria-hidden="true">{checking ? ICONS.pulse : ICONS.check}</span>
-            <strong>{checksUnavailable ? "Some checks are unavailable" : checking ? "Checking for issues…" : "No action needed"}</strong>
-          </div>
-        )}
-        {nextAction && checksUnavailable && <p className="muted small">Some checks are unavailable.</p>}
-      </Card>
-
-      <div className="stats">
-        <Stat
-          label={`AI spend, last ${days} days`}
-          icon={ICONS.spend}
-          value={spend30 == null ? "–" : summaryMoney(spend30)}
-          trend={spendSeries}
-          delta={spendChange}
-          upIsBad
-          sub={
-            cardSpend > 0
-              ? `${money(cardSpend)} on cards and expenses`
-              : spendChange != null
-                ? "vs the week before"
-                : days >= 14
-                  ? "Too early to compare weeks"
-                  : undefined
-          }
-          onClick={() => go("usage")}
-        />
-        <Stat
-          label="Active user keys"
-          icon={ICONS.check}
-          value={activeKeys == null ? "—" : compact(activeKeys)}
-          sub={keys.error ? "Key inventory unavailable" : userKeys ? `${compact(userKeys.length)} user keys in inventory` : "Loading key inventory"}
-          onClick={() => go("gateway", "#keys")}
-        />
-        <Stat
-          label="Live Studio agents"
-          icon={ICONS.agent}
-          value={inv.data ? compact(liveAgents.length) : "—"}
-          sub={inv.error ? "Agent inventory unavailable" : "Published and active"}
-          onClick={() => go("inventory")}
-        />
-        <Stat
-          label="Agent run success · 7 days"
-          icon={ICONS.pulse}
-          value={success}
-          sub={operations.error ? "Run telemetry unavailable" : runs?.count
-            ? `${compact(runs.count)} traced runs · p95 ${latency}`
-            : operations.loading ? "Loading run telemetry" : "No traced runs"}
-          onClick={() => go("aiops")}
-        />
-      </div>
-
-      <Card
-        title="Daily AI spend"
-        actions={
-          <div className="row">
-            <select aria-label="Spend scope" value={spendScope} onChange={(event) => setSpendScope(event.target.value)}>
-              <option value="all">All recorded spend</option>
-              <option value="gateway">Through Posterra</option>
-              <option value="outside">Outside Posterra</option>
-            </select>
-            <button className="link-btn" onClick={() => go("usage")}>AI usage</button>
-          </div>
-        }
-      >
-        {u && <div className="home-coverage muted small">
-          {sources.length ? `${synced} of ${sources.length} outside sources have synced.` : "Gateway data only. No outside sources enabled."}
-          {" "}Local inference costs are estimates when pricing is configured.
-        </div>}
-        {u && u.daily.length > 0 ? (
-          <AreaChart
-            label={`Daily AI spend, ${spendScope === "all" ? "all recorded" : spendScope === "gateway" ? "through Posterra" : "outside Posterra"}, last ${days} days`}
-            data={daily}
-            x="day"
-            stacked
-            format={summaryMoney}
-            series={[
-              ...(spendScope !== "outside" ? [{ key: "loom_cost_usd", label: "Through Posterra", color: SERIES[0] }] : []),
-              ...(spendScope !== "gateway" ? [{ key: "outside_cost_usd", label: "Outside Posterra", color: SERIES[1] }] : []),
-              ...(cardSpend > 0 && spendScope !== "gateway" ? [{ key: "expenses_usd", label: "Cards and expenses" }] : []),
-            ]}
-            height={240}
-          />
-        ) : (
-          <Empty>{usage.error ? "Spend data is unavailable." : usage.loading || usage.data && !u
-            ? "Loading spend…" : `No spend recorded in the last ${days} days.`}</Empty>
-        )}
-      </Card>
-
-
-
-      <div className="home-supporting">
-        <Card title="Model usage" actions={<button className="link-btn" onClick={() => go("aiops")}>View gateway operations</button>}>
-          <h3 className="small">Gateway model routes · 7 days</h3>
-          {gatewayModels.length > 0
-            ? <BarList label="Gateway calls by model route" items={gatewayModels.slice(0, 6)} />
-            : <Empty>{operations.error ? "Gateway metrics are unavailable." : operations.loading ? "Loading gateway calls…" : "No recorded gateway model calls."}</Empty>}
-          <h3 className="small">{`Imported model usage · ${days} days`}</h3>
-          {modelsWithCounts.length > 0 ? <>
-            <span className="muted small">Requests for the top models by tokens</span>
-            <BarList label="Reported requests by model" items={modelsWithCounts.slice(0, 6).map((model) => ({
-              key: `${model.provider}/${model.model}`,
-              label: model.model,
-              value: model.requests,
-              sub: model.provider,
-            }))} />
-          </> : <Empty>{usage.error ? "Model usage is unavailable." : usage.loading || usage.data && !u
-            ? "Loading model usage…" : "No model-level request counts in this period."}</Empty>}
-        </Card>
-        <Card title="User key spend" actions={<button className="link-btn" onClick={() => go("gateway", "#keys")}>View keys</button>}>
-          {keySpend.length > 0 ? <>
-            <p className="small muted">Highest spend currently reported by the gateway. Key budget periods can differ.</p>
-            <BarList label="Gateway-reported spend by user key" format={summaryMoney} items={keySpend.map(({ key, spend }) => ({
-              key: key.id, label: key.name || key.key_alias, sub: key.owner, value: spend,
-            }))} />
-          </> : <Empty>{keys.error || keys.data?.gateway_error ? "Key spend is unavailable." : keys.loading
-            ? "Loading key spend…" : "No reported user key spend."}</Empty>}
-        </Card>
-        <Card title="Production agents" actions={<button className="link-btn" onClick={() => go("inventory")}>View agents</button>}>
-          {liveAgents.length > 0 ? <>
-            <h3 className="small">Model calls · 30 days</h3>
-            <BarList label="Live Studio agents by model calls" items={[...liveAgents]
-              .sort((a, b) => b.signals.model_calls - a.signals.model_calls || a.name.localeCompare(b.name))
-              .slice(0, 6).map((agent) => ({
-                key: agent.id, label: agent.name, sub: agent.owner || "No owner", value: agent.signals.model_calls,
-              }))} />
-          </> : <Empty>{inv.error ? "Agent inventory is unavailable." : inv.loading ? "Loading agents…" : "No live Studio agents."}</Empty>}
-        </Card>
-      </div>
-
-      <SetupChecklist go={go} studioUrl={me?.studio_url} />
-
-      <details className="overview-details">
+      <details className="overview-details" open>
         <summary>More metrics and reports</summary>
         <div className="stack">
           <div className="stats">
@@ -575,6 +421,160 @@ export default function Home({ me, go, accessRequests, skillRequests }: {
           </div>
         </div>
       </details>
+
+      <Card title="Needs your attention">
+        {nextAction ? <>
+          <div className={`home-next-action home-next-${nextAction.tone}`}>
+            <span className={`home-issue-icon tone-${nextAction.tone}`} aria-hidden="true">{nextAction.icon}</span>
+            <div className="home-next-title">
+              <span className="muted small">Start here</span>
+              <strong>{nextAction.title}</strong>
+              {nextAction.context && <span className="muted small">{nextAction.context}</span>}
+            </div>
+            <Button variant="primary" onClick={() => go(nextAction.id, nextAction.hash)}>{nextAction.action}</Button>
+          </div>
+          {otherActions.length > 0 && <ul className="home-issue-list">
+            {otherActions.map((issue) => <li key={issue.hash ?? issue.id}>
+              <button type="button" onClick={() => go(issue.id, issue.hash)} className="home-issue" aria-label={`${issue.title}. ${issue.action}`}>
+                <span className={`home-issue-icon tone-${issue.tone}`} aria-hidden="true">{issue.icon}</span>
+                <span className="grow"><strong>{issue.label ?? issue.title}</strong></span>
+                {issue.count != null && <strong className="home-issue-count">{issue.count}</strong>}
+                <span aria-hidden="true">›</span>
+              </button>
+            </li>)}
+          </ul>}
+        </> : (
+          <div className="home-next-action">
+            <span className="home-issue-icon tone-info" aria-hidden="true">{checking ? ICONS.pulse : ICONS.check}</span>
+            <strong>{checksUnavailable ? "Some checks are unavailable" : checking ? "Checking for issues…" : "No action needed"}</strong>
+          </div>
+        )}
+        {nextAction && checksUnavailable && <p className="muted small">Some checks are unavailable.</p>}
+      </Card>
+
+      <div className="stats">
+        <Stat
+          label={`AI spend, last ${days} days`}
+          icon={ICONS.spend}
+          value={spend30 == null ? "–" : summaryMoney(spend30)}
+          trend={spendSeries}
+          delta={spendChange}
+          upIsBad
+          sub={
+            cardSpend > 0
+              ? `${money(cardSpend)} on cards and expenses`
+              : spendChange != null
+                ? "vs the week before"
+                : days >= 14
+                  ? "Too early to compare weeks"
+                  : undefined
+          }
+          onClick={() => go("usage")}
+        />
+        <Stat
+          label="Active user keys"
+          icon={ICONS.check}
+          value={activeKeys == null ? "—" : compact(activeKeys)}
+          sub={keys.error ? "Key inventory unavailable" : userKeys ? `${compact(userKeys.length)} user keys in inventory` : "Loading key inventory"}
+          onClick={() => go("gateway", "#keys")}
+        />
+        <Stat
+          label="Live Studio agents"
+          icon={ICONS.agent}
+          value={inv.data ? compact(liveAgents.length) : "—"}
+          sub={inv.error ? "Agent inventory unavailable" : "Published and active"}
+          onClick={() => go("inventory")}
+        />
+        <Stat
+          label="Agent run success · 7 days"
+          icon={ICONS.pulse}
+          value={success}
+          sub={operations.error ? "Run telemetry unavailable" : runs?.count
+            ? `${compact(runs.count)} traced runs · p95 ${latency}`
+            : operations.loading ? "Loading run telemetry" : "No traced runs"}
+          onClick={() => go("aiops")}
+        />
+      </div>
+
+      <Card
+        title="Daily AI spend"
+        actions={
+          <div className="row">
+            <select aria-label="Spend scope" value={spendScope} onChange={(event) => setSpendScope(event.target.value)}>
+              <option value="all">All recorded spend</option>
+              <option value="gateway">Through Posterra</option>
+              <option value="outside">Outside Posterra</option>
+            </select>
+            <button className="link-btn" onClick={() => go("usage")}>AI usage</button>
+          </div>
+        }
+      >
+        {u && <div className="home-coverage muted small">
+          {sources.length ? `${synced} of ${sources.length} outside sources have synced.` : "Gateway data only. No outside sources enabled."}
+          {" "}Local inference costs are estimates when pricing is configured.
+        </div>}
+        {u && u.daily.length > 0 ? (
+          <AreaChart
+            label={`Daily AI spend, ${spendScope === "all" ? "all recorded" : spendScope === "gateway" ? "through Posterra" : "outside Posterra"}, last ${days} days`}
+            data={daily}
+            x="day"
+            stacked
+            format={summaryMoney}
+            series={[
+              ...(spendScope !== "outside" ? [{ key: "loom_cost_usd", label: "Through Posterra", color: SERIES[0] }] : []),
+              ...(spendScope !== "gateway" ? [{ key: "outside_cost_usd", label: "Outside Posterra", color: SERIES[1] }] : []),
+              ...(cardSpend > 0 && spendScope !== "gateway" ? [{ key: "expenses_usd", label: "Cards and expenses" }] : []),
+            ]}
+            height={240}
+          />
+        ) : (
+          <Empty>{usage.error ? "Spend data is unavailable." : usage.loading || usage.data && !u
+            ? "Loading spend…" : `No spend recorded in the last ${days} days.`}</Empty>
+        )}
+      </Card>
+
+
+
+      <div className="home-supporting">
+        <Card title="Model usage" actions={<button className="link-btn" onClick={() => go("aiops")}>View gateway operations</button>}>
+          <h3 className="small">Gateway model routes · 7 days</h3>
+          {gatewayModels.length > 0
+            ? <BarList label="Gateway calls by model route" items={gatewayModels.slice(0, 6)} />
+            : <Empty>{operations.error ? "Gateway metrics are unavailable." : operations.loading ? "Loading gateway calls…" : "No recorded gateway model calls."}</Empty>}
+          <h3 className="small">{`Imported model usage · ${days} days`}</h3>
+          {modelsWithCounts.length > 0 ? <>
+            <span className="muted small">Requests for the top models by tokens</span>
+            <BarList label="Reported requests by model" items={modelsWithCounts.slice(0, 6).map((model) => ({
+              key: `${model.provider}/${model.model}`,
+              label: model.model,
+              value: model.requests,
+              sub: model.provider,
+            }))} />
+          </> : <Empty>{usage.error ? "Model usage is unavailable." : usage.loading || usage.data && !u
+            ? "Loading model usage…" : "No model-level request counts in this period."}</Empty>}
+        </Card>
+        <Card title="User key spend" actions={<button className="link-btn" onClick={() => go("gateway", "#keys")}>View keys</button>}>
+          {keySpend.length > 0 ? <>
+            <p className="small muted">Highest spend currently reported by the gateway. Key budget periods can differ.</p>
+            <BarList label="Gateway-reported spend by user key" format={summaryMoney} items={keySpend.map(({ key, spend }) => ({
+              key: key.id, label: key.name || key.key_alias, sub: key.owner, value: spend,
+            }))} />
+          </> : <Empty>{keys.error || keys.data?.gateway_error ? "Key spend is unavailable." : keys.loading
+            ? "Loading key spend…" : "No reported user key spend."}</Empty>}
+        </Card>
+        <Card title="Production agents" actions={<button className="link-btn" onClick={() => go("inventory")}>View agents</button>}>
+          {liveAgents.length > 0 ? <>
+            <h3 className="small">Model calls · 30 days</h3>
+            <BarList label="Live Studio agents by model calls" items={[...liveAgents]
+              .sort((a, b) => b.signals.model_calls - a.signals.model_calls || a.name.localeCompare(b.name))
+              .slice(0, 6).map((agent) => ({
+                key: agent.id, label: agent.name, sub: agent.owner || "No owner", value: agent.signals.model_calls,
+              }))} />
+          </> : <Empty>{inv.error ? "Agent inventory is unavailable." : inv.loading ? "Loading agents…" : "No live Studio agents."}</Empty>}
+        </Card>
+      </div>
+
+      <SetupChecklist go={go} studioUrl={me?.studio_url} />
     </div>
   );
 }
