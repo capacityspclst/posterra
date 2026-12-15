@@ -8,8 +8,10 @@ import {
   type EstateOverview,
   type HealthData,
   type InventoryOverview,
+  type KeyEntry,
   type Ledger,
   type Me,
+  type OpsOverview,
   type PoliciesOverview,
   type ReviewQueue,
   type SavingsOverview,
@@ -17,24 +19,22 @@ import {
 } from "../api";
 import type { PageId } from "../App";
 import { SetupChecklist } from "./Setup";
+import { ms } from "./Operations";
 import { periodLabel, usePeriod } from "../period";
 import { ICONS } from "../App";
 import { AreaChart, BarList, Donut, SegmentBar, OTHER, SERIES, STATUS, Stat, compact, fillDays, money, pct, perDay } from "../charts";
 import { Badge, Button, Card, Empty, useLoad } from "../ui";
 
-function greeting(name: string) {
-  const h = new Date().getHours();
-  const part = h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
-  return name ? `${part}, ${name}` : part;
-}
-
-// Share of change between the last 7 days and the 7 before them.
 function weekChange(values: number[]): number | null {
   if (values.length < 14) return null;
   const last = values.slice(-7).reduce((a, b) => a + b, 0);
   const prev = values.slice(-14, -7).reduce((a, b) => a + b, 0);
   return prev > 0 ? (last - prev) / prev : null;
 }
+
+const summaryMoney = (amount: number) => amount > 0 && amount < 0.01
+  ? `$${amount.toLocaleString(undefined, { maximumFractionDigits: 4 })}`
+  : money(amount);
 
 const month = () => new Date().toISOString().slice(0, 7);
 
@@ -49,6 +49,8 @@ export default function Home({ me, go, accessRequests, skillRequests }: {
   const reviews = useLoad(() => api.get<ReviewQueue>("/api/agents/reviews"), [], 60000);
   const days = Math.min(period, 90);
   const usage = useLoad(() => api.get<UsageOverview>(`/api/usage?days=${days}`), [days], 120000);
+  const keys = useLoad(() => api.get<{ keys: KeyEntry[]; gateway_error: string }>("/api/keys"), [], 120000);
+  const operations = useLoad(() => api.get<OpsOverview>("/api/aiops?hours=168"), [], 60000);
   const inv = useLoad(() => api.get<InventoryOverview>("/api/inventory"), [], 120000);
   const pol = useLoad(() => api.get<PoliciesOverview>("/api/policies"), [], 120000);
   const comp = useLoad(() => api.get<ComplianceOverview>(`/api/compliance?days=${period}`), [period]);
@@ -57,7 +59,19 @@ export default function Home({ me, go, accessRequests, skillRequests }: {
   const savings = useLoad(() => api.get<SavingsOverview>("/api/savings"));
   const estate = useLoad(() => api.get<EstateOverview>("/api/estate"));
 
-  const u = usage.data;
+  const u = usage.data?.period.days === days ? usage.data : null;
+  const userKeys = keys.data?.keys.filter((key) => key.kind === "user");
+  const activeKeys = userKeys?.filter((key) => key.status === "active").length;
+  const runs = operations.data?.totals.runs;
+  const success = runs?.error_rate == null ? "—" : pct(1 - runs.error_rate);
+  const latency = ms(runs?.p95_ms);
+  const keySpend = userKeys?.flatMap((key) => key.spend_usd == null ? [] : [{ key, spend: key.spend_usd }])
+    .sort((a, b) => b.spend - a.spend).slice(0, 5) ?? [];
+  const models = [...(u?.top_models ?? [])].sort((a, b) => b.requests - a.requests || b.tokens - a.tokens);
+  const modelsWithCounts = models.filter((model) => model.requests > 0);
+  const gatewayModels = (operations.data?.aliases ?? []).flatMap((alias) => alias.calls?.count
+    ? [{ label: alias.alias, value: alias.calls.count }]
+    : []).sort((a, b) => b.value - a.value || a.label.localeCompare(b.label));
   const daily = useMemo(() => {
     if (!u) return [];
     const cards = new Map((u.expenses?.by_day ?? []).map((d) => [d.day, d.cost_usd]));
@@ -80,6 +94,7 @@ export default function Home({ me, go, accessRequests, skillRequests }: {
   const unhealthy = services.filter((s) => s.status === "down" || s.status === "degraded" || s.status === "restarting");
 
   const agents = inv.data?.agents ?? [];
+  const liveAgents = agents.filter((agent) => agent.kind === "studio" && agent.state === "active");
   const attention = agents
     .filter(
       (a) =>
@@ -100,57 +115,47 @@ export default function Home({ me, go, accessRequests, skillRequests }: {
   );
   const compAll = compTotals.met + compTotals.partial + compTotals.gap + compTotals.manual;
 
-  const status = (() => {
-    const bits: string[] = [];
-    if (health.data) bits.push(unhealthy.length ? `${unhealthy.length} of ${services.length} services need a look` : services.length ? "All checked services operational" : "No services reported");
-    const ch = spendChange;
-    if (ch != null && Math.abs(ch) >= 0.05) bits.push(`AI spend is ${ch > 0 ? "up" : "down"} ${pct(Math.abs(ch))} on last week`);
-    if (attention.length) bits.push(`${attention.length} agent${attention.length === 1 ? "" : "s"} need${attention.length === 1 ? "s" : ""} attention`);
-    return bits.length ? `${bits.join(". ")}.` : "Here's how AI is being used across the company.";
-  })();
-
   const sources = u?.sources.filter((source) => source.enabled) ?? [];
   const synced = sources.filter((source) => source.last_sync_at && source.last_outcome !== "failed").length;
-  const issues: { id: PageId; hash?: string; title: string; detail: string; tone: "bad" | "warn" | "info"; icon: typeof ICONS.agent }[] = [];
+  const issues: { id: PageId; hash?: string; title: string; action: string; tone: "bad" | "warn" | "info"; icon: typeof ICONS.agent }[] = [];
   const down = unhealthy.filter((service) => service.status === "down").length;
   const pending = reviews.data?.pending.filter((agent) => agent.owner !== reviews.data?.me).length ?? 0;
   if (unhealthy.length) issues.push({
     id: "health", title: down ? `${down} ${down === 1 ? "service" : "services"} down` : "Services need attention",
-    detail: "Check affected services and recovery options", tone: down ? "bad" : "warn", icon: ICONS.pulse,
+    action: "Check services", tone: down ? "bad" : "warn", icon: ICONS.pulse,
   });
   if (attention.length) issues.push({
     id: "inventory", title: attention.length === 1 ? "1 agent needs attention" : `${attention.length} agents need attention`,
-    detail: "Review owners, risk and agent status", tone: "warn", icon: ICONS.agent,
+    action: "Review agents", tone: "warn", icon: ICONS.agent,
   });
   if (pending) issues.push({
     id: "approvals", hash: "#agent-reviews", title: pending === 1 ? "1 agent awaiting review" : `${pending} agents awaiting review`,
-    detail: "Review what each agent can access before publishing", tone: "info", icon: ICONS.check,
+    action: "Review submissions", tone: "info", icon: ICONS.check,
   });
   if (accessRequests) issues.push({
     id: "approvals", hash: "#key-requests", title: `${accessRequests} coding access ${accessRequests === 1 ? "request" : "requests"} ready to review`,
-    detail: "Review the requested models and budget", tone: "info", icon: ICONS.check,
+    action: "Review access requests", tone: "info", icon: ICONS.check,
   });
   if (skillRequests) issues.push({
     id: "approvals", hash: "#skills", title: `${skillRequests} ${skillRequests === 1 ? "skill" : "skills"} awaiting review`,
-    detail: "Review the skill files and who can use them", tone: "info", icon: ICONS.check,
+    action: "Review skills", tone: "info", icon: ICONS.check,
   });
   if (u && (!sources.length || synced < sources.length)) issues.push({
     id: "usage", title: sources.length ? "Some usage sources need a check" : "Connect outside usage",
-    detail: "Check coverage for usage that bypasses the gateway", tone: "info", icon: ICONS.share,
+    action: "Manage usage sources", tone: "info", icon: ICONS.share,
   });
+  const [nextAction, ...otherActions] = issues;
   const checksUnavailable = [health, inv, reviews].some((source) => source.error);
   const checking = [health, inv, reviews].some((source) => source.loading && !source.data);
 
-  const firstName = (me?.name || "").split(" ")[0];
   return (
     <div className="stack" style={{ gap: 20 }}>
       <header className="page-header">
         <div>
-          <h1 className="greeting">{greeting(firstName)}</h1>
-          <p className="lead">{status}</p>
+          <h1 className="greeting">AI summary</h1>
         </div>
         <div className="actions">
-          <select value={days} onChange={(e) => setPeriod(Number(e.target.value))} aria-label="Period" style={{ width: "auto" }}>
+          <select value={days} onChange={(e) => setPeriod(Number(e.target.value))} aria-label="Spend and model usage period" style={{ width: "auto" }}>
             {[7, 30, 90].map((n) => (
               <option key={n} value={n}>
                 {periodLabel(n)}
@@ -162,26 +167,38 @@ export default function Home({ me, go, accessRequests, skillRequests }: {
       </header>
 
       <Card title="Needs your attention">
-        {issues.length > 0 && <ul className="home-issue-list">
-          {issues.map((issue) => <li key={issue.hash ?? issue.id}>
-            <button type="button" onClick={() => go(issue.id, issue.hash)} className="home-issue">
-              <span className={`home-issue-icon tone-${issue.tone}`}>{issue.icon}</span>
-              <span className="grow"><strong>{issue.title}</strong><span className="muted small">{issue.detail}</span></span>
-              <span aria-hidden="true">›</span>
-            </button>
-          </li>)}
-        </ul>}
-        {checksUnavailable && <p className="muted small">Some checks are unavailable. This list may be incomplete.</p>}
-        {!issues.length && !checksUnavailable && <Empty>{checking ? "Checking for issues…" : "No action needed in the latest checks."}</Empty>}
+        {nextAction ? <>
+          <div className={`home-next-action home-next-${nextAction.tone}`}>
+            <span className={`home-issue-icon tone-${nextAction.tone}`} aria-hidden="true">{nextAction.icon}</span>
+            <div className="home-next-title">
+              <span className="muted small">Start here</span>
+              <strong>{nextAction.title}</strong>
+            </div>
+            <Button variant="primary" onClick={() => go(nextAction.id, nextAction.hash)}>{nextAction.action}</Button>
+          </div>
+          {otherActions.length > 0 && <ul className="home-issue-list">
+            {otherActions.map((issue) => <li key={issue.hash ?? issue.id}>
+              <button type="button" onClick={() => go(issue.id, issue.hash)} className="home-issue">
+                <span className={`home-issue-icon tone-${issue.tone}`} aria-hidden="true">{issue.icon}</span>
+                <span className="grow"><strong>{issue.title}</strong><span className="muted small">{issue.action}</span></span>
+                <span aria-hidden="true">›</span>
+              </button>
+            </li>)}
+          </ul>}
+        </> : (
+          <div className="home-next-action">
+            <span className="home-issue-icon tone-info" aria-hidden="true">{checking ? ICONS.pulse : ICONS.check}</span>
+            <strong>{checksUnavailable ? "Some checks are unavailable" : checking ? "Checking for issues…" : "No action needed"}</strong>
+          </div>
+        )}
+        {nextAction && checksUnavailable && <p className="muted small">Some checks are unavailable.</p>}
       </Card>
-
-      <SetupChecklist go={go} studioUrl={me?.studio_url} />
 
       <div className="stats">
         <Stat
           label={`AI spend, last ${days} days`}
           icon={ICONS.spend}
-          value={spend30 == null ? "–" : money(spend30)}
+          value={spend30 == null ? "–" : summaryMoney(spend30)}
           trend={spendSeries}
           delta={spendChange}
           upIsBad
@@ -197,29 +214,27 @@ export default function Home({ me, go, accessRequests, skillRequests }: {
           onClick={() => go("usage")}
         />
         <Stat
-          label="Calls through Posterra"
-          icon={ICONS.calls}
-          value={u ? compact(u.totals.loom.requests) : "–"}
-          trend={tokenSeries}
-          delta={tokenChange}
-          sub={u ? `${compact(u.totals.loom.tokens)} tokens` : undefined}
-          onClick={() => go("usage")}
+          label="Active user keys"
+          icon={ICONS.check}
+          value={activeKeys == null ? "—" : compact(activeKeys)}
+          sub={keys.error ? "Key inventory unavailable" : userKeys ? `${compact(userKeys.length)} user keys in inventory` : "Loading key inventory"}
+          onClick={() => go("gateway", "#keys")}
         />
         <Stat
-          label="AI use through Posterra"
-          icon={ICONS.share}
-          value={share == null ? "–" : pct(share)}
-          sub={share == null ? "Add a usage source to compare" : "of spend, the rest bypasses it"}
-          tone={share != null && share < 0.5 ? "warn" : undefined}
-          onClick={() => go("usage")}
+          label="Live Studio agents"
+          icon={ICONS.agent}
+          value={inv.data ? compact(liveAgents.length) : "—"}
+          sub={inv.error ? "Agent inventory unavailable" : "Published and active"}
+          onClick={() => go("inventory")}
         />
         <Stat
-          label="Policy actions, 7 days"
-          icon={ICONS.shield}
-          value={pol.data ? compact(policyActions7) : "–"}
-          trend={blocksByDay}
-          sub={pol.data ? `${pol.data.policies.filter((p) => p.mode === "enforce").length} policies enforcing` : undefined}
-          onClick={() => go("policies")}
+          label="Agent run success · 7 days"
+          icon={ICONS.pulse}
+          value={success}
+          sub={operations.error ? "Run telemetry unavailable" : runs?.count
+            ? `${compact(runs.count)} traced runs · p95 ${latency}`
+            : operations.loading ? "Loading run telemetry" : "No traced runs"}
+          onClick={() => go("aiops")}
         />
       </div>
 
@@ -246,7 +261,7 @@ export default function Home({ me, go, accessRequests, skillRequests }: {
             data={daily}
             x="day"
             stacked
-            format={money}
+            format={summaryMoney}
             series={[
               ...(spendScope !== "outside" ? [{ key: "loom_cost_usd", label: "Through Posterra", color: SERIES[0] }] : []),
               ...(spendScope !== "gateway" ? [{ key: "outside_cost_usd", label: "Outside Posterra", color: SERIES[1] }] : []),
@@ -255,11 +270,81 @@ export default function Home({ me, go, accessRequests, skillRequests }: {
             height={240}
           />
         ) : (
-          <Empty>{usage.loading ? "Loading…" : `No spend recorded in the last ${days} days.`}</Empty>
+          <Empty>{usage.error ? "Spend data is unavailable." : usage.loading || usage.data && !u
+            ? "Loading spend…" : `No spend recorded in the last ${days} days.`}</Empty>
         )}
       </Card>
 
 
+
+      <div className="home-supporting">
+        <Card title="Model usage" actions={<button className="link-btn" onClick={() => go("aiops")}>View gateway operations</button>}>
+          <h3 className="small">Gateway model routes · 7 days</h3>
+          {gatewayModels.length > 0
+            ? <BarList label="Gateway calls by model route" items={gatewayModels.slice(0, 6)} />
+            : <Empty>{operations.error ? "Gateway metrics are unavailable." : operations.loading ? "Loading gateway calls…" : "No recorded gateway model calls."}</Empty>}
+          <h3 className="small">{`Imported model usage · ${days} days`}</h3>
+          {modelsWithCounts.length > 0 ? <>
+            <span className="muted small">Requests for the top models by tokens</span>
+            <BarList label="Reported requests by model" items={modelsWithCounts.slice(0, 6).map((model) => ({
+              key: `${model.provider}/${model.model}`,
+              label: model.model,
+              value: model.requests,
+              sub: model.provider,
+            }))} />
+          </> : <Empty>{usage.error ? "Model usage is unavailable." : usage.loading || usage.data && !u
+            ? "Loading model usage…" : "No model-level request counts in this period."}</Empty>}
+        </Card>
+        <Card title="User key spend" actions={<button className="link-btn" onClick={() => go("gateway", "#keys")}>View keys</button>}>
+          {keySpend.length > 0 ? <>
+            <p className="small muted">Highest spend currently reported by the gateway. Key budget periods can differ.</p>
+            <BarList label="Gateway-reported spend by user key" format={summaryMoney} items={keySpend.map(({ key, spend }) => ({
+              key: key.id, label: key.name || key.key_alias, sub: key.owner, value: spend,
+            }))} />
+          </> : <Empty>{keys.error || keys.data?.gateway_error ? "Key spend is unavailable." : keys.loading
+            ? "Loading key spend…" : "No reported user key spend."}</Empty>}
+        </Card>
+        <Card title="Production agents" actions={<button className="link-btn" onClick={() => go("inventory")}>View agents</button>}>
+          {liveAgents.length > 0 ? <>
+            <h3 className="small">Model calls · 30 days</h3>
+            <BarList label="Live Studio agents by model calls" items={[...liveAgents]
+              .sort((a, b) => b.signals.model_calls - a.signals.model_calls || a.name.localeCompare(b.name))
+              .slice(0, 6).map((agent) => ({
+                key: agent.id, label: agent.name, sub: agent.owner || "No owner", value: agent.signals.model_calls,
+              }))} />
+          </> : <Empty>{inv.error ? "Agent inventory is unavailable." : inv.loading ? "Loading agents…" : "No live Studio agents."}</Empty>}
+        </Card>
+      </div>
+
+      <SetupChecklist go={go} studioUrl={me?.studio_url} />
+
+      <div className="stats">
+        <Stat
+          label="Calls through Posterra"
+          icon={ICONS.calls}
+          value={u ? compact(u.totals.loom.requests) : "–"}
+          trend={tokenSeries}
+          delta={tokenChange}
+          sub={u ? `${compact(u.totals.loom.tokens)} tokens` : undefined}
+          onClick={() => go("usage")}
+        />
+        <Stat
+          label="AI use through Posterra"
+          icon={ICONS.share}
+          value={share == null ? "–" : pct(share)}
+          sub={share == null ? "Add a usage source to compare" : "of spend, the rest bypasses it"}
+          tone={share != null && share < 0.5 ? "warn" : undefined}
+          onClick={() => go("usage")}
+        />
+        <Stat
+          label="Policy actions, 7 days"
+          icon={ICONS.shield}
+          value={pol.data ? compact(policyActions7) : "–"}
+          trend={blocksByDay}
+          sub={pol.data ? `${pol.data.policies.filter((p) => p.mode === "enforce").length} policies enforcing` : undefined}
+          onClick={() => go("policies")}
+        />
+      </div>
 
       <div className="home-supporting">
         <Card

@@ -2594,15 +2594,38 @@ main {
 }
 
 .home-coverage { margin-bottom: 12px; }
-.home-issue-list { list-style: none; margin: 0; padding: 0; }
-.home-issue-list li + li { border-top: 1px solid hsl(var(--border)); }
+.home-next-action {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px;
+  border-radius: var(--radius);
+  border: 1px solid hsl(var(--border));
+  background: hsl(var(--muted) / 0.4);
+}
+.home-next-bad { border-inline-start: 3px solid hsl(var(--destructive)); }
+.home-next-warn { border-inline-start: 3px solid hsl(var(--loom-warning)); }
+.home-next-title { flex: 1 1 160px; }
+.home-next-title strong,
+.home-next-title span { display: block; }
+.home-issue-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 8px;
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+}
 .home-issue {
   display: flex;
   align-items: center;
   gap: 12px;
   width: 100%;
-  padding: 12px 4px;
-  border: 0;
+  height: 100%;
+  padding: 9px;
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--radius);
   background: transparent;
   color: inherit;
   font: inherit;
