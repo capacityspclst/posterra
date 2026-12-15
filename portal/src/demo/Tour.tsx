@@ -6,7 +6,7 @@
 // the address (a link to send prospects). The demo banner has a button to
 // start it again.
 import { useEffect, useRef, useState } from "react";
-import { DEMO_ONLY } from ".";
+import { DEMO_ONLY, demoRole } from ".";
 import type { PageId } from "../App";
 
 type Step = { page: PageId; hash?: string; stage: string; title: string; body: string };
@@ -115,6 +115,8 @@ function firstVisit(): TourName | null {
   if (!DEMO_ONLY) return null;
   const params = new URLSearchParams(window.location.search);
   if (params.has("tour")) return params.get("tour") === "builder" ? "builder" : "organization";
+  // Someone viewing as a builder or employee came to look at My workspace.
+  if (demoRole() !== "admin") return null;
   try {
     return window.localStorage.getItem(SEEN) === "1" ? null : "organization";
   } catch {

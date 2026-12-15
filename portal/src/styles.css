@@ -1878,8 +1878,9 @@ main {
 .ws {
   min-height: 100vh;
 }
+/* Lines up with the workspace page below it, which uses the full width. */
 .ws-top {
-  padding: 0 max(24px, calc((100vw - 1100px) / 2));
+  padding: 0 28px;
 }
 .ws-brand {
   display: flex;
@@ -2119,9 +2120,29 @@ main {
 .demo-exit {
   flex: none;
 }
+.demo-role {
+  flex: none;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+.demo-role select {
+  font: inherit;
+  font-weight: 400;
+  padding: 4px 8px;
+  border-radius: var(--radius);
+  border: 1px solid hsl(var(--border));
+  background: hsl(var(--background));
+  color: inherit;
+}
 @media (max-width: 860px) {
   .demo-banner {
     flex-wrap: wrap;
+  }
+  .demo-text {
+    flex-basis: calc(100% - 80px);
   }
 }
 

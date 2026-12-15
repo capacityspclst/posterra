@@ -184,6 +184,8 @@ export function when(iso: string | null | undefined): string {
   if (!iso) return "";
   const d = new Date(iso);
   const s = Math.round((Date.now() - d.getTime()) / 1000);
+  // A date still to come (an expiry, a reset): never "just now".
+  if (s < -60) return d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
   if (s < 60) return "just now";
   if (s < 3600) return `${Math.round(s / 60)} min ago`;
   if (s < 86400) return `${Math.round(s / 3600)} h ago`;

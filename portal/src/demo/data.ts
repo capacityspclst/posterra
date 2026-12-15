@@ -5,6 +5,7 @@ import complianceJson from "./compliance.json";
 import inventoryJson from "./inventory.json";
 import ledgerJson from "./ledger.json";
 import policiesJson from "./policies.json";
+import { demoRole } from ".";
 
 const now = Date.now();
 // The JSON fixtures were captured at this moment; move their dates to today.
@@ -417,6 +418,21 @@ const homeless = (path) => {
   return undefined;
 };
 
+// My workspace for the builder and the employee the demo can be viewed as.
+const personDays = (base, amp, seed) => Array.from({ length: 30 }, (_, i) => ({ day: day(29 - i), calls: Math.round(wave(i, base, amp, seed)), spend_usd: wave(i, base, amp, seed) / 40 }));
+const redacted = { name: 'No personal data to cloud models', description: 'Removes names, ID numbers and contact details from prompts before they reach a cloud model.', mode: 'enforce', points: ['gateway'] };
+const blockSecrets = myai.policies[0];
+const myaiFor = {
+  builder: { username: 'priya.shah', days: 30, usage: { calls: 186, spend_usd: 6.2, tokens: 610000, by_day: personDays(6, 3, 2), by_model: [{ alias: 'agent-default', provider: 'anthropic', calls: 140, spend_usd: 5.6 }, { alias: 'agent-fast', provider: '', calls: 46, spend_usd: 0.6 }], by_app: [{ name: 'Procurement FAQ', kind: 'agent', calls: 120, spend_usd: 3.9 }, { name: 'Supplier contract checker (Playground)', kind: 'agent', calls: 66, spend_usd: 2.3 }] },
+    keys: [], policies: [blockSecrets, redacted],
+    decisions: [{ at: iso(2), policy: redacted.name, mode: 'enforce', action: 'redact', reasons: ['A supplier contact’s phone number was removed from the prompt'], model: 'agent-default', target: '' }],
+    apps: [{ name: 'ChatGPT', status: 'sanctioned', label: 'Approved', last_seen: iso(2), note: 'Use the company workspace only.' }], record: { enabled: true, retention_days: 365 } },
+  employee: { username: 'casey.okafor', days: 30, usage: { calls: 238, spend_usd: 9.8, tokens: 720000, by_day: personDays(8, 4, 3), by_model: [{ alias: 'agent-default', provider: 'anthropic', calls: 238, spend_usd: 9.8 }], by_app: [{ name: 'HR policy bot', kind: 'agent', calls: 171, spend_usd: 7.1 }, { name: 'IT helper', kind: 'agent', calls: 67, spend_usd: 2.7 }] },
+    keys: [], policies: [blockSecrets, redacted],
+    decisions: [{ at: iso(4), policy: redacted.name, mode: 'enforce', action: 'redact', reasons: ['An employee ID number was removed from the prompt'], model: 'agent-default', target: '' }],
+    apps: [{ name: 'ChatGPT', status: 'sanctioned', label: 'Approved', last_seen: iso(1), note: 'Use the company workspace only.' }, { name: 'Otter.ai', status: 'blocked', label: 'Blocked', last_seen: iso(9), note: 'Meeting recordings stay in Teams. Use Teams transcription instead.' }], record: { enabled: true, retention_days: 365 } },
+};
+
 export const DEMO_NAME = "Acme";
 
 // The response for a GET in demo mode, or undefined when the demo has none.
@@ -570,13 +586,17 @@ export function demoGet(url: string) {
     case "/api/policies":
       return policiesDemo;
     case "/api/agents":
-      if (u.searchParams.get("mine") === "true") return [reviewsDemo.pending[0]];
+      if (u.searchParams.get("mine") === "true") return demoRole() === "builder" ? builderPublications : [reviewsDemo.pending[0]];
       break;
     case "/api/my-ai":
-      return myai;
+      return demoRole() === "admin" ? myai : myaiFor[demoRole()];
+    case "/api/inventory/mine":
+      return myAgents();
+    case "/api/my-ai/coding-tools":
+      return codingToolsFor(demoRole());
   }
   const table = {
-    "/api/health": health, "/api/estate": estate, "/api/inventory": inventory, "/api/inventory/sources": agentSources, "/api/inventory/mine": inventory.agents.filter((agent) => agent.kind === "studio" && agent.state === "active").slice(0, 1), "/api/savings": savings,
+    "/api/health": health, "/api/estate": estate, "/api/inventory": inventory, "/api/inventory/sources": agentSources, "/api/savings": savings,
     "/api/compliance": compliance, "/api/copilot": copilot, "/api/models": models, "/api/providers": providers, "/api/gateway": gateway,
     "/api/gateway/spend": spend, "/api/studio/catalog": catalog, "/api/connections": connections, "/api/connectors": connectorTypes,
     "/api/connector-calls": calls, "/api/identity/entra": { configured: true, alias: "entra", enabled: true, display_name: "Acme", redirect_uri: "" },
@@ -585,14 +605,6 @@ export function demoGet(url: string) {
     "/api/discovery/facets": { users: people, keys: [], workspaces: spaces, models: ["agent-default"], agents: ["IT helper"] },
     "/api/discovery/holds": [], "/api/discovery/exports": [], "/api/discovery/audit": [], "/api/usage/sources": usage.sources, "/api/workspaces": spaces,
     "/api/agents/reviews": reviewsDemo,
-    "/api/my-ai/coding-tools": {
-      gateway_url: "https://gateway.acme.example", openai_base_url: "https://gateway.acme.example/v1", mcp_url: "https://connectors.acme.example/mcp",
-      models: ["agent-default", "agent-reasoning"], chat_models: ["agent-default", "agent-reasoning"],
-      offered_models: ["agent-default", "agent-fast", "agent-reasoning", "agent-frontier", "embed-default"],
-      itsm: { kind: "catalog", name: "ServiceNow" },
-      request: null,
-      key: { hint: "sk-…9f2c", status: "active", models: ["agent-default", "agent-reasoning"], created_at: ago(240), expires_at: new Date(now + 80 * 864e5).toISOString(), budget_usd: 50, budget_duration: "30d", spent_30d_usd: 18.42 },
-    },
     "/api/key-requests": keyRequestsDemo,
     "/api/ide/settings": ideSettingsDemo(),
     "/api/skills": skillsDemo(),
@@ -602,6 +614,43 @@ export function demoGet(url: string) {
   const detail = homeless(p);
   return detail === null ? undefined : detail;
 }
+
+// Coding tools for whoever the demo shows: Alex has a key, Priya has none yet,
+// and Casey's request is waiting for its ServiceNow approval.
+function codingToolsFor(role) {
+  const base = {
+    gateway_url: "https://gateway.acme.example", openai_base_url: "https://gateway.acme.example/v1", mcp_url: "https://connectors.acme.example/mcp",
+    models: ["agent-default", "agent-reasoning"], chat_models: ["agent-default", "agent-reasoning"],
+    offered_models: ["agent-default", "agent-fast", "agent-reasoning", "agent-frontier", "embed-default"],
+    itsm: { kind: "catalog", name: "ServiceNow" },
+    request: null,
+    key: null,
+  };
+  if (role === "builder") return { ...base, models: [], chat_models: [] };
+  if (role === "employee") return { ...base, models: [], chat_models: [], request: keyRequestsDemo.pending[1] };
+  return {
+    ...base,
+    key: { hint: "sk-…9f2c", status: "active", models: ["agent-default", "agent-reasoning"], created_at: ago(240), expires_at: new Date(now + 80 * 864e5).toISOString(), budget_usd: 50, budget_duration: "30d", spend_usd: 18.42, checked_at: ago(0.2), budget_resets_at: new Date(now + 12 * 864e5).toISOString(), spent_30d_usd: 18.42 },
+  };
+}
+
+// Agents the person owns, and the builder's drafts on their way to publishing.
+function myAgents() {
+  const role = demoRole();
+  if (role === "employee") return inventory.agents.filter((agent) => agent.owner.startsWith("casey.okafor"));
+  const live = inventory.agents.filter((agent) => agent.kind === "studio" && agent.state === "active").slice(0, 1);
+  if (role === "admin") return live;
+  return live.map((agent) => ({ ...agent, id: "studio:procurement-faq", name: "Procurement FAQ", owner: "priya.shah", workspace: "procurement", attestation_overdue: false }));
+}
+const builderPublications = [
+  reviewsDemo.pending[0],
+  { ...reviewsDemo.pending[0], flow_id: "demo-review-5", name: "Purchase order lookup", status: "approved", requested_at: ago(30), reviewed_by: "alex.morgan", reviewed_at: ago(6),
+    review_note: "Approved for the procurement workspace. Keep it on agent-default with the $50 monthly budget.",
+    description: "Finds a purchase order by number or supplier and says where it is in approval." },
+  { ...reviewsDemo.pending[0], flow_id: "demo-review-6", name: "Supplier onboarding helper", status: "rejected", requested_at: ago(75), reviewed_by: "alex.morgan", reviewed_at: ago(52),
+    review_note: "It writes to the supplier master in ServiceNow. Make that step ask the user first, then send it again.",
+    description: "Collects a new supplier's details and creates the record in ServiceNow." },
+];
 
 const keyRequest = (id: string, who: string, name: string, tool: string, purpose: string, models: string[], budget: number, ticket: string, approval: string, hours: number) => ({
   id, status: "pending", tool, purpose, models, budget_usd: budget, ticket, ticket_kind: "catalog",
