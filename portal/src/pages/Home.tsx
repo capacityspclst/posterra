@@ -117,28 +117,32 @@ export default function Home({ me, go, accessRequests, skillRequests }: {
 
   const sources = u?.sources.filter((source) => source.enabled) ?? [];
   const synced = sources.filter((source) => source.last_sync_at && source.last_outcome !== "failed").length;
-  const issues: { id: PageId; hash?: string; title: string; action: string; tone: "bad" | "warn" | "info"; icon: typeof ICONS.agent }[] = [];
-  const down = unhealthy.filter((service) => service.status === "down").length;
+  const issues: { id: PageId; hash?: string; title: string; count?: number; label?: string; context?: string; action: string; tone: "bad" | "warn" | "info"; icon: typeof ICONS.agent }[] = [];
+  const down = unhealthy.filter((service) => service.status === "down");
+  const affectedService = (down.length === 1 && down[0]) || (unhealthy.length === 1 && unhealthy[0]);
   const pending = reviews.data?.pending.filter((agent) => agent.owner !== reviews.data?.me).length ?? 0;
   if (unhealthy.length) issues.push({
-    id: "health", title: down ? `${down} ${down === 1 ? "service" : "services"} down` : "Services need attention",
-    action: "Check services", tone: down ? "bad" : "warn", icon: ICONS.pulse,
+    id: "health",
+    title: affectedService ? `${affectedService.name} ${affectedService.status === "down" ? "is down" : "needs attention"}`
+      : down.length ? `${down.length} services down` : "Services need attention",
+    context: affectedService ? affectedService.impact : undefined,
+    action: "Check services", tone: down.length ? "bad" : "warn", icon: ICONS.pulse,
   });
   if (attention.length) issues.push({
     id: "inventory", title: attention.length === 1 ? "1 agent needs attention" : `${attention.length} agents need attention`,
-    action: "Review agents", tone: "warn", icon: ICONS.agent,
+    count: attention.length, label: "Agent issues", action: "Review agents", tone: "warn", icon: ICONS.agent,
   });
   if (pending) issues.push({
     id: "approvals", hash: "#agent-reviews", title: pending === 1 ? "1 agent awaiting review" : `${pending} agents awaiting review`,
-    action: "Review submissions", tone: "info", icon: ICONS.check,
+    count: pending, label: "Agent reviews", action: "Review submissions", tone: "info", icon: ICONS.check,
   });
   if (accessRequests) issues.push({
     id: "approvals", hash: "#key-requests", title: `${accessRequests} coding access ${accessRequests === 1 ? "request" : "requests"} ready to review`,
-    action: "Review access requests", tone: "info", icon: ICONS.check,
+    count: accessRequests, label: "Access requests", action: "Review access requests", tone: "info", icon: ICONS.check,
   });
   if (skillRequests) issues.push({
     id: "approvals", hash: "#skills", title: `${skillRequests} ${skillRequests === 1 ? "skill" : "skills"} awaiting review`,
-    action: "Review skills", tone: "info", icon: ICONS.check,
+    count: skillRequests, label: "Skill reviews", action: "Review skills", tone: "info", icon: ICONS.check,
   });
   if (u && (!sources.length || synced < sources.length)) issues.push({
     id: "usage", title: sources.length ? "Some usage sources need a check" : "Connect outside usage",
@@ -173,14 +177,16 @@ export default function Home({ me, go, accessRequests, skillRequests }: {
             <div className="home-next-title">
               <span className="muted small">Start here</span>
               <strong>{nextAction.title}</strong>
+              {nextAction.context && <span className="muted small">{nextAction.context}</span>}
             </div>
             <Button variant="primary" onClick={() => go(nextAction.id, nextAction.hash)}>{nextAction.action}</Button>
           </div>
           {otherActions.length > 0 && <ul className="home-issue-list">
             {otherActions.map((issue) => <li key={issue.hash ?? issue.id}>
-              <button type="button" onClick={() => go(issue.id, issue.hash)} className="home-issue">
+              <button type="button" onClick={() => go(issue.id, issue.hash)} className="home-issue" aria-label={`${issue.title}. ${issue.action}`}>
                 <span className={`home-issue-icon tone-${issue.tone}`} aria-hidden="true">{issue.icon}</span>
-                <span className="grow"><strong>{issue.title}</strong><span className="muted small">{issue.action}</span></span>
+                <span className="grow"><strong>{issue.label ?? issue.title}</strong></span>
+                {issue.count != null && <strong className="home-issue-count">{issue.count}</strong>}
                 <span aria-hidden="true">›</span>
               </button>
             </li>)}
@@ -318,252 +324,257 @@ export default function Home({ me, go, accessRequests, skillRequests }: {
 
       <SetupChecklist go={go} studioUrl={me?.studio_url} />
 
-      <div className="stats">
-        <Stat
-          label="Calls through Posterra"
-          icon={ICONS.calls}
-          value={u ? compact(u.totals.loom.requests) : "–"}
-          trend={tokenSeries}
-          delta={tokenChange}
-          sub={u ? `${compact(u.totals.loom.tokens)} tokens` : undefined}
-          onClick={() => go("usage")}
-        />
-        <Stat
-          label="AI use through Posterra"
-          icon={ICONS.share}
-          value={share == null ? "–" : pct(share)}
-          sub={share == null ? "Add a usage source to compare" : "of spend, the rest bypasses it"}
-          tone={share != null && share < 0.5 ? "warn" : undefined}
-          onClick={() => go("usage")}
-        />
-        <Stat
-          label="Policy actions, 7 days"
-          icon={ICONS.shield}
-          value={pol.data ? compact(policyActions7) : "–"}
-          trend={blocksByDay}
-          sub={pol.data ? `${pol.data.policies.filter((p) => p.mode === "enforce").length} policies enforcing` : undefined}
-          onClick={() => go("policies")}
-        />
-      </div>
-
-      <div className="home-supporting">
-        <Card
-          title="Compliance coverage"
-          actions={
-            <button className="link-btn" onClick={() => go("compliance")}>
-              Compliance
-            </button>
-          }
-        >
-          {compAll > 0 ? (
-            <div className="stack" style={{ gap: 14 }}>
-              <Donut
-                label="Controls across all frameworks"
-                format={(n) => String(n)}
-                center={pct(compTotals.met / compAll)}
-                centerLabel="met"
-                size={132}
-                items={[
-                  { label: "Met", value: compTotals.met, color: STATUS.ok },
-                  { label: "Partial", value: compTotals.partial, color: STATUS.warn },
-                  { label: "Gap", value: compTotals.gap, color: STATUS.bad },
-                  { label: "Needs a note", value: compTotals.manual, color: STATUS.muted },
-                ]}
-              />
-              <BarList
-                label="Controls met per framework"
-                format={pct}
-                max={1}
-                color={STATUS.ok}
-                items={fws.map((f) => {
-                  const total = Object.values(f.summary).reduce((a, b) => a + b, 0) || 1;
-                  return { key: f.id, label: f.short, value: ((f.summary.met ?? 0) + (f.summary.attested ?? 0)) / total };
-                })}
-              />
-            </div>
-          ) : (
-            <Empty>{comp.loading ? "Loading…" : "No compliance data yet."}</Empty>
-          )}
-        </Card>
-        <Card
-          title="Agents needing attention"
-          actions={
-            <button className="link-btn" onClick={() => go("inventory")}>
-              All agents
-            </button>
-          }
-        >
-          {attention.length ? (
-            <ul className="attn-list">
-              {attention.slice(0, 5).map((a) => (
-                <li key={a.id}>
-                  <div className="grow">
-                    <div style={{ fontWeight: 600 }}>{a.name}</div>
-                    <div className="muted small">{a.owner || "No owner"}</div>
-                  </div>
-                  {a.killed ? (
-                    <Badge tone="bad">Switched off</Badge>
-                  ) : a.owner_status === "left" ? (
-                    <Badge tone="bad">Owner left</Badge>
-                  ) : a.risk_level === "high" ? (
-                    <Badge tone="warn">Risk {a.risk_score}</Badge>
-                  ) : a.attestation_overdue ? (
-                    <Badge tone="warn">Confirm due</Badge>
-                  ) : (
-                    <Badge tone="warn">Owner unknown</Badge>
-                  )}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <Empty>{inv.loading ? "Loading…" : agents.length ? "Every agent has an owner and an acceptable risk." : "No agents found yet."}</Empty>
-          )}
-        </Card>
-        <Card
-          title="Spend by cost centre"
-          actions={
-            <button className="link-btn" onClick={() => go("ledger")}>
-              AI ledger
-            </button>
-          }
-        >
-          {ledger.data && ledger.data.by_cost_centre.some((c) => c.total_usd > 0) ? (
-            <BarList
-              label="This month's AI cost by cost centre"
-              format={money}
-              items={ledger.data.by_cost_centre
-                .filter((c) => c.total_usd > 0)
-                .sort((a, b) => b.total_usd - a.total_usd)
-                .slice(0, 6)
-                .map((c) => ({ key: c.id || "unallocated", label: c.name, value: c.total_usd, color: c.id ? SERIES[0] : STATUS.muted }))}
+      <details className="overview-details">
+        <summary>More metrics and reports</summary>
+        <div className="stack">
+          <div className="stats">
+            <Stat
+              label="Calls through Posterra"
+              icon={ICONS.calls}
+              value={u ? compact(u.totals.loom.requests) : "–"}
+              trend={tokenSeries}
+              delta={tokenChange}
+              sub={u ? `${compact(u.totals.loom.tokens)} tokens` : undefined}
+              onClick={() => go("usage")}
             />
-          ) : (
-            <Empty>{ledger.loading ? "Loading…" : "No costs charged this month yet."}</Empty>
-          )}
-        </Card>
-        <Card
-          title="Platform"
-          actions={
-            <button className="link-btn" onClick={() => go("health")}>
-              Health
-            </button>
-          }
-        >
-          {health.data ? (
-            <div className="stack" style={{ gap: 12 }}>
-              <SegmentBar
-                thin
-                label="Services by status"
-                parts={[
-                  { label: "Healthy", value: healthy, color: STATUS.ok },
-                  {
-                    label: "Degraded or restarting",
-                    value: services.filter((s) => s.status === "degraded" || s.status === "restarting").length,
-                    color: STATUS.warn,
-                  },
-                  { label: "Down", value: services.filter((s) => s.status === "down").length, color: STATUS.bad },
-                  { label: "Stopped", value: services.filter((s) => s.status === "stopped").length, color: STATUS.muted },
-                ]}
-              />
-              <ul className="attn-list">
-                <li>
-                  <span className="grow">Services</span>
-                  <Badge tone={unhealthy.length ? "warn" : "ok"}>
-                    {healthy} of {services.length} healthy
-                  </Badge>
-                </li>
-                {unhealthy.slice(0, 3).map((s) => (
-                  <li key={s.id}>
-                    <span className="grow">{s.name}</span>
-                    <Badge tone={s.status === "down" ? "bad" : "warn"}>{s.reason || s.status}</Badge>
-                  </li>
-                ))}
-                {health.data.nodes.slice(0, 1).map((n) => (
-                  <li key={n.name}>
-                    <span className="grow">Memory on {n.name}</span>
-                    <Badge tone="muted">{n.memory_used_bytes != null && n.memory_bytes ? pct(n.memory_used_bytes / n.memory_bytes) : "n/a"}</Badge>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : (
-            <Empty>{health.loading ? "Loading…" : "Health isn't available."}</Empty>
-          )}
-        </Card>
-      </div>
+            <Stat
+              label="AI use through Posterra"
+              icon={ICONS.share}
+              value={share == null ? "–" : pct(share)}
+              sub={share == null ? "Add a usage source to compare" : "of spend, the rest bypasses it"}
+              tone={share != null && share < 0.5 ? "warn" : undefined}
+              onClick={() => go("usage")}
+            />
+            <Stat
+              label="Policy actions, 7 days"
+              icon={ICONS.shield}
+              value={pol.data ? compact(policyActions7) : "–"}
+              trend={blocksByDay}
+              sub={pol.data ? `${pol.data.policies.filter((p) => p.mode === "enforce").length} policies enforcing` : undefined}
+              onClick={() => go("policies")}
+            />
+          </div>
 
-      <div className="dash dash-1-1">
-        <Card
-          title="AI apps people use"
-          actions={
-            <button className="link-btn" onClick={() => go("estate")}>
-              AI estate
-            </button>
-          }
-        >
-          {estate.data && estate.data.summary.apps > 0 ? (
-            <div className="stack" style={{ gap: 14 }}>
-              <SegmentBar
-                label="AI apps by decision"
-                format={(n) => String(n)}
-                parts={[
-                  { label: "Through Posterra", value: estate.data.summary.by_status.onboarded ?? 0, color: SERIES[0] },
-                  { label: "Approved", value: estate.data.summary.by_status.sanctioned ?? 0, color: SERIES[2] },
-                  { label: "Not decided", value: estate.data.summary.by_status.discovered ?? 0, color: SERIES[1] },
-                  { label: "Blocked", value: estate.data.summary.by_status.blocked ?? 0, color: SERIES[4] },
-                  { label: "Ignored", value: estate.data.summary.by_status.ignored ?? 0, color: OTHER },
-                ]}
-              />
-              <BarList
-                label="Most used AI apps by people"
-                format={(n) => `${n} people`}
-                items={[...estate.data.apps]
-                  .sort((a, b) => b.people - a.people)
-                  .slice(0, 5)
-                  .map((a) => ({ key: a.id, label: a.name, value: a.people, sub: a.status === "discovered" ? "not decided" : undefined }))}
-              />
-            </div>
-          ) : (
-            <Empty>{estate.loading ? "Loading…" : "Scan Entra ID or import proxy logs to find AI apps."}</Empty>
-          )}
-        </Card>
-        <Card
-          title="Savings"
-          actions={
-            <button className="link-btn" onClick={() => go("savings")}>
-              Savings
-            </button>
-          }
-        >
-          {savings.data && savings.data.tests.length > 0 ? (
-            <div className="stack" style={{ gap: 14 }}>
-              <div className="stats" style={{ gridTemplateColumns: "1fr 1fr" }}>
-                <div>
-                  <div className="stat-label">Could save per month</div>
-                  <div className="stat-value">{money(savings.data.totals.projected_monthly_saving)}</div>
+          <div className="home-supporting">
+            <Card
+              title="Compliance coverage"
+              actions={
+                <button className="link-btn" onClick={() => go("compliance")}>
+                  Compliance
+                </button>
+              }
+            >
+              {compAll > 0 ? (
+                <div className="stack" style={{ gap: 14 }}>
+                  <Donut
+                    label="Controls across all frameworks"
+                    format={(n) => String(n)}
+                    center={pct(compTotals.met / compAll)}
+                    centerLabel="met"
+                    size={132}
+                    items={[
+                      { label: "Met", value: compTotals.met, color: STATUS.ok },
+                      { label: "Partial", value: compTotals.partial, color: STATUS.warn },
+                      { label: "Gap", value: compTotals.gap, color: STATUS.bad },
+                      { label: "Needs a note", value: compTotals.manual, color: STATUS.muted },
+                    ]}
+                  />
+                  <BarList
+                    label="Controls met per framework"
+                    format={pct}
+                    max={1}
+                    color={STATUS.ok}
+                    items={fws.map((f) => {
+                      const total = Object.values(f.summary).reduce((a, b) => a + b, 0) || 1;
+                      return { key: f.id, label: f.short, value: ((f.summary.met ?? 0) + (f.summary.attested ?? 0)) / total };
+                    })}
+                  />
                 </div>
-                <div>
-                  <div className="stat-label">Saved since switching</div>
-                  <div className="stat-value">{money(savings.data.totals.saved_since_applied)}</div>
+              ) : (
+                <Empty>{comp.loading ? "Loading…" : "No compliance data yet."}</Empty>
+              )}
+            </Card>
+            <Card
+              title="Agents needing attention"
+              actions={
+                <button className="link-btn" onClick={() => go("inventory")}>
+                  All agents
+                </button>
+              }
+            >
+              {attention.length ? (
+                <ul className="attn-list">
+                  {attention.slice(0, 5).map((a) => (
+                    <li key={a.id}>
+                      <div className="grow">
+                        <div style={{ fontWeight: 600 }}>{a.name}</div>
+                        <div className="muted small">{a.owner || "No owner"}</div>
+                      </div>
+                      {a.killed ? (
+                        <Badge tone="bad">Switched off</Badge>
+                      ) : a.owner_status === "left" ? (
+                        <Badge tone="bad">Owner left</Badge>
+                      ) : a.risk_level === "high" ? (
+                        <Badge tone="warn">Risk {a.risk_score}</Badge>
+                      ) : a.attestation_overdue ? (
+                        <Badge tone="warn">Confirm due</Badge>
+                      ) : (
+                        <Badge tone="warn">Owner unknown</Badge>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <Empty>{inv.loading ? "Loading…" : agents.length ? "Every agent has an owner and an acceptable risk." : "No agents found yet."}</Empty>
+              )}
+            </Card>
+            <Card
+              title="Spend by cost centre"
+              actions={
+                <button className="link-btn" onClick={() => go("ledger")}>
+                  AI ledger
+                </button>
+              }
+            >
+              {ledger.data && ledger.data.by_cost_centre.some((c) => c.total_usd > 0) ? (
+                <BarList
+                  label="This month's AI cost by cost centre"
+                  format={money}
+                  items={ledger.data.by_cost_centre
+                    .filter((c) => c.total_usd > 0)
+                    .sort((a, b) => b.total_usd - a.total_usd)
+                    .slice(0, 6)
+                    .map((c) => ({ key: c.id || "unallocated", label: c.name, value: c.total_usd, color: c.id ? SERIES[0] : STATUS.muted }))}
+                />
+              ) : (
+                <Empty>{ledger.loading ? "Loading…" : "No costs charged this month yet."}</Empty>
+              )}
+            </Card>
+            <Card
+              title="Platform"
+              actions={
+                <button className="link-btn" onClick={() => go("health")}>
+                  Health
+                </button>
+              }
+            >
+              {health.data ? (
+                <div className="stack" style={{ gap: 12 }}>
+                  <SegmentBar
+                    thin
+                    label="Services by status"
+                    parts={[
+                      { label: "Healthy", value: healthy, color: STATUS.ok },
+                      {
+                        label: "Degraded or restarting",
+                        value: services.filter((s) => s.status === "degraded" || s.status === "restarting").length,
+                        color: STATUS.warn,
+                      },
+                      { label: "Down", value: services.filter((s) => s.status === "down").length, color: STATUS.bad },
+                      { label: "Stopped", value: services.filter((s) => s.status === "stopped").length, color: STATUS.muted },
+                    ]}
+                  />
+                  <ul className="attn-list">
+                    <li>
+                      <span className="grow">Services</span>
+                      <Badge tone={unhealthy.length ? "warn" : "ok"}>
+                        {healthy} of {services.length} healthy
+                      </Badge>
+                    </li>
+                    {unhealthy.slice(0, 3).map((s) => (
+                      <li key={s.id}>
+                        <span className="grow">{s.name}</span>
+                        <Badge tone={s.status === "down" ? "bad" : "warn"}>{s.reason || s.status}</Badge>
+                      </li>
+                    ))}
+                    {health.data.nodes.slice(0, 1).map((n) => (
+                      <li key={n.name}>
+                        <span className="grow">Memory on {n.name}</span>
+                        <Badge tone="muted">{n.memory_used_bytes != null && n.memory_bytes ? pct(n.memory_used_bytes / n.memory_bytes) : "n/a"}</Badge>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
-              </div>
-              <BarList
-                label="Projected monthly saving per shadow test"
-                format={money}
-                color={SERIES[2]}
-                items={savings.data.tests.map((t) => ({
-                  key: t.id,
-                  label: t.name,
-                  value: t.results.projected_monthly_saving,
-                  sub: t.results.quality != null ? `quality ${pct(t.results.quality)}` : undefined,
-                }))}
-              />
-            </div>
-          ) : (
-            <Empty>{savings.loading ? "Loading…" : "Try a cheaper or local model on real calls with a shadow test."}</Empty>
-          )}
-        </Card>
-      </div>
+              ) : (
+                <Empty>{health.loading ? "Loading…" : "Health isn't available."}</Empty>
+              )}
+            </Card>
+          </div>
+
+          <div className="dash dash-1-1">
+            <Card
+              title="AI apps people use"
+              actions={
+                <button className="link-btn" onClick={() => go("estate")}>
+                  AI estate
+                </button>
+              }
+            >
+              {estate.data && estate.data.summary.apps > 0 ? (
+                <div className="stack" style={{ gap: 14 }}>
+                  <SegmentBar
+                    label="AI apps by decision"
+                    format={(n) => String(n)}
+                    parts={[
+                      { label: "Through Posterra", value: estate.data.summary.by_status.onboarded ?? 0, color: SERIES[0] },
+                      { label: "Approved", value: estate.data.summary.by_status.sanctioned ?? 0, color: SERIES[2] },
+                      { label: "Not decided", value: estate.data.summary.by_status.discovered ?? 0, color: SERIES[1] },
+                      { label: "Blocked", value: estate.data.summary.by_status.blocked ?? 0, color: SERIES[4] },
+                      { label: "Ignored", value: estate.data.summary.by_status.ignored ?? 0, color: OTHER },
+                    ]}
+                  />
+                  <BarList
+                    label="Most used AI apps by people"
+                    format={(n) => `${n} people`}
+                    items={[...estate.data.apps]
+                      .sort((a, b) => b.people - a.people)
+                      .slice(0, 5)
+                      .map((a) => ({ key: a.id, label: a.name, value: a.people, sub: a.status === "discovered" ? "not decided" : undefined }))}
+                  />
+                </div>
+              ) : (
+                <Empty>{estate.loading ? "Loading…" : "Scan Entra ID or import proxy logs to find AI apps."}</Empty>
+              )}
+            </Card>
+            <Card
+              title="Savings"
+              actions={
+                <button className="link-btn" onClick={() => go("savings")}>
+                  Savings
+                </button>
+              }
+            >
+              {savings.data && savings.data.tests.length > 0 ? (
+                <div className="stack" style={{ gap: 14 }}>
+                  <div className="stats" style={{ gridTemplateColumns: "1fr 1fr" }}>
+                    <div>
+                      <div className="stat-label">Could save per month</div>
+                      <div className="stat-value">{money(savings.data.totals.projected_monthly_saving)}</div>
+                    </div>
+                    <div>
+                      <div className="stat-label">Saved since switching</div>
+                      <div className="stat-value">{money(savings.data.totals.saved_since_applied)}</div>
+                    </div>
+                  </div>
+                  <BarList
+                    label="Projected monthly saving per shadow test"
+                    format={money}
+                    color={SERIES[2]}
+                    items={savings.data.tests.map((t) => ({
+                      key: t.id,
+                      label: t.name,
+                      value: t.results.projected_monthly_saving,
+                      sub: t.results.quality != null ? `quality ${pct(t.results.quality)}` : undefined,
+                    }))}
+                  />
+                </div>
+              ) : (
+                <Empty>{savings.loading ? "Loading…" : "Try a cheaper or local model on real calls with a shadow test."}</Empty>
+              )}
+            </Card>
+          </div>
+        </div>
+      </details>
     </div>
   );
 }
