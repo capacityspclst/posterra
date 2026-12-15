@@ -173,7 +173,7 @@ export function CodingTools() {
 
   return (
     <Card
-      title="Use Posterra in your coding tools"
+      title="Coding tools"
       actions={
         <>
           {d.key && !key && (
@@ -184,7 +184,7 @@ export function CodingTools() {
           {d.key?.id && !open && !asking && <Button onClick={() => { setChanging(true); setAsking(true); }}>Request model access, budget or renewal</Button>}
           {!open && !asking && (
             <Button variant={d.key ? "secondary" : "primary"} disabled={busy} onClick={() => { setChanging(false); setAsking(true); }}>
-              {d.key ? "Request a new key" : "Request a key"}
+              {d.key ? "Request a new key" : "Connect a coding tool"}
             </Button>
           )}
         </>
@@ -232,7 +232,7 @@ export function CodingTools() {
               {notice && ((d.key.budget_usd > 0 && (d.key.spend_usd ?? 0) >= 0.8 * d.key.budget_usd) || (d.key.expires_at && Date.parse(d.key.expires_at) < Date.now() + 7 * 86400000)) && <Alert tone="info">Review your key’s budget and expiry. You can request a change here.</Alert>}
             </div>
           ) : (
-            !req && <div className="small muted">Request a key, then follow the steps for your tool. A platform admin approves each request.</div>
+            !req && <div className="small muted">Choose your tool and request access. Once approved, return here to finish connecting it.</div>
           )}
         </>
       )}
@@ -281,7 +281,7 @@ function itsmName(itsm: Info["itsm"]) {
 const MIN_PURPOSE = 10;
 
 function RequestForm({ d, changing, replacing, onCancel, onDone }: { d: Info; changing: boolean; replacing: boolean; onCancel: () => void; onDone: () => void }) {
-  const [toolName, setToolName] = useState("Cline");
+  const [toolName, setToolName] = useState("");
   const [purpose, setPurpose] = useState("");
   const [models, setModels] = useState<string[]>(changing && d.key ? d.key.models : d.offered_models.filter((m) => !m.startsWith("embed")).slice(0, 2));
   const [budget, setBudget] = useState(changing && d.key ? String(d.key.budget_usd) : "");
@@ -290,6 +290,7 @@ function RequestForm({ d, changing, replacing, onCancel, onDone }: { d: Info; ch
   const purposeLength = purpose.trim().length;
   // Say what's missing instead of leaving Send greyed out with no reason.
   const missing = [
+    !toolName && "your coding tool",
     purposeLength < MIN_PURPOSE && (purposeLength ? `${MIN_PURPOSE - purposeLength} more characters in what you'll use it for` : "what you'll use it for"),
     !models.length && "at least one model",
   ].filter(Boolean) as string[];
@@ -316,21 +317,24 @@ function RequestForm({ d, changing, replacing, onCancel, onDone }: { d: Info; ch
       <div className="form-grid">
         <Field label="Tool">
           <select value={toolName} onChange={(e) => setToolName(e.target.value)}>
+            <option value="">Choose a coding tool</option>
             {TOOL_NAMES.map((t) => (
               <option key={t}>{t}</option>
             ))}
           </select>
-        </Field>
-        <Field label={changing ? `Requested budget per ${d.key?.budget_duration} (US$)` : "Monthly budget you expect (US$)"} hint="Optional. The admin sets the actual limit.">
-          <input type="number" min={0} value={budget} onChange={(e) => setBudget(e.target.value)} placeholder="No preference" />
         </Field>
         <div className="full">
           <Field label="What you'll use it for" hint={`At least ${MIN_PURPOSE} characters, so the approver knows what the key is for.`}>
             <textarea rows={3} value={purpose} onChange={(e) => setPurpose(e.target.value)} placeholder="For example: refactoring the payments service and writing its tests" />
           </Field>
         </div>
-        <div className="full">
-          <Field label="Models" hint="The approver can add other models when they approve.">
+        <details className="full" open={changing || !models.length || undefined}>
+          <summary>Model access and budget</summary>
+          <Field label={changing ? `Requested budget per ${d.key?.budget_duration} (US$)` : "Monthly budget you expect (US$)"} hint="Optional. The admin sets the actual limit.">
+            <input type="number" min={0} value={budget} onChange={(e) => setBudget(e.target.value)} placeholder="No preference" />
+          </Field>
+          <fieldset>
+            <legend>Requested models</legend>
             <div className="checks">
               {d.offered_models.map((m) => (
                 <label key={m}>
@@ -339,8 +343,8 @@ function RequestForm({ d, changing, replacing, onCancel, onDone }: { d: Info; ch
                 </label>
               ))}
             </div>
-          </Field>
-        </div>
+          </fieldset>
+        </details>
       </div>
       <div className="actions">
         <Button onClick={onCancel} disabled={busy}>

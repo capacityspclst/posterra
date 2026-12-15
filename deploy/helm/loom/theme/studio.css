@@ -160,18 +160,12 @@ h3 {
   margin-right: 0.5rem;
   text-decoration: none;
 }
-.loom-dialog-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 1rem;
+.loom-dialog::backdrop {
   background: hsl(var(--foreground) / 0.35);
 }
 .loom-dialog {
-  width: min(640px, 100%);
+  width: min(640px, calc(100% - 2rem));
+  padding: 0;
   max-height: calc(100vh - 2rem);
   overflow: auto;
   background: hsl(var(--background));
@@ -189,6 +183,16 @@ h3 {
   padding: 0.5rem 1.25rem;
   font-size: 0.9rem;
   line-height: 1.5;
+}
+.loom-guide {
+  margin-right: 0.5rem;
+}
+.loom-guide-steps {
+  margin: 0;
+  padding-inline-start: 1.5rem;
+}
+.loom-guide-steps li {
+  margin-block: 0.6rem;
 }
 .loom-dialog-body p {
   margin: 0.5rem 0;

@@ -569,11 +569,14 @@ export function demoGet(url: string) {
       return { outcomes: valueOutcomes.outcomes.filter((o) => !u.searchParams.get("use_case_id") || o.use_case_id === u.searchParams.get("use_case_id")) };
     case "/api/policies":
       return policiesDemo;
+    case "/api/agents":
+      if (u.searchParams.get("mine") === "true") return [reviewsDemo.pending[0]];
+      break;
     case "/api/my-ai":
       return myai;
   }
   const table = {
-    "/api/health": health, "/api/estate": estate, "/api/inventory": inventory, "/api/inventory/sources": agentSources, "/api/inventory/mine": [], "/api/savings": savings,
+    "/api/health": health, "/api/estate": estate, "/api/inventory": inventory, "/api/inventory/sources": agentSources, "/api/inventory/mine": inventory.agents.filter((agent) => agent.kind === "studio" && agent.state === "active").slice(0, 1), "/api/savings": savings,
     "/api/compliance": compliance, "/api/copilot": copilot, "/api/models": models, "/api/providers": providers, "/api/gateway": gateway,
     "/api/gateway/spend": spend, "/api/studio/catalog": catalog, "/api/connections": connections, "/api/connectors": connectorTypes,
     "/api/connector-calls": calls, "/api/identity/entra": { configured: true, alias: "entra", enabled: true, display_name: "Acme", redirect_uri: "" },

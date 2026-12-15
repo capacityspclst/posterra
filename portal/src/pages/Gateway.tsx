@@ -3,12 +3,12 @@ import { type AliasEntry, api, type ModelServer, type SpendRow } from "../api";
 import { Alert, Badge, Button, Card, Empty, Field, Modal, PageHeader, statusTone, usd, useLoad, when } from "../ui";
 import Keys from "./Keys";
 
-interface GatewayData {
+export interface GatewayData {
   gateway: { reachable: boolean; error: string };
   aliases: AliasEntry[];
 }
 
-interface TestResult {
+export interface TestResult {
   ok: boolean;
   latency_ms: number;
   answer: string;

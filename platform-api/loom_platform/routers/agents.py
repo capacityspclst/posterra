@@ -272,7 +272,7 @@ async def _request_review(
             f"{name} is still waiting for a reviewer. We've updated what they will see."
             if again
             else f"{name} has been sent for review. Once a reviewer approves it, "
-            "click Publish again to get its endpoint and key."
+            "choose Publish agent to get its endpoint and key."
         ),
         "api_key": "",
     }
@@ -436,12 +436,13 @@ async def retire(
 
 @router.get("/api/agents")
 async def list_agents(
+    mine: bool = False,
     session: AsyncSession = Depends(get_session),
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(current_principal),
 ) -> list[dict[str, Any]]:
     q = select(Agent).order_by(Agent.published_at.desc())
-    if not who.has(settings.admin_role):
+    if mine or not who.has(settings.admin_role):
         q = q.where(Agent.owner_sub == who.sub)
     return [_agent_out(a, settings) for a in (await session.scalars(q)).all()]
 
@@ -454,15 +455,28 @@ async def get_agent(
     who: Principal = Depends(current_principal),
 ) -> dict[str, Any]:
     agent = await session.get(Agent, flow_id)
-    if agent is None or (agent.owner_sub != who.sub and not who.has(settings.admin_role)):
-        return {"flow_id": flow_id, "status": "draft"}
+    is_admin = who.has(settings.admin_role)
+    needs_review = not is_admin and await approval_required(session, settings)
+    if agent is None or (agent.owner_sub != who.sub and not is_admin):
+        return {"flow_id": flow_id, "status": "draft", "review_required": needs_review}
     info: dict[str, Any] = {}
     if agent.key_token and agent.status == "published":
         try:
             info = await adapters().gateway.key_info(agent.key_token)
         except GatewayError:
             info = {}
-    return _agent_out(agent, settings, info)
+    if needs_review and agent.status == "approved":
+        try:
+            flow = await adapters().builder.flow(who.token, flow_id)
+        except BuilderError:
+            flow = None
+        if flow is not None:
+            revision = _flow_revision(flow, who.sub, _workspace(who, None))
+            needs_review = (agent.review or {}).get("revision") != revision
+    return {
+        **_agent_out(agent, settings, info),
+        "review_required": needs_review and (agent.status != "published" or not agent.key_token),
+    }
 
 
 # ---------------------------------------------------------------- internal

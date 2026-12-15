@@ -3,7 +3,7 @@
 // Reviewers see what the builder sent (description and components) and what
 // publishing would give it (models and budget), then approve or say what to
 // change. Admins turn the requirement on or off here.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, type AgentReview, type ReviewQueue } from "../api";
 import { Alert, Badge, Button, Card, Empty, PageHeader, useLoad, usd, when } from "../ui";
 import KeyRequests from "./KeyRequests";
@@ -35,6 +35,12 @@ export default function Approvals({ isAdmin = false, onChange }: { isAdmin?: boo
   };
 
   const d = q.data;
+  useEffect(() => {
+    const section = window.location.hash;
+    if (section === "#skills" || section === "#agent-reviews") {
+      document.getElementById(section.slice(1))?.scrollIntoView({ block: "start" });
+    }
+  }, [d]);
   return (
     <>
       <PageHeader
@@ -42,12 +48,12 @@ export default function Approvals({ isAdmin = false, onChange }: { isAdmin?: boo
         lead={
           isAdmin
             ? "Requests waiting for a decision: developers asking for a coding-tools key, skills for Posterra Code, and agents waiting for a reviewer before they are published."
-            : "Skills and agents waiting for a reviewer. Check what each one does, who gets it and what it's built from, then approve it or say what to change. Approved agents go live when their builder clicks Publish again."
+            : "Skills and agents waiting for a reviewer. Check what each one does, who gets it and what it's built from, then approve it or say what to change. Approved agents go live when their builder selects Publish agent."
         }
       />
       {isAdmin && <KeyRequests onChange={onChange} />}
       <SkillReviews onChange={onChange} />
-      <h2 className="section-title">Agents</h2>
+      <h2 id="agent-reviews" className="section-title">Agents</h2>
       <Alert>{q.error || error}</Alert>
       {d && (
         <Card

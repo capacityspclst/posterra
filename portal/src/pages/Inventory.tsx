@@ -926,56 +926,135 @@ function OwnerChecks({
   );
 }
 
-// Shown to signed-in people who aren't admins: the agents they own, to confirm.
-export function MyAgents() {
+export function firstAgentGuideUrl(studioUrl: string) {
+  const url = new URL(studioUrl, window.location.href);
+  url.searchParams.set("guide", "first-agent");
+  return url.href;
+}
+
+interface AgentPublication {
+  flow_id: string;
+  name: string;
+  status: string;
+  reviewed_by: string;
+  review_note: string;
+}
+
+const REVIEW_STATUS = {
+  pending: { label: "Waiting for review", step: "In review", action: "Open draft", tone: "info" },
+  approved: { label: "Ready to publish", step: "Ready to publish", action: "Open draft to publish", tone: "ok" },
+  rejected: { label: "Changes requested", step: "Changes requested", action: "Edit draft", tone: "warn" },
+} as const;
+
+function hasReviewStatus(agent: AgentPublication): agent is AgentPublication & { status: keyof typeof REVIEW_STATUS } {
+  return Object.hasOwn(REVIEW_STATUS, agent.status);
+}
+
+function MyAgentReviews({ studioUrl }: { studioUrl?: string }) {
+  const { data, error } = useLoad(() => api.get<AgentPublication[]>("/api/agents?mine=true"), [], 30000);
+  const reviews = data?.filter(hasReviewStatus) ?? [];
+  if (!error && reviews.length === 0) return null;
+  return <Card title="Publishing requests">
+    <Alert>{error}</Alert>
+    <div className="workspace-agent-grid">
+      {reviews.map((agent) => {
+        const status = REVIEW_STATUS[agent.status];
+        const href = studioUrl && `${studioUrl.replace(/\/$/, "")}/flow/${encodeURIComponent(agent.flow_id)}`;
+        return <article className="workspace-agent" key={agent.flow_id}>
+          <div className="row spread">
+            <h3>{agent.name}</h3>
+            <Badge tone={status.tone}>{status.label}</Badge>
+          </div>
+          <ol className="workspace-agent-progress" aria-label={`Publishing progress for ${agent.name}`}>
+            <li data-complete="true"><span aria-hidden="true">✓</span> Submitted</li>
+            <li aria-current="step"><span aria-hidden="true">●</span> {status.step}</li>
+            <li><span aria-hidden="true">○</span> Live</li>
+          </ol>
+          <div className="row">
+            {href && <a className={`btn btn-${agent.status === "pending" ? "secondary" : "primary"}`} href={href}>{status.action}</a>}
+          </div>
+          {(agent.review_note || agent.reviewed_by) && <details className="workspace-agent-details">
+            <summary>Reviewer feedback</summary>
+            {agent.reviewed_by && <div className="muted small">{agent.reviewed_by}</div>}
+            {agent.review_note && <p>{agent.review_note}</p>}
+          </details>}
+        </article>;
+      })}
+    </div>
+  </Card>;
+}
+
+// Workspace ownership checks and publication status.
+export function MyAgents({ studioUrl, demoBuilder }: { studioUrl?: string; demoBuilder?: boolean }) {
   const data = useLoad(() => api.get<InventoryAgent[]>("/api/inventory/mine"), []);
   const [message, setMessage] = useState("");
-  if (!data.data || data.data.length === 0) return null;
+  const [switchingOff, setSwitchingOff] = useState<InventoryAgent | null>(null);
+  const [busy, setBusy] = useState(false);
   const attest = async (a: InventoryAgent, still: boolean) => {
+    setBusy(true);
+    setMessage("");
     try {
       await api.post(`/api/inventory/${encodeURIComponent(a.id)}/attest`, { still_needed: still });
+      setSwitchingOff(null);
       setMessage(still ? `Thanks. ${a.name} is confirmed for another quarter.` : `${a.name} is switched off.`);
     } catch (e) {
       setMessage((e as Error).message);
+    } finally {
+      setBusy(false);
     }
     data.reload();
   };
   return (
-    <Card title="Agents you own">
-      {message && <Alert tone="info">{message}</Alert>}
-      <p className="small">Each quarter, confirm that the agents you own are still needed and still yours.</p>
-      <div className="table-wrap">
-        <table>
-          <tbody>
-            {data.data.map((a) => (
-              <tr key={a.id}>
-                <td>
-                  <strong>{a.name}</strong>
-                  <div className="muted small">{KIND_LABEL[a.kind]}</div>
-                </td>
-                <td className="small">
-                  {a.attestation_overdue ? (
+    <>
+      {studioUrl && <div className="row">
+        <a className="btn btn-primary" href={firstAgentGuideUrl(studioUrl)}>Create an agent</a>
+        <a className="btn btn-secondary" href={studioUrl}>Open Studio drafts</a>
+      </div>}
+      {(studioUrl || demoBuilder) && <MyAgentReviews studioUrl={studioUrl} />}
+      <Card title="Agents you own">
+        <Alert>{data.error}</Alert>
+        {data.loading && !data.data && <p role="status">Loading your agents…</p>}
+        {data.data?.length === 0 && <Empty>{demoBuilder
+          ? "This demo uses sample data. In a live workspace you can create an agent from an approved template."
+          : studioUrl ? "Start from an approved template or resume a draft in the agent builder." : "Agents assigned to you will appear here."}</Empty>}
+        {message && <Alert tone="info">{message}</Alert>}
+        {!!data.data?.length && <div className="workspace-agent-grid">
+          {[...data.data].sort((a, b) => Number(b.attestation_overdue && b.state === "active") - Number(a.attestation_overdue && a.state === "active"))
+            .map((agent) => (
+              <article className="workspace-agent" key={agent.id}>
+                <div className="row spread">
+                  <h3>{agent.name}</h3>
+                  {agent.state === "active" && agent.kind === "studio" ? <Badge tone="ok">Live</Badge> : <StateBadge a={agent} />}
+                </div>
+                <div className="muted small">{KIND_LABEL[agent.kind]}</div>
+                {agent.state === "active" && <>
+                  {agent.attestation_overdue && <div className="row spread">
                     <Badge tone="warn">Confirmation overdue</Badge>
-                  ) : (
-                    `Confirmed until ${new Date(a.attestation_due).toLocaleDateString()}`
-                  )}
-                </td>
-                <td className="actions-cell">
-                  {a.state === "active" && (
-                    <span className="row" style={{ gap: 6 }}>
-                      <Button onClick={() => attest(a, true)}>Still needed</Button>
-                      <Button variant="ghost" onClick={() => attest(a, false)}>
-                        Not needed, switch off
-                      </Button>
-                    </span>
-                  )}
-                  {a.state !== "active" && <StateBadge a={a} />}
-                </td>
-              </tr>
+                    <Button variant="primary" disabled={busy} onClick={() => attest(agent, true)}>Confirm still needed</Button>
+                  </div>}
+                  <details className="workspace-agent-details">
+                    <summary>Ownership settings</summary>
+                    {!agent.attestation_overdue && <>
+                      <p className="muted small">Confirmed until {new Date(agent.attestation_due).toLocaleDateString()}</p>
+                      <Button disabled={busy} onClick={() => attest(agent, true)}>Confirm still needed</Button>
+                    </>}
+                    <Button variant="ghost" disabled={busy} onClick={() => { setMessage(""); setSwitchingOff(agent); }}>Switch off agent</Button>
+                  </details>
+                </>}
+              </article>
             ))}
-          </tbody>
-        </table>
-      </div>
-    </Card>
+        </div>}
+      </Card>
+      {switchingOff && <Modal title={`Switch off ${switchingOff.name}?`} onClose={() => !busy && setSwitchingOff(null)}
+        footer={<>
+          <Button disabled={busy} onClick={() => setSwitchingOff(null)}>Cancel</Button>
+          <Button variant="danger" disabled={busy} onClick={() => attest(switchingOff, false)}>
+            {busy ? "Switching off…" : "Switch off agent"}
+          </Button>
+        </>}>
+        <p>This switches off the agent. People and workflows that rely on it may stop working.</p>
+        <Alert>{message}</Alert>
+      </Modal>}
+    </>
   );
 }
