@@ -166,11 +166,15 @@ jobs:
       - name: What went wrong
         if: failure()
         run: |
+          echo "::group::Kernel: security module denials"
+          sudo dmesg | grep -iE 'apparmor="DENIED"|denied|segfault' | tail -40 || true
+          echo "::endgroup::"
           kubectl -n loom get pods -o wide || true
           kubectl -n loom get events --sort-by=.lastTimestamp | tail -40 || true
           for p in $(kubectl -n loom get pods --no-headers | awk '$2 !~ /^([0-9]+)\/\1$/ && $3 != "Completed" {print $1}'); do
             echo "::group::$p"
             kubectl -n loom describe pod "$p" | tail -25
             kubectl -n loom logs "$p" --all-containers --tail 60 || true
+            kubectl -n loom logs "$p" --all-containers --previous --tail 40 || true
             echo "::endgroup::"
           done
