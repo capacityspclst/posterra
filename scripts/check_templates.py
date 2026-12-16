@@ -2,7 +2,8 @@
 """Check the starter templates (deploy/helm/loom/flows/*.json):
 
 - every template only uses components in the default approved Studio catalog
-  (platform-api/loom_platform/routers/studio.py),
+  (platform-api/loom_platform/routers/studio.py), except the opt-in templates
+  below, which admins approve together with the components they name,
 - Posterra components carry the current code from deploy/helm/loom/studio/components,
   so Studio doesn't flag them as outdated (run scripts/build_templates.py),
 - links survive loading in Studio: a link from a node whose outputs share one
@@ -24,6 +25,10 @@ catalog = next(
     if isinstance(node, ast.AnnAssign) and getattr(node.target, "id", "") == "DEFAULT_CATALOG"
 )
 allowed = set(catalog["components"])
+# Shipped, but not approved by default: each needs these components, which
+# fetch web addresses, so an admin approves both on the Studio page after
+# allowing Studio to reach the internet (networkPolicy.studio.internet).
+OPT_IN = {"summarize_a_web_page": {"URLComponent"}}
 COMPONENTS = ROOT / "deploy/helm/loom/studio/components"
 LOOM_FILES = {
     "ext:loom:LoomModelComponent@extra": "loom_model.py",
@@ -57,15 +62,21 @@ for path in sorted((ROOT / "deploy/helm/loom/flows").glob("*.json")):
     used = {n["data"]["type"] for n in flow["data"]["nodes"] if n.get("type") == "genericNode"}
     bad = sorted(t for t in used if t not in allowed and not t.startswith("ext:loom:"))
     key = flow["name"].lower().replace(" ", "_")
+    if key in OPT_IN:
+        if key in catalog["templates"] or OPT_IN[key] & allowed:
+            print(f"{path.name}: opt-in template {key} or its components are approved by default")
+            failed = True
+            continue
+        bad = sorted(set(bad) - OPT_IN[key])
     if bad:
         print(f"{path.name}: not in the approved catalog: {', '.join(bad)}")
         failed = True
-    elif key not in catalog["templates"]:
+    elif key not in catalog["templates"] and key not in OPT_IN:
         print(f"{path.name}: template {key} is not approved by default")
         failed = True
     elif issues := problems(flow):
         print(f"{path.name}: " + "; ".join(issues))
         failed = True
     else:
-        print(f"{path.name}: ok ({len(used)} components)")
+        print(f"{path.name}: ok ({len(used)} components{', opt-in' if key in OPT_IN else ''})")
 sys.exit(1 if failed else 0)

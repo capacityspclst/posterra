@@ -257,7 +257,9 @@ print(sum(i["metadata"].get("annotations", {}).get("storageclass.kubernetes.io/i
 fi
 
 # A release created by the guided installer retains its initial password on retry.
-installed="$("${hel[@]}" list -n "$namespace" --all --filter "^$release$" -q)"
+# helm status finds the release in any state, with Helm 3 and Helm 4.
+installed=''
+if "${hel[@]}" status "$release" -n "$namespace" >/dev/null 2>&1; then installed="$release"; fi
 if [[ "$installed" == "$release" ]]; then
   state="$("${hel[@]}" get values "$release" -n "$namespace" -o json | python3 -c '
 import json, sys
