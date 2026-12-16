@@ -236,6 +236,27 @@ Demo credentials only; they are documented in platform-api/loom_platform/mock_sa
 {{- if .Values.observability.enabled -}}true{{- end -}}
 {{- end -}}
 
+{{/*
+Your organisation's certificate authority (global.tls.caSecret), mounted at
+/etc/loom-ca/ca.crt for components that call the sign-in address over HTTPS.
+*/}}
+{{- define "loom.caMount" -}}
+{{- if .Values.global.tls.caSecret }}
+- name: loom-ca
+  mountPath: /etc/loom-ca
+  readOnly: true
+{{- end }}
+{{- end -}}
+
+{{- define "loom.caVolume" -}}
+{{- if .Values.global.tls.caSecret }}
+- name: loom-ca
+  secret:
+    secretName: {{ .Values.global.tls.caSecret | quote }}
+    items: [{ key: ca.crt, path: ca.crt }]
+{{- end }}
+{{- end -}}
+
 {{- define "loom.otelCollector" -}}
 {{ include "loom.name" (dict "root" . "component" "otel-collector") }}
 {{- end -}}
@@ -271,3 +292,20 @@ http://{{ include "loom.otelCollector" . }}:4318
   value: {{ .semconv | default "http,gen_ai_latest_experimental" | quote }}
 {{- end }}
 {{- end -}}
+
+{{/* ClickHouse settings (templates/langfuse.yaml); the argument is the list of system logs to turn off. */}}
+{{- define "loom.clickhouseConfig" -}}
+<clickhouse>
+    <logger>
+        <level>warning</level>
+        <size>100M</size>
+        <count>3</count>
+    </logger>
+    {{- range . }}
+    <{{ . }} remove="1"/>
+    {{- end }}
+    <part_log>
+        <ttl>event_date + INTERVAL 30 DAY DELETE</ttl>
+    </part_log>
+</clickhouse>
+{{- end }}

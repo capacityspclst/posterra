@@ -73,6 +73,7 @@ Supply the initial password through a protected one-line file identified by `POS
 | `POSTERRA_INGRESS_CLASS` | Shared IngressClass for AKS or EKS if the installer can’t select it unambiguously. |
 | `POSTERRA_STORAGE_CLASS` | StorageClass when the cluster has no single default. |
 | `POSTERRA_TLS_SECRET` | Kubernetes TLS Secret. Defaults to `loom-tls`. |
+| `POSTERRA_TLS_CA_SECRET` | If your organisation's own certificate authority issued the TLS certificate: a Secret in the namespace with that authority's certificate as `ca.crt`. Posterra's sign-in proxies and Langfuse trust it when they call the sign-in address. |
 | `POSTERRA_IMAGE_REPOSITORY`, `POSTERRA_IMAGE_TAG` | Compatible prebuilt image from a registry your cluster can pull from. The tag defaults to the chart’s app version. |
 | `POSTERRA_INSTALL_TIMEOUT` | Time to wait for Helm. Defaults to `20m`. |
 

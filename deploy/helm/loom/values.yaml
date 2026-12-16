@@ -21,6 +21,11 @@ global:
     enabled: false
     # Existing TLS secret (for example issued by cert-manager) used by every Ingress.
     secretName: ""
+    # If your organisation's own certificate authority issued that certificate:
+    # a Secret in the namespace with the authority's certificate as ca.crt.
+    # The sign-in proxies and Langfuse call the sign-in address over HTTPS from
+    # inside the cluster, and trust this authority as well as the public ones.
+    caSecret: ""
   imagePullSecrets: []
   storageClass: ""   # empty = cluster default StorageClass
 

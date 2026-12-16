@@ -10,6 +10,8 @@ The Posterra Admin Console shows this history on its **Releases** page, and the 
 
 ### Added
 
+- **Your organisation's own certificate authority.** If your TLS certificate comes from an internal authority, give its certificate to Posterra as a Secret (`POSTERRA_TLS_CA_SECRET` for the installer, `global.tls.caSecret` in the chart). The sign-in proxies and Langfuse trust it when they call the sign-in address, as well as the public authorities. Before, the sign-in proxies couldn't start with such a certificate ([docs/install/guided.md](docs/install/guided.md)).
+- **Every release is installed before it's announced.** After a release is published, CI installs it on a fresh Linux VM with the guided installer, from the release's own files and published image, runs the service checks, signs in as `loom-admin` and records the size of the install.
 - **View as in the public demo.** The demo banner can show Posterra as the admin, a builder or an employee. Builders and employees see only My workspace, with their own sample agents and publishing requests (including approved and sent-back drafts), coding-tool access (none yet, or a request waiting in ServiceNow), and usage. Link with `?as=builder` or `?as=employee` ([docs/public-demo.md](docs/public-demo.md)).
 
 ### Changed
@@ -23,6 +25,7 @@ The Posterra Admin Console shows this history on its **Releases** page, and the 
 
 - Dates still to come, such as a key's expiry or its budget reset, showed as "just now". They now show the date.
 - The My workspace header lines up with the full-width page below it.
+- **ClickHouse no longer fills its disk with its own logs.** Left to its defaults, the ClickHouse that stores Langfuse traces kept its own profiling and server logs as tables with no expiry: on one idle install, 85 GiB in a day and several cores busy merging them. Posterra now turns those logs off, keeps the query and part logs for 30 days, and logs only warnings. Upgrading drops the old log tables.
 
 ### Security
 
