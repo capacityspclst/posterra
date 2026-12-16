@@ -40,6 +40,8 @@ The **First-agent tour** follows a sample business builder from an approved temp
 
 Both tours can be restarted from the demo banner.
 
+**View as** in the demo banner shows Posterra as one of three sample people. **Admin** (Alex Morgan, the default) sees the admin console and My workspace. **Builder** (Priya Shah, procurement) and **Employee** (Casey Okafor, HR) see only My workspace, exactly as people with those roles do: their own agents and publishing requests, coding-tool access and requests, and their own usage and the policies that apply to them. Link to a view with `?as=builder` or `?as=employee`. The browser keeps the choice; the tours always run as the admin.
+
 ## Host it on Cloudflare Workers
 
 Cloudflare's current **Workers & Pages → Create → Workers → Import a repository** flow. Pick the `capacityspclst/posterra` repository, then:

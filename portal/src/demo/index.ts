@@ -38,3 +38,52 @@ export const DEMO_PASSTHROUGH = DEMO_ONLY ? [] : ["/api/me", "/api/releases"];
 
 export const DEMO_ONLY_BLOCKED = "This is a demo of Posterra with a sample organisation, so nothing here can be changed.";
 export const STUDIO_DEMO_NOTE = "Posterra Studio, where people build agents, runs in a real install. The demo shows the console only.";
+
+// Who the public demo shows Posterra as. Admins see the console and My
+// workspace; builders and employees see only My workspace, with their own
+// sample agents, requests and usage. Kept per browser; ?as=builder or
+// ?as=employee in a link chooses it, and a tour link (?tour) shows the admin.
+export type DemoRole = "admin" | "builder" | "employee";
+export const DEMO_ROLES: { id: DemoRole; label: string; who: string }[] = [
+  { id: "admin", label: "Admin", who: "Alex Morgan, platform admin" },
+  { id: "builder", label: "Builder", who: "Priya Shah, builds agents in procurement" },
+  { id: "employee", label: "Employee", who: "Casey Okafor, HR business partner" },
+];
+const ROLE_KEY = "posterra.demo.role";
+const isRole = (v: string | null): v is DemoRole => DEMO_ROLES.some((r) => r.id === v);
+
+// Read once, when the demo loads: the console rewrites the address (a tour
+// moves to its first page) before anyone asks who is signed in. Changing the
+// role reloads the page.
+function resolveRole(): DemoRole {
+  if (!DEMO_ONLY) return "admin";
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const asked = params.get("as");
+    const role = isRole(asked) ? asked : params.has("tour") ? "admin" : null;
+    if (role) {
+      window.localStorage.setItem(ROLE_KEY, role);
+      return role;
+    }
+    const kept = window.localStorage.getItem(ROLE_KEY);
+    return isRole(kept) ? kept : "admin";
+  } catch {
+    return "admin";
+  }
+}
+const ROLE = resolveRole();
+
+export function demoRole(): DemoRole {
+  return ROLE;
+}
+
+export function setDemoRole(role: DemoRole) {
+  if (!DEMO_ONLY) return;
+  try {
+    window.localStorage.setItem(ROLE_KEY, role);
+  } catch {
+    /* storage blocked: the address still says who */
+  }
+  // Every page reloads as the new person, starting where they would.
+  window.location.assign(role === "admin" ? "/home" : `/my-ai?as=${role}`);
+}

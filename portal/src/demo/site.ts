@@ -1,7 +1,9 @@
 // The public demo's answers for the two things a real install supplies: who is
-// signed in (a sample admin who sees every page) and the release notes, read
+// signed in (a sample admin who sees every page, or the builder or employee
+// the visitor chose to view as) and the release notes, read
 // from CHANGELOG.md at build time.
 import type { Me } from "../api";
+import { demoRole } from ".";
 
 const REPOSITORY = "https://github.com/capacityspclst/posterra";
 const RELEASE = /^##\s+\[?(Unreleased|\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)\]?(?:\s+-\s+(\d{4}-\d{2}-\d{2}))?(?:\s+·\s+(.+?))?\s*$/i;
@@ -72,7 +74,26 @@ export function releases() {
   return { current, repository: REPOSITORY, releases: all };
 }
 
+const PEOPLE = {
+  builder: { username: "priya.shah", name: "Priya Shah", roles: ["loom-builder"], is_builder: true },
+  employee: { username: "casey.okafor", name: "Casey Okafor", roles: [], is_builder: false },
+};
+
 export function me(): Me {
+  const role = demoRole();
+  if (role !== "admin") {
+    return {
+      ...PEOPLE[role],
+      is_admin: false,
+      is_compliance: false,
+      is_reviewer: false,
+      console_url: "",
+      studio_url: "#studio",
+      tools: [],
+      gateway_url: "https://gateway.acme.example",
+      version: current,
+    };
+  }
   return {
     username: "alex.morgan",
     name: "Alex Morgan",
