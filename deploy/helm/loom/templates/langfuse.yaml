@@ -257,7 +257,8 @@ spec:
           command: ["sh", "-ec"]
           args:
             - |
-              ch() { clickhouse-client --host {{ $ch }} --user langfuse --password "$CLICKHOUSE_PASSWORD" "$@"; }
+              # max_table_size_to_drop=0: ClickHouse refuses to drop a table over 50 GB unless told to.
+              ch() { clickhouse-client --host {{ $ch }} --user langfuse --password "$CLICKHOUSE_PASSWORD" --max_table_size_to_drop 0 "$@"; }
               for i in $(seq 1 60); do ch -q "SELECT 1" >/dev/null 2>&1 && break; echo "waiting for ClickHouse"; sleep 5; done
               ch -q "SELECT name, formatReadableSize(total_bytes) FROM system.tables WHERE database = 'system' AND name IN ({{ range $i, $t := $chLogs }}{{ if $i }}, {{ end }}'{{ $t }}'{{ end }}) FORMAT PrettyCompactNoEscapes"
               {{- range $chLogs }}
