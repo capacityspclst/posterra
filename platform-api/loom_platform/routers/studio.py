@@ -31,7 +31,11 @@ KEY = "studio.catalog"
 LOOM_PREFIX = "ext:loom:"
 
 # Approved by default: no raw model providers, no code execution, no file
-# system access, no third-party services that need their own keys.
+# system access, no third-party services that need their own keys, and
+# nothing that fetches web addresses: flows read text written by others, and
+# Studio pods can't open outside sites unless networkPolicy.studio.internet
+# is set. Admins can approve the URL component and the "Summarize a web
+# page" template on the Studio page once they allow that.
 DEFAULT_CATALOG: dict[str, list[str]] = {
     "components": [
         # Inputs and outputs
@@ -45,7 +49,6 @@ DEFAULT_CATALOG: dict[str, list[str]] = {
         "Memory",
         # Documents and data
         "File",
-        "URLComponent",
         "CSVtoData",
         "JSONtoData",
         # Text and data processing
@@ -97,7 +100,6 @@ DEFAULT_CATALOG: dict[str, list[str]] = {
         "ask_your_documents",
         "assistant_with_tools",
         "email_triage",
-        "summarize_a_web_page",
         "agent_team",
         "it_help_desk",
         "observable_chat_bot",

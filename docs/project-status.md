@@ -11,6 +11,17 @@
 - Next: verify GitHub controls, Cloudflare preview isolation and an isolated fork PR. Validate the container build and compare audited dependencies with the image inventory.
 - Pending decisions: secure reporting destination, GitHub administrative rules and approval to push or open a PR. Deployment, release and publication each require separate authorization.
 
+## December 16 release 0.7.1
+
+Branch `claude/release-0.7.1` from `main` at `ebcdbe0`, by Claude Code. `v0.7.0` was tagged on `809dded` on 2026-12-16 with the founder's approval; the image and chart are published, signed and pull without signing in. Scope, from the 0.7.1 row of [runs-itself.md](runs-itself.md):
+- **Studio network limits:** a NetworkPolicy that lets Langflow pods reach only Posterra's own services, DNS and the database, with settings for the internet and other addresses; the web page fetch component and its template leave the default Studio catalog. Upgrade notes for installs that use them.
+- **Posterra Code text:** the console's setup steps point to the published releases instead of asking an admin for the file.
+- **Install from the release (R2)** in CI, and the chart support it needs.
+- **Sizing (R4)**, measured on the CI install.
+- **Changelog** lines for #78 and #79, which merged without them, and the version bump.
+
+Expected paths: `deploy/helm/loom/{values.yaml,templates/networkpolicy.yaml,templates/*.yaml}`, `deploy/install.sh`, `.github/workflows/`, `platform-api/loom_platform/routers/studio.py`, `platform-api/tests/`, `portal/src/pages/CodingTools.tsx`, `docs/`, `CHANGELOG.md`, the version files, this file. Overlap: no open pull requests.
+
 ## December 15 plan: Posterra that runs itself
 
 Branch `claude/care-plan` from `main` at `4483ebc`, by Claude Code. From 2026-12-15 the founder moved all Posterra development to Claude Code; the Codex branches `codex/console-self-service` and `codex/overview-reports-first` were merged as #78 and #79, and no other work is in progress. Open overlap: PR #80 (`claude/demo-roles`, public demo only).

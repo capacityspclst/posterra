@@ -65,3 +65,23 @@ def test_csv_cells_that_look_like_formulas_are_neutralised():
     assert _cell('=HYPERLINK("http://x","y")') == '\'=HYPERLINK("http://x","y")'
     assert _cell("+1") == "'+1" and _cell("@SUM(A1)") == "'@SUM(A1)" and _cell("-2") == "'-2"
     assert _cell("Acme") == "Acme" and _cell(-2.5) == -2.5 and _cell("") == ""
+
+
+def test_default_studio_catalog_fetches_no_web_addresses():
+    """Flows read text written by others, so nothing approved by default may
+    fetch an address that text could choose. Admins approve these themselves,
+    together with networkPolicy.studio.internet."""
+    import json
+    from pathlib import Path
+
+    from loom_platform.routers.studio import DEFAULT_CATALOG
+
+    fetchers = {"URLComponent", "APIRequest", "WebSearch", "RSSReaderComponent", "SearchAPI", "Webhook"}
+    assert not fetchers & set(DEFAULT_CATALOG["components"])
+    flows = Path(__file__).resolve().parents[2] / "deploy/helm/loom/flows"
+    for template in DEFAULT_CATALOG["templates"]:
+        flow = json.loads((flows / f"{template.replace('_', '-')}.json").read_text())
+        types = {n["data"].get("type") for n in flow["data"]["nodes"] if "data" in n}
+        assert not fetchers & types, template
+        approved = set(DEFAULT_CATALOG["components"]) | {"note"}
+        assert {t for t in types if not t.startswith("ext:loom:")} <= approved, template

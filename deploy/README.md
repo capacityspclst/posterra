@@ -143,5 +143,10 @@ Ingress: k3s ships Traefik; on AKS use the application routing add-on or any con
 - **Studio catalog is global.** Approved components apply to everyone in Studio, admins included (ADR-0006).
 - **Realm changes after first start.** Keycloak imports the realm only when it does not exist. Later changes (for example enabling Entra ID) are made in the admin console or by re-importing; see the runbook.
 - **Model servers take calls only from the gateway.** A NetworkPolicy (`networkPolicy.enabled`, on by default) lets only the gateway, the Platform API and the metrics pipeline reach in-cluster Ollama and vLLM. It needs a CNI that enforces NetworkPolicy, and it can't cover model servers on the host: firewall those to the cluster. Egress control for the Connector Hub is still to come.
+- **Studio reaches only Posterra's own services.** A second NetworkPolicy (`networkPolicy.studio.enabled`, on by default) lets Studio (Langflow) pods connect only to the gateway, the Platform API, the Connector Hub, Keycloak, PostgreSQL, Langfuse, the OpenTelemetry Collector and DNS. Flows read text written by others, so nothing in a flow can reach other services in the cluster, the cloud metadata address or the internet. To allow more:
+  - `networkPolicy.studio.internet: true` opens public web sites on ports 80 and 443 (IPv4); private, shared, loopback and link-local addresses stay closed. Needed only if you approve a component that fetches web pages, such as **URL**.
+  - `networkPolicy.studio.extraEgress` takes more NetworkPolicy egress rules, for example an internal API's address range.
+  - With an external PostgreSQL, Studio may reach any address on the database port; `networkPolicy.studio.databaseCidr` narrows that to the server.
+  Connect SaaS systems through the Connector Hub instead (ADR-0008).
 - **Single namespace.** Phase 0 installs everything into one namespace; the namespace split in architecture §7.4 comes with the enterprise profile.
 - **Plain HTTP locally.** Fine for loopback-only `localtest.me`; turn on `global.tls` for anything shared.

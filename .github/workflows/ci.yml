@@ -179,6 +179,21 @@ jobs:
           # MCP clients need a Posterra sign-in.
           code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://connectors.loom.localtest.me/mcp)
           echo "mcp -> $code"; [ "$code" = "401" ]
+      - name: Studio reaches only Posterra's own services
+        run: |
+          # The step above shows Studio still reaches the Connector Hub. Here,
+          # Prometheus (another service in the release), the Kubernetes API and
+          # an outside address must not answer.
+          kubectl -n loom exec deploy/loom-langflow -c langflow -- python -c '
+          import httpx
+          for url in ["http://loom-prometheus:9090/-/ready", "https://kubernetes.default.svc/version", "https://1.1.1.1/"]:
+              try:
+                  httpx.get(url, timeout=5, verify=False)
+              except httpx.TransportError as e:
+                  print("closed:", url, type(e).__name__)
+              else:
+                  raise SystemExit(f"Studio reached {url}")
+          '
       - name: helm test (sign-in, builder, gateway, model call)
         run: helm test loom -n loom --timeout 15m
       - name: Telemetry reaches the collector and Prometheus

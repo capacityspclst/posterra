@@ -19,8 +19,15 @@ const TOOLS: [Tool, string][] = [
 interface Step {
   title: string;
   text?: string;
+  link?: { href: string; label: string };
   code?: string;
 }
+
+// The Posterra Code version this console offers: each version is its own
+// GitHub release (docs/runbooks/releasing.md). platform-api's
+// test_releases.py keeps it equal to clients/vscode/package.json.
+const POSTERRA_CODE_VERSION = "0.5.0";
+const POSTERRA_CODE_RELEASE = `https://github.com/capacityspclst/posterra/releases/tag/posterra-code-v${POSTERRA_CODE_VERSION}`;
 
 function steps(tool: Tool, d: Info, key: string, model: string): Step[] {
   const k = key || "<your key>";
@@ -32,7 +39,8 @@ function steps(tool: Tool, d: Info, key: string, model: string): Step[] {
       return [
         {
           title: "Install",
-          text: "Posterra Code is Posterra's own coding agent for VS Code. Ask your Posterra admin for posterra-code.vsix, then in VS Code open Extensions, click ⋯ and choose Install from VSIX.",
+          text: `Posterra Code is Posterra's own coding agent for VS Code. Download posterra-code-${POSTERRA_CODE_VERSION}.vsix, then in VS Code open Extensions, click ⋯ and choose Install from VSIX. If your organisation keeps its own copy, your Posterra admin will tell you where.`,
+          link: { href: POSTERRA_CODE_RELEASE, label: `Posterra Code ${POSTERRA_CODE_VERSION} download` },
         },
         {
           title: "Sign in",
@@ -261,6 +269,13 @@ export function CodingTools() {
           <li key={s.title}>
             <strong>{s.title}</strong>
             {s.text && <div className="small">{s.text}</div>}
+            {s.link && (
+              <div className="small">
+                <a href={s.link.href} target="_blank" rel="noreferrer">
+                  {s.link.label} ↗
+                </a>
+              </div>
+            )}
             {s.code && (
               <>
                 <pre className="result">{s.code}</pre>

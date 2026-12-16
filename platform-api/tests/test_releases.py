@@ -86,6 +86,14 @@ def test_versions_match_latest_release():
     assert found == dict.fromkeys(found, latest)
 
 
+def test_console_offers_the_current_posterra_code():
+    """The console's Coding tools page links this version's release; bump it with the extension."""
+    page = (ROOT / "portal/src/pages/CodingTools.tsx").read_text()
+    offered = re.search(r'POSTERRA_CODE_VERSION = "([^"]+)"', page)
+    extension = json.loads((ROOT / "clients/vscode/package.json").read_text())["version"]
+    assert offered and offered[1] == extension
+
+
 @pytest.fixture
 async def client(tmp_path):
     settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path}/api.db", auth_insecure_dev=True)

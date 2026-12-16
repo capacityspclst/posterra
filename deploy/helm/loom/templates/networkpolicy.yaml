@@ -31,3 +31,65 @@ spec:
         {{- toYaml . | nindent 8 }}
         {{- end }}
 {{- end }}
+{{- /*
+Studio (Langflow) runs flows that builders write, and those flows read text
+written by others (emails, documents, web pages). So Studio pods may only
+open connections to Posterra's own services (the gateway, the Platform API,
+the Connector Hub, sign-in, the database, tracing) and DNS. Everything else,
+including other services in the cluster, the cloud metadata address and the
+internet, needs a setting: networkPolicy.studio.internet for public web
+sites, networkPolicy.studio.extraEgress for anything else. SaaS systems are
+reached through the Connector Hub, never from Studio directly (ADR-0008).
+*/ -}}
+{{- if and .Values.networkPolicy.enabled .Values.networkPolicy.studio.enabled .Values.langflow.enabled }}
+{{- $np := .Values.networkPolicy.studio }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "loom.name" (dict "root" . "component" "langflow") }}-egress
+  labels:
+    {{- include "loom.labels" (dict "root" . "component" "langflow") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "loom.selectorLabels" (dict "root" . "component" "langflow") | nindent 6 }}
+  policyTypes: [Egress]
+  egress:
+    # Name lookups. Some clusters run their resolver outside kube-system
+    # (node-local caches), so the port is allowed to any address.
+    - ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+    # Posterra's own services in this release.
+    - to:
+        - podSelector:
+            matchExpressions:
+              - { key: app.kubernetes.io/instance, operator: In, values: [{{ .Release.Name | quote }}] }
+              - { key: app.kubernetes.io/component, operator: In, values: [litellm, platform-api, connectors, keycloak, postgres, langfuse-web, otel-collector] }
+    {{- if not .Values.postgres.enabled }}
+    # The managed PostgreSQL server, on its port only.
+    - to:
+        - ipBlock:
+            cidr: {{ $np.databaseCidr | default "0.0.0.0/0" | quote }}
+            {{- if not $np.databaseCidr }}
+            except: ["169.254.0.0/16"]
+            {{- end }}
+      ports:
+        - { protocol: TCP, port: {{ .Values.postgres.external.port }} }
+    {{- end }}
+    {{- if $np.internet }}
+    # Public web sites over IPv4, for components that fetch pages. Private,
+    # shared, loopback and link-local addresses (cloud metadata) stay closed.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16"]
+      ports:
+        - { protocol: TCP, port: 80 }
+        - { protocol: TCP, port: 443 }
+    {{- end }}
+    {{- with $np.extraEgress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- end }}

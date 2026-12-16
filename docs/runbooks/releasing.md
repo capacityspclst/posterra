@@ -59,7 +59,7 @@ Write the line for an admin, not a developer: what they can now do, and where. E
 
 Posterra Code, the VS Code extension in `clients/vscode`, has its own version and its own releases, separate from the platform's.
 
-1. **Bump the version** in `clients/vscode/package.json` and `package-lock.json` (`npm version 0.5.0 --no-git-tag-version` in `clients/vscode/`), with a line in `CHANGELOG.md`, and merge.
+1. **Bump the version** in `clients/vscode/package.json` and `package-lock.json` (`npm version 0.5.0 --no-git-tag-version` in `clients/vscode/`) and in `POSTERRA_CODE_VERSION` in `portal/src/pages/CodingTools.tsx`, whose download link developers follow (`test_releases.py` checks the two match), with a line in `CHANGELOG.md`, and merge. Push the tag soon after the merge: until then the console links a release that doesn't exist yet.
 2. **Get founder approval,** then tag the approved commit from `main`:
 
    ```bash

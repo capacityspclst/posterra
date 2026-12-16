@@ -295,6 +295,23 @@ networkPolicy:
   enabled: true
   extraModelClients: []
   #  - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: batch-jobs}}
+  # Studio (Langflow) pods may only reach Posterra's own services, DNS and
+  # the database. Flows read text written by others, so a flow steered by it
+  # can't reach other services in the cluster, the cloud metadata address or
+  # outside sites. Connect SaaS systems through the Connector Hub instead.
+  studio:
+    enabled: true
+    # true: Studio may also open public web sites (ports 80 and 443, IPv4).
+    # Needed only if you approve a component that fetches web pages.
+    internet: false
+    # With an external PostgreSQL (postgres.enabled=false), Studio may reach
+    # any address on the database port; set the server's address range here
+    # (for example 10.20.0.4/32) to allow only that.
+    databaseCidr: ""
+    # More NetworkPolicy egress rules, for example an internal API:
+    extraEgress: []
+    #  - to: [{ipBlock: {cidr: 10.30.0.0/24}}]
+    #    ports: [{protocol: TCP, port: 443}]
 
 platform:
   enabled: true

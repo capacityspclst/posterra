@@ -12,10 +12,28 @@ The Posterra Admin Console shows this history on its **Releases** page, and the 
 
 - **View as in the public demo.** The demo banner can show Posterra as the admin, a builder or an employee. Builders and employees see only My workspace, with their own sample agents and publishing requests (including approved and sent-back drafts), coding-tool access (none yet, or a request waiting in ServiceNow), and usage. Link with `?as=builder` or `?as=employee` ([docs/public-demo.md](docs/public-demo.md)).
 
+### Changed
+
+- **My workspace leads with your agents.** Builders start from **My agents** and **Create an agent**, are guided from an approved template and the Playground through submitting and publishing, and see review status and feedback next to each draft. Coding access and your own usage have their own pages, **Access & requests** and **My usage & privacy** (#78).
+- **Grouped admin navigation and an action-first Overview.** The sidebar groups admin pages (existing links still work). Overview opens with the most important thing to do, then **More metrics and reports**, open by default: keys, spend, model usage and production agent metrics (#78, #79).
+- **Posterra Code download.** The Posterra Code setup steps on **Access & requests** link the extension's published release instead of asking an admin for the file.
+- **Studio's default catalog fetches no web addresses.** The **URL** component and the **Summarize a web page** template are no longer approved in new installations. Admins can approve them on the Studio page after allowing Studio to reach the internet (see Upgrade notes).
+
 ### Fixed
 
 - Dates still to come, such as a key's expiry or its budget reset, showed as "just now". They now show the date.
 - The My workspace header lines up with the full-width page below it.
+
+### Security
+
+- **Studio reaches only Posterra's own services.** A new NetworkPolicy lets Studio (Langflow) pods connect only to the gateway, the Platform API, the Connector Hub, sign-in, the database, tracing and DNS. A flow can no longer reach other services in the cluster, the cloud metadata address or outside sites, whatever the text it reads asks for. `networkPolicy.studio.internet` opens public web sites; `networkPolicy.studio.extraEgress` opens other addresses ([deploy/README.md](deploy/README.md)).
+
+### Upgrade notes
+
+- **If Studio flows fetch web pages or call outside addresses,** set `networkPolicy.studio.internet=true` (public sites) or add rules to `networkPolicy.studio.extraEgress` before you upgrade. SaaS systems belong in the Connector Hub, which Studio can still reach.
+- **With an external PostgreSQL,** Studio may reach any address on the database port. Set `networkPolicy.studio.databaseCidr` to the server's address range to allow only that.
+- **If you saved your Studio catalog,** your saved list is kept, including the URL component if it was approved. Remove it on the Studio page unless you allowed Studio to reach the internet.
+- The policy needs a network plugin that enforces NetworkPolicy (k3s, Calico, Cilium, Azure CNI with network policy); elsewhere Kubernetes ignores it.
 
 ## 0.7.0 - 2026-12-14 · Posterra: coding agents, Posterra Code and skills
 
