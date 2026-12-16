@@ -174,6 +174,7 @@ temp="$(mktemp -d)"
 trap 'rm -rf "$temp"' EXIT
 if [[ "$target" == vm ]]; then
   auto_tls=1
+  "$root/deploy/apparmor/apply.sh" || fail 'Could not load the AppArmor profile for k3s pods.'
   if ! command -v k3s >/dev/null; then
     get_password
     info "Installing k3s $k3s_version. You may be asked for your Linux password."

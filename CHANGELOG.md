@@ -25,6 +25,7 @@ The Posterra Admin Console shows this history on its **Releases** page, and the 
 
 - Dates still to come, such as a key's expiry or its budget reset, showed as "just now". They now show the date.
 - The My workspace header lines up with the full-width page below it.
+- **Installing on one Linux VM works on newer Ubuntu kernels.** There, the AppArmor profile in current k3s releases blocks every signal between processes in a container, so PostgreSQL never started and the install timed out. The installer now loads a corrected profile on such hosts, the same fix containerd ships in 2.4.3 ([troubleshooting](docs/install/troubleshooting.md)).
 - **The guided installer works with Helm 4.** It stopped with `unknown flag: --all` when the machine had Helm 4 installed.
 - **ClickHouse no longer fills its disk with its own logs.** Left to its defaults, the ClickHouse that stores Langfuse traces kept its own profiling and server logs as tables with no expiry: on one idle install, 85 GiB in a day and several cores busy merging them. Posterra now turns those logs off, keeps the query and part logs for 30 days, and logs only warnings. Upgrading drops the old log tables.
 

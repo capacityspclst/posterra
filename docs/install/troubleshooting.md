@@ -27,6 +27,9 @@ Usually a pod can't start because of memory. Run `kubectl -n loom get pods` in a
 
 Running the script again is always safe. It continues where it stopped.
 
+**On one Linux VM, `loom-postgres-0` restarts and logs `could not signal for checkpoint: Permission denied`.**
+Newer Ubuntu kernels (`kernel.apparmor_restrict_unprivileged_unconfined=1`) stack AppArmor profiles, and the pod profile in current k3s releases then blocks every signal inside a container ([k3s#15079](https://github.com/k3s-io/k3s/issues/15079)). `sudo dmesg | grep DENIED` shows `operation="signal"` and `peer="cri-containerd.apparmor.d//&unconfined"`. The guided installer loads a corrected profile on such hosts (`deploy/apparmor/`). If k3s was installed another way, run `deploy/apparmor/apply.sh`, delete the PostgreSQL volume of the failed first install, and run the installer again. On AKS and EKS, the node image's container runtime decides this; ask your cloud team if you see the same denial.
+
 **`The cluster cannot reach Ollama at host.k3d.internal:11434`.**
 On Linux, Ollama listens on localhost only. Follow [step 3 of the laptop guide](local.md#step-3-make-ollama-reachable-from-the-cluster-linux-only).
 
