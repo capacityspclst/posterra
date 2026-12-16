@@ -113,6 +113,10 @@ spec:
             - --email-domain=*
             - --scope=openid email profile
             - --code-challenge-method=S256
+            {{- if $.Values.global.tls.caSecret }}
+            - --provider-ca-file=/etc/loom-ca/ca.crt
+            - --use-system-trust-store=true
+            {{- end }}
             - --reverse-proxy=true
             - --skip-provider-button=true
             - --pass-access-token=true
@@ -143,6 +147,14 @@ spec:
             periodSeconds: 20
           resources:
             {{- toYaml $.Values.oauth2Proxy.resources | nindent 12 }}
+          {{- with include "loom.caMount" $ }}
+          volumeMounts:
+            {{- . | nindent 12 }}
+          {{- end }}
+      {{- with include "loom.caVolume" $ }}
+      volumes:
+        {{- . | nindent 8 }}
+      {{- end }}
 ---
 {{ include "loom.ingress" (dict "root" $ "name" $app.host "service" $name "port" 4180) }}
 {{- end }}

@@ -6,6 +6,24 @@
 {{- $s3 := include "loom.name" (dict "root" . "component" "s3") }}
 {{- $s3Endpoint := ternary (printf "http://%s:8333" $s3) $lf.s3.external.endpoint $lf.s3.enabled }}
 {{- /* ------------------------------ ClickHouse ------------------------------ */}}
+{{- /*
+ClickHouse holds Langfuse's traces. Left to its defaults it also keeps its own
+profiling and server logs as tables with no expiry (trace_log, text_log,
+metric_log, ...): tens of GiB a day and several busy cores merging them, on an
+install nobody is using. Posterra keeps only the query and part logs, with an
+expiry (query_log keeps the image's 30 days), and logs warnings to a capped file.
+*/}}
+{{- $chLogs := list "trace_log" "text_log" "metric_log" "asynchronous_metric_log" "query_metric_log" "processors_profile_log" "opentelemetry_span_log" "query_thread_log" "query_views_log" "asynchronous_insert_log" "blob_storage_log" "iceberg_metadata_log" "error_log" "latency_log" }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $ch }}-config
+  labels:
+    {{- include "loom.labels" (dict "root" . "component" "clickhouse") | nindent 4 }}
+data:
+  posterra.xml: |
+    {{- include "loom.clickhouseConfig" $chLogs | nindent 4 }}
+---
 apiVersion: v1
 kind: Service
 metadata:
@@ -35,6 +53,8 @@ spec:
     metadata:
       labels:
         {{- include "loom.selectorLabels" (dict "root" . "component" "clickhouse") | nindent 8 }}
+      annotations:
+        checksum/config: {{ include "loom.clickhouseConfig" $chLogs | sha256sum }}
     spec:
       {{- include "loom.podSecurity" . | nindent 6 }}
       securityContext:
@@ -65,9 +85,13 @@ spec:
           volumeMounts:
             - { name: data, mountPath: /var/lib/clickhouse }
             - { name: logs, mountPath: /var/log/clickhouse-server }
+            - { name: config, mountPath: /etc/clickhouse-server/config.d/posterra.xml, subPath: posterra.xml, readOnly: true }
       volumes:
         - name: logs
           emptyDir: {}
+        - name: config
+          configMap:
+            name: {{ $ch }}-config
   volumeClaimTemplates:
     - metadata:
         name: data
@@ -201,6 +225,54 @@ spec:
             requests: { cpu: 10m, memory: 64Mi }
             limits: { memory: 256Mi }
 {{- end }}
+---
+{{- /* Installs from before 0.7.1 still hold the log tables ClickHouse no longer writes: free that disk. */}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $ch }}-drop-old-logs
+  labels:
+    {{- include "loom.labels" (dict "root" . "component" "clickhouse") | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-upgrade
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 3
+  ttlSecondsAfterFinished: 600
+  template:
+    spec:
+      restartPolicy: OnFailure
+      {{- include "loom.podSecurity" . | nindent 6 }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+      containers:
+        - name: drop-old-logs
+          image: {{ include "loom.image" $lf.clickhouse.image }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          command: ["sh", "-ec"]
+          args:
+            - |
+              # max_table_size_to_drop=0: ClickHouse refuses to drop a table over 50 GB unless told to.
+              ch() { clickhouse-client --host {{ $ch }} --user langfuse --password "$CLICKHOUSE_PASSWORD" --max_table_size_to_drop 0 "$@"; }
+              for i in $(seq 1 60); do ch -q "SELECT 1" >/dev/null 2>&1 && break; echo "waiting for ClickHouse"; sleep 5; done
+              ch -q "SELECT name, formatReadableSize(total_bytes) FROM system.tables WHERE database = 'system' AND name IN ({{ range $i, $t := $chLogs }}{{ if $i }}, {{ end }}'{{ $t }}'{{ end }}) FORMAT PrettyCompactNoEscapes"
+              {{- range $chLogs }}
+              ch -q "DROP TABLE IF EXISTS system.{{ . }} SYNC"
+              {{- end }}
+              # part_log gained an expiry: ClickHouse keeps the old table as part_log_0.
+              ch -q "DROP TABLE IF EXISTS system.part_log_0 SYNC"
+          env:
+            - name: HOME
+              value: /tmp
+            {{- include "loom.secretEnv" (dict "root" . "name" "CLICKHOUSE_PASSWORD" "key" "clickhouse-password") | nindent 12 }}
+          resources:
+            requests: { cpu: 10m, memory: 64Mi }
+            limits: { memory: 512Mi }
 {{- /* ------------------------------ Langfuse web ------------------------------ */}}
 ---
 apiVersion: v1
@@ -280,6 +352,10 @@ spec:
             - name: AUTH_KEYCLOAK_ALLOW_ACCOUNT_LINKING
               value: "true"
             {{- end }}
+            {{- if .Values.global.tls.caSecret }}
+            - name: NODE_EXTRA_CA_CERTS
+              value: /etc/loom-ca/ca.crt
+            {{- end }}
           ports:
             - { name: http, containerPort: 3000 }
           startupProbe:
@@ -295,6 +371,14 @@ spec:
             timeoutSeconds: 5
           resources:
             {{- toYaml $lf.resources | nindent 12 }}
+          {{- with include "loom.caMount" . }}
+          volumeMounts:
+            {{- . | nindent 12 }}
+          {{- end }}
+      {{- with include "loom.caVolume" . }}
+      volumes:
+        {{- . | nindent 8 }}
+      {{- end }}
 ---
 apiVersion: apps/v1
 kind: Deployment

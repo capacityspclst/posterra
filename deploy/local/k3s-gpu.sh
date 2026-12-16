@@ -24,6 +24,7 @@ command -v nvidia-smi >/dev/null 2>&1 || die "nvidia-smi not found: this script 
 command -v nvidia-container-runtime >/dev/null 2>&1 \
   || die "NVIDIA Container Toolkit not found (DGX OS ships it). Install: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html"
 
+"$(dirname "${BASH_SOURCE[0]}")/../apparmor/apply.sh"
 if command -v k3s >/dev/null 2>&1; then
   info "k3s already installed ($(k3s --version | head -1))"
 else

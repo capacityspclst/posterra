@@ -21,6 +21,11 @@ global:
     enabled: false
     # Existing TLS secret (for example issued by cert-manager) used by every Ingress.
     secretName: ""
+    # If your organisation's own certificate authority issued that certificate:
+    # a Secret in the namespace with the authority's certificate as ca.crt.
+    # The sign-in proxies and Langfuse call the sign-in address over HTTPS from
+    # inside the cluster, and trust this authority as well as the public ones.
+    caSecret: ""
   imagePullSecrets: []
   storageClass: ""   # empty = cluster default StorageClass
 
@@ -295,6 +300,23 @@ networkPolicy:
   enabled: true
   extraModelClients: []
   #  - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: batch-jobs}}
+  # Studio (Langflow) pods may only reach Posterra's own services, DNS and
+  # the database. Flows read text written by others, so a flow steered by it
+  # can't reach other services in the cluster, the cloud metadata address or
+  # outside sites. Connect SaaS systems through the Connector Hub instead.
+  studio:
+    enabled: true
+    # true: Studio may also open public web sites (ports 80 and 443, IPv4).
+    # Needed only if you approve a component that fetches web pages.
+    internet: false
+    # With an external PostgreSQL (postgres.enabled=false), Studio may reach
+    # any address on the database port; set the server's address range here
+    # (for example 10.20.0.4/32) to allow only that.
+    databaseCidr: ""
+    # More NetworkPolicy egress rules, for example an internal API:
+    extraEgress: []
+    #  - to: [{ipBlock: {cidr: 10.30.0.0/24}}]
+    #    ports: [{protocol: TCP, port: 443}]
 
 platform:
   enabled: true
@@ -303,7 +325,7 @@ platform:
   # the checkout instead and loads it into the cluster under the same name.
   image:
     repository: ghcr.io/capacityspclst/posterra/platform-api
-    tag: "0.7.0"
+    tag: "0.7.1"
     pullPolicy: IfNotPresent
     # Set by bootstrap.sh to the ID of the image it just built. A rebuild keeps
     # the tag, so this pod annotation is what makes helm roll the pods onto it.

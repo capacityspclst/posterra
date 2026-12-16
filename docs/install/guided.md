@@ -34,7 +34,7 @@ Connect to the EKS cluster, then [run the installer](#run-the-installer) and cho
 
 ### Before you start
 
-Use a dedicated Linux VM with systemd, sudo access, and a stable public IP address. Have a domain you can edit and allow inbound TCP ports 80 and 443 so the installer can obtain and renew a certificate. Ask your infrastructure team for sizing and persistent disk capacity using the [deployment reference](../../deploy/README.md).
+Use a dedicated Linux VM with systemd, sudo access, and a stable public IP address: at least 4 vCPU, 16 GB of memory and a 100 GB disk ([sizing](sizing.md)). Have a domain you can edit and allow inbound TCP ports 80 and 443 so the installer can obtain and renew a certificate. Ask your infrastructure team for sizing and persistent disk capacity using the [deployment reference](../../deploy/README.md).
 
 Open a terminal on the VM. The VM needs Bash, curl, Python 3, and standard Linux archive tools. The installer sets up k3s, uses its Kubernetes client if needed, downloads Helm if needed, and configures HTTPS with Let’s Encrypt. It asks for an email address for certificate notices. If you already have a wildcard certificate, your infrastructure team can put it in a Kubernetes TLS Secret instead.
 
@@ -73,6 +73,7 @@ Supply the initial password through a protected one-line file identified by `POS
 | `POSTERRA_INGRESS_CLASS` | Shared IngressClass for AKS or EKS if the installer can’t select it unambiguously. |
 | `POSTERRA_STORAGE_CLASS` | StorageClass when the cluster has no single default. |
 | `POSTERRA_TLS_SECRET` | Kubernetes TLS Secret. Defaults to `loom-tls`. |
+| `POSTERRA_TLS_CA_SECRET` | If your organisation's own certificate authority issued the TLS certificate: a Secret in the namespace with that authority's certificate as `ca.crt`. Posterra's sign-in proxies and Langfuse trust it when they call the sign-in address. |
 | `POSTERRA_IMAGE_REPOSITORY`, `POSTERRA_IMAGE_TAG` | Compatible prebuilt image from a registry your cluster can pull from. The tag defaults to the chart’s app version. |
 | `POSTERRA_INSTALL_TIMEOUT` | Time to wait for Helm. Defaults to `20m`. |
 

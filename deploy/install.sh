@@ -10,6 +10,7 @@ namespace="${POSTERRA_NAMESPACE:-loom}"
 release=loom
 password_secret=loom-initial-admin
 tls_secret="${POSTERRA_TLS_SECRET:-loom-tls}"
+ca_secret="${POSTERRA_TLS_CA_SECRET:-}"
 k3s_version=v1.33.13+k3s1
 cert_manager_version=v1.19.6
 helm_version=v3.19.0
@@ -91,20 +92,21 @@ fi
 
 domain="$(required_input "${POSTERRA_DOMAIN:-}" 'Posterra domain, for example posterra.example.com')"
 endpoint="$(required_input "${POSTERRA_ENDPOINT:-}" 'Public IP address or DNS name of the VM or shared ingress')"
-record_type="$(python3 - "$domain" "$endpoint" "$namespace" "$tls_secret" <<'PY'
+record_type="$(python3 - "$domain" "$endpoint" "$namespace" "$tls_secret,$ca_secret" <<'PY'
 import ipaddress
 import re
 import sys
 
-domain, endpoint, namespace, secret = sys.argv[1:]
+domain, endpoint, namespace, secrets = sys.argv[1:]
 label = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
 dns_name = rf"{label}(?:\.{label})+"
 if len(domain) > 240 or not re.fullmatch(dns_name, domain):
     sys.exit("Enter a domain name without https://, a port, or a trailing dot.")
-if not re.fullmatch(label, namespace) or len(secret) > 253 or not all(
-    re.fullmatch(label, part) for part in secret.split(".")
+if not re.fullmatch(label, namespace) or not all(
+    len(name) <= 253 and all(re.fullmatch(label, part) for part in name.split("."))
+    for name in secrets.split(",") if name
 ):
-    sys.exit("The namespace or TLS Secret name is invalid.")
+    sys.exit("The namespace, TLS Secret or certificate authority Secret name is invalid.")
 try:
     address = ipaddress.ip_address(endpoint)
 except ValueError:
@@ -172,6 +174,7 @@ temp="$(mktemp -d)"
 trap 'rm -rf "$temp"' EXIT
 if [[ "$target" == vm ]]; then
   auto_tls=1
+  "$root/deploy/apparmor/apply.sh" || fail 'Could not load the AppArmor profile for k3s pods.'
   if ! command -v k3s >/dev/null; then
     get_password
     info "Installing k3s $k3s_version. You may be asked for your Linux password."
@@ -255,7 +258,9 @@ print(sum(i["metadata"].get("annotations", {}).get("storageclass.kubernetes.io/i
 fi
 
 # A release created by the guided installer retains its initial password on retry.
-installed="$("${hel[@]}" list -n "$namespace" --all --filter "^$release$" -q)"
+# helm status finds the release in any state, with Helm 3 and Helm 4.
+installed=''
+if "${hel[@]}" status "$release" -n "$namespace" >/dev/null 2>&1; then installed="$release"; fi
 if [[ "$installed" == "$release" ]]; then
   state="$("${hel[@]}" get values "$release" -n "$namespace" -o json | python3 -c '
 import json, sys
@@ -329,6 +334,10 @@ MANIFEST
 fi
 [[ "$("${kube[@]}" -n "$namespace" get secret "$tls_secret" --ignore-not-found -o jsonpath='{.type}')" == kubernetes.io/tls ]] ||
   fail "Ask your cloud team to provide a TLS certificate for *.$domain as Secret $tls_secret in namespace $namespace, then retry."
+if [[ -n "$ca_secret" ]]; then
+  [[ -n "$("${kube[@]}" -n "$namespace" get secret "$ca_secret" --ignore-not-found -o jsonpath='{.data.ca\.crt}')" ]] ||
+    fail "Secret $ca_secret in namespace $namespace needs the certificate authority's certificate as ca.crt."
+fi
 
 if [[ "$target" == vm ]]; then
   # In-cluster callers use the HTTPS issuer name without taking a round trip
@@ -342,7 +351,7 @@ fi
 
 info 'Installing Posterra. The cluster will pull the release images.'
 "${hel[@]}" upgrade --install "$release" "$chart" -n "$namespace" --wait --timeout "$timeout" \
-  --set-string "global.baseDomain=$domain,global.tls.secretName=$tls_secret,global.storageClass=$storage_class" \
+  --set-string "global.baseDomain=$domain,global.tls.secretName=$tls_secret,global.tls.caSecret=$ca_secret,global.storageClass=$storage_class" \
   --set-string "platform.image.repository=$image_repository,platform.image.tag=$image_tag" \
   --set-string "ingress.className=$ingress_class,keycloak.users.admin.bootstrapPasswordSecret=$password_secret" \
   --set global.tls.enabled=true,models.ollama.mode=disabled,models.vllm.mode=disabled,smokeTest.chatCompletion=false ||

@@ -11,6 +11,21 @@
 - Next: verify GitHub controls, Cloudflare preview isolation and an isolated fork PR. Validate the container build and compare audited dependencies with the image inventory.
 - Pending decisions: secure reporting destination, GitHub administrative rules and approval to push or open a PR. Deployment, release and publication each require separate authorization.
 
+## December 16 release 0.7.1
+
+Branch `claude/release-0.7.1` from `main` at `ebcdbe0`, by Claude Code. `v0.7.0` was tagged on `809dded` on 2026-12-16 with the founder's approval; the image and chart are published, signed and pull without signing in. Scope, from the 0.7.1 row of [runs-itself.md](runs-itself.md):
+- **Studio network limits:** a NetworkPolicy that lets Langflow pods reach only Posterra's own services, DNS and the database, with settings for the internet and other addresses; the web page fetch component and its template leave the default Studio catalog. Upgrade notes for installs that use them.
+- **Posterra Code text:** the console's setup steps point to the published releases instead of asking an admin for the file.
+- **Install from the release (R2)** in CI, and the chart support it needs.
+- **Sizing (R4)**, measured on the CI install.
+- **Changelog** lines for #78 and #79, which merged without them, and the version bump.
+
+Expected paths: `deploy/helm/loom/{values.yaml,templates/networkpolicy.yaml,templates/*.yaml}`, `deploy/install.sh`, `.github/workflows/`, `platform-api/loom_platform/routers/studio.py`, `platform-api/tests/`, `portal/src/pages/CodingTools.tsx`, `docs/`, `CHANGELOG.md`, the version files, this file. Overlap: no open pull requests.
+
+Found and fixed on the way: ClickHouse kept its own logs with no expiry (85 GiB in a day and ~7.5 busy cores on the founder's Spark install; the founder approved dropping them there on 2026-12-16), the guided installer failed with Helm 4 (`helm list --all`), and on kernels with `apparmor_restrict_unprivileged_unconfined=1` k3s's pod AppArmor profile denies every signal inside a container, so PostgreSQL never started on one Linux VM (k3s-io/k3s#15079; `deploy/apparmor/` carries containerd 2.4.3's fixed profile until the pinned k3s ships it). The install test also needed `global.tls.caSecret`, which customers with an internal certificate authority need too.
+
+Validation: Platform API 226 passed, 1 skipped; ruff clean; `helm lint` for every profile and kubeconform (379 resources valid); shellcheck and actionlint clean; console and demo builds. The Studio egress policy was checked on k3s with probe pods (allowed and denied destinations, with and without `internet`) and from the real Langflow pod in CI's k3d job. ClickHouse's new settings and the cleanup job were checked on 25.8 in Docker with an upgrade from default settings (data kept). The install test passed on PR #82 (run 49847988952): install in 2 min 40 s, the installer's checks, a sign-in as `loom-admin` reporting the branch's version, and the measured size now in [sizing.md](install/sizing.md). Pending: the install test on the `v0.7.1` tag after release. The founder reviews and merges the pull request.
+
 ## December 15 plan: Posterra that runs itself
 
 Branch `claude/care-plan` from `main` at `4483ebc`, by Claude Code. From 2026-12-15 the founder moved all Posterra development to Claude Code; the Codex branches `codex/console-self-service` and `codex/overview-reports-first` were merged as #78 and #79, and no other work is in progress. Open overlap: PR #80 (`claude/demo-roles`, public demo only).

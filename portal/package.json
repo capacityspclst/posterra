@@ -2,7 +2,7 @@
   "name": "loom-portal",
   "private": true,
   "license": "Apache-2.0",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "Posterra web UI. Phase 1: the Posterra Admin Console.",
   "type": "module",
   "scripts": {
