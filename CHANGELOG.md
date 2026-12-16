@@ -8,30 +8,35 @@ The Posterra Admin Console shows this history on its **Releases** page, and the 
 
 ## Unreleased
 
+## 0.7.1 - 2026-12-16 · Safer Studio, installs tested before release
+
+Studio flows can reach only Posterra's own services, every release is now installed on a fresh VM and signed in to before it is announced, and the guided installer works on newer Ubuntu kernels and with Helm 4. ClickHouse stops filling its disk with its own logs, Posterra trusts your organisation's certificate authority, and builders get a workspace that leads with their agents. Server sizing is published in [docs/install/sizing.md](docs/install/sizing.md).
+
 ### Added
 
-- **Your organisation's own certificate authority.** If your TLS certificate comes from an internal authority, give its certificate to Posterra as a Secret (`POSTERRA_TLS_CA_SECRET` for the installer, `global.tls.caSecret` in the chart). The sign-in proxies and Langfuse trust it when they call the sign-in address, as well as the public authorities. Before, the sign-in proxies couldn't start with such a certificate ([docs/install/guided.md](docs/install/guided.md)).
-- **Every release is installed before it's announced.** After a release is published, CI installs it on a fresh Linux VM with the guided installer, from the release's own files and published image, runs the service checks, signs in as `loom-admin` and records the size of the install.
-- **View as in the public demo.** The demo banner can show Posterra as the admin, a builder or an employee. Builders and employees see only My workspace, with their own sample agents and publishing requests (including approved and sent-back drafts), coding-tool access (none yet, or a request waiting in ServiceNow), and usage. Link with `?as=builder` or `?as=employee` ([docs/public-demo.md](docs/public-demo.md)).
+- **Your organisation's own certificate authority.** If your TLS certificate comes from an internal authority, give its certificate to Posterra as a Secret (`POSTERRA_TLS_CA_SECRET` for the installer, `global.tls.caSecret` in the chart). The sign-in proxies and Langfuse trust it when they call the sign-in address, as well as the public authorities. Before, the sign-in proxies couldn't start with such a certificate ([docs/install/guided.md](docs/install/guided.md)). (#82)
+- **Every release is installed before it's announced.** After a release is published, CI installs it on a fresh Linux VM with the guided installer, from the release's own files and published image, runs the service checks, signs in as `loom-admin` and records the size of the install. (#82)
+- **Server sizing.** What a fresh install uses, measured on the install test's VM, and the machine sizes we recommend for a pilot, a department and a larger organisation ([docs/install/sizing.md](docs/install/sizing.md)) (#82).
+- **View as in the public demo.** The demo banner can show Posterra as the admin, a builder or an employee. Builders and employees see only My workspace, with their own sample agents and publishing requests (including approved and sent-back drafts), coding-tool access (none yet, or a request waiting in ServiceNow), and usage. Link with `?as=builder` or `?as=employee` ([docs/public-demo.md](docs/public-demo.md)). (#80)
 
 ### Changed
 
 - **My workspace leads with your agents.** Builders start from **My agents** and **Create an agent**, are guided from an approved template and the Playground through submitting and publishing, and see review status and feedback next to each draft. Coding access and your own usage have their own pages, **Access & requests** and **My usage & privacy** (#78).
 - **Grouped admin navigation and an action-first Overview.** The sidebar groups admin pages (existing links still work). Overview opens with the most important thing to do, then **More metrics and reports**, open by default: keys, spend, model usage and production agent metrics (#78, #79).
-- **Posterra Code download.** The Posterra Code setup steps on **Access & requests** link the extension's published release instead of asking an admin for the file.
-- **Studio's default catalog fetches no web addresses.** The **URL** component and the **Summarize a web page** template are no longer approved in new installations. Admins can approve them on the Studio page after allowing Studio to reach the internet (see Upgrade notes).
+- **Posterra Code download.** The Posterra Code setup steps on **Access & requests** link the extension's published release instead of asking an admin for the file. (#82)
+- **Studio's default catalog fetches no web addresses.** The **URL** component and the **Summarize a web page** template are no longer approved in new installations. Admins can approve them on the Studio page after allowing Studio to reach the internet (see Upgrade notes). (#82)
 
 ### Fixed
 
-- Dates still to come, such as a key's expiry or its budget reset, showed as "just now". They now show the date.
-- The My workspace header lines up with the full-width page below it.
-- **Installing on one Linux VM works on newer Ubuntu kernels.** There, the AppArmor profile in current k3s releases blocks every signal between processes in a container, so PostgreSQL never started and the install timed out. The installer now loads a corrected profile on such hosts, the same fix containerd ships in 2.4.3 ([troubleshooting](docs/install/troubleshooting.md)).
-- **The guided installer works with Helm 4.** It stopped with `unknown flag: --all` when the machine had Helm 4 installed.
-- **ClickHouse no longer fills its disk with its own logs.** Left to its defaults, the ClickHouse that stores Langfuse traces kept its own profiling and server logs as tables with no expiry: on one idle install, 85 GiB in a day and several cores busy merging them. Posterra now turns those logs off, keeps the query and part logs for 30 days, and logs only warnings. Upgrading drops the old log tables.
+- Dates still to come, such as a key's expiry or its budget reset, showed as "just now". They now show the date. (#80)
+- The My workspace header lines up with the full-width page below it. (#80)
+- **Installing on one Linux VM works on newer Ubuntu kernels.** There, the AppArmor profile in current k3s releases blocks every signal between processes in a container, so PostgreSQL never started and the install timed out. The installer now loads a corrected profile on such hosts, the same fix containerd ships in 2.4.3 ([troubleshooting](docs/install/troubleshooting.md)). (#82)
+- **The guided installer works with Helm 4.** It stopped with `unknown flag: --all` when the machine had Helm 4 installed. (#82)
+- **ClickHouse no longer fills its disk with its own logs.** Left to its defaults, the ClickHouse that stores Langfuse traces kept its own profiling and server logs as tables with no expiry: on one idle install, 85 GiB in a day and several cores busy merging them. Posterra now turns those logs off, keeps the query and part logs for 30 days, and logs only warnings. Upgrading drops the old log tables. (#82)
 
 ### Security
 
-- **Studio reaches only Posterra's own services.** A new NetworkPolicy lets Studio (Langflow) pods connect only to the gateway, the Platform API, the Connector Hub, sign-in, the database, tracing and DNS. A flow can no longer reach other services in the cluster, the cloud metadata address or outside sites, whatever the text it reads asks for. `networkPolicy.studio.internet` opens public web sites; `networkPolicy.studio.extraEgress` opens other addresses ([deploy/README.md](deploy/README.md)).
+- **Studio reaches only Posterra's own services.** A new NetworkPolicy lets Studio (Langflow) pods connect only to the gateway, the Platform API, the Connector Hub, sign-in, the database, tracing and DNS. A flow can no longer reach other services in the cluster, the cloud metadata address or outside sites, whatever the text it reads asks for. `networkPolicy.studio.internet` opens public web sites; `networkPolicy.studio.extraEgress` opens other addresses ([deploy/README.md](deploy/README.md)). (#82)
 
 ### Upgrade notes
 

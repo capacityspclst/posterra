@@ -1,6 +1,6 @@
 # Posterra Platform API with the Posterra Admin Console built in.
 # Build from the repository root:
-#   docker build -f platform-api/Dockerfile -t ghcr.io/capacityspclst/posterra/platform-api:0.7.0 .
+#   docker build -f platform-api/Dockerfile -t ghcr.io/capacityspclst/posterra/platform-api:0.7.1 .
 
 FROM docker.io/library/node:22.21.1-alpine AS console
 WORKDIR /src

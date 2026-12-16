@@ -1,6 +1,6 @@
 [project]
 name = "loom-platform-api"
-version = "0.7.0"
+version = "0.7.1"
 description = "Posterra control plane: admin adapters, desired state, audit log and agent publishing"
 requires-python = ">=3.12"
 license = { text = "Apache-2.0" }
