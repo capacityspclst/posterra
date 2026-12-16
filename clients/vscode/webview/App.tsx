@@ -161,11 +161,11 @@ function Welcome({ state }: { state: PanelState }) {
       <p className="muted small">
         {state.locked ? (
           <>
-            You need your organisation's gateway address and a coding-tools key. Request the key on <strong>My AI</strong> in Posterra.
+            You need your organisation's gateway address and a coding-tools key. Request the key in Posterra under <strong>My workspace › Access &amp; requests</strong>.
           </>
         ) : (
           <>
-            For your organisation's Posterra, you need its gateway address and a coding-tools key from <strong>My AI</strong>. A key of your own
+            For your organisation's Posterra, you need its gateway address and a coding-tools key from <strong>My workspace › Access &amp; requests</strong>. A key of your own
             stays in VS Code's secret storage and goes only to its provider.
           </>
         )}

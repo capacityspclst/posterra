@@ -357,13 +357,14 @@ platform:
     budgetDuration: 30d
     tpm: 0
     rpm: 0
-  # Groups that can open the console for their own My AI page (their use,
-  # limits and keys, and requesting a key for their coding tools). Every
+  # Groups that can open the console's My workspace (their agents, their use,
+  # limits and keys, requesting a key for their coding tools, and Skills). Every
   # other console page stays admin-only.
   selfServiceGroups: [loom-builders]
-  # Coding-tools keys (docs/coding-tools.md). Developers request a key on My
-  # AI; only a platform admin approves it, on the Keys page, and can change its
-  # models and budget later without a new key. These are what a request offers
+  # Coding-tools keys (docs/coding-tools.md). Developers request a key in My
+  # workspace (Access & requests); only a platform admin approves it, on
+  # Approvals, and can change its models and budget later (Gateway, Keys)
+  # without a new key. These are what a request offers
   # and what approving starts from: the aliases (those that exist), a budget in
   # US dollars per budgetDuration (0 = none), the key's lifetime in days, and
   # the days the developer has to collect an approved key.

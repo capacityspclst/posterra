@@ -490,7 +490,7 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
     if (!(await this.allowHttp(url, "your key"))) return;
     const key = await vscode.window.showInputBox({
       title: "Sign in to Posterra (2 of 2)",
-      prompt: "Your Posterra coding-tools key. Request one on My AI in Posterra. It's kept in VS Code's secret storage.",
+      prompt: "Your Posterra coding-tools key. Request one in Posterra under My workspace, Access & requests. It's kept in VS Code's secret storage.",
       placeHolder: "sk-…",
       password: true,
       ignoreFocusOut: true,

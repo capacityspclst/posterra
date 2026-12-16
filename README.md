@@ -15,7 +15,7 @@
 
 <p align="center">
   <b>Build AI agents without code, and see, price and govern every AI call your organisation makes.</b><br>
-  A themed, locked-down agent builder, one AI gateway, and a control plane for policy, cost, inventory and compliance, all on open source and all in one Helm chart.
+  A themed, locked-down agent builder, one AI gateway, governed coding agents, and a control plane for policy, cost, inventory and compliance, all on open source and all in one Helm chart.
 </p>
 
 <p align="center">
@@ -23,6 +23,7 @@
   <a href="#-what-you-get">Features</a> ·
   <a href="#-a-look-inside">Screenshots</a> ·
   <a href="#-architecture">Architecture</a> ·
+  <a href="https://demo.thebayesgroup.com">Live demo</a> ·
   <a href="#-documentation">Docs</a> ·
   <a href="CHANGELOG.md">Changelog</a>
 </p>
@@ -44,6 +45,8 @@ Most organisations already use AI in dozens of places: sanctioned chatbots, shad
 - Approved components, templates and connectors only
 - One gateway key per agent; models switch behind the scenes
 - Run on local open models, or frontier models when allowed
+- Coding agents in VS Code with **Posterra Code**, or Cline, Continue, Cursor and Claude Code, all on one Posterra key
+- **My workspace**: your agents, publishing requests, keys and your own usage in one place
 
 </td>
 <td width="50%" valign="top">
@@ -51,7 +54,8 @@ Most organisations already use AI in dozens of places: sanctioned chatbots, shad
 ### 🛡️ For IT, security and finance
 - Every AI app, agent and call in one inventory
 - Rego policies that block or redact **before** the model sees a prompt
-- One ledger of every AI cost, charged back to cost centres
+- One ledger of every AI cost, charged back to cost centres, with budgets and forecasts
+- Approvals before any agent, key or skill goes live
 - Compliance evidence packs from runtime records, not spreadsheets
 
 </td>
@@ -71,6 +75,12 @@ Most organisations already use AI in dozens of places: sanctioned chatbots, shad
 
 **[Connector Hub](docs/connectors/README.md)**: Entra ID, ServiceNow, Workday, Salesforce, any REST API or MCP server, as governed tools.
 
+**[Posterra Code](docs/posterra-code.md)**: Posterra's own coding agent for VS Code. One Posterra key, the organisation's models, rules, skills and budget, and no provider keys on laptops.
+
+**[Coding agents API](docs/ide-api.md)**: setup, model roles and action checks for any coding agent, including Claude Code hooks.
+
+**[Skills](docs/posterra-code.md#for-platform-admins)**: reviewed instructions for coding agents, shared by group, with guidance levels for newcomers.
+
 </td>
 <td width="33%" valign="top">
 
@@ -80,6 +90,10 @@ Most organisations already use AI in dozens of places: sanctioned chatbots, shad
 **[AI usage](docs/ai-usage.md)**: spend across OpenAI, Anthropic, other gateways and CSV exports, next to Posterra's own.
 
 **[AI ledger](docs/ai-ledger.md)**: one monthly bill with chargeback, GPU cost per token, seats, and FOCUS export.
+
+**[Value](docs/value.md)**: what the spend bought, by use case and outcome.
+
+**[Budgets](docs/budgets.md)**: monthly budgets, forecasts to month end and spend alerts.
 
 **[Observability](docs/observability.md)**: OpenTelemetry traces, Grafana, Langfuse and alerts.
 
@@ -91,9 +105,11 @@ Most organisations already use AI in dozens of places: sanctioned chatbots, shad
 
 **[Agent inventory](docs/agent-inventory.md)**: risk scores, owners, quarterly attestation, leaver freeze and a kill switch.
 
-**[Coding tools](docs/coding-tools.md)**: Cline, Continue, Cursor and Claude Code through Posterra, with each developer's own key.
+**[Coding tools](docs/coding-tools.md)**: developers request a key in My workspace; an admin approves it, through ServiceNow when set up.
 
-**[Approvals](docs/approvals.md)**: a reviewer approves each new agent before it goes live.
+**[Key governance](docs/key-governance.md)**: key hygiene, leaked-key checks and one identity per agent.
+
+**[Approvals](docs/approvals.md)**: one queue for agents to publish, coding-tools keys and skills.
 
 **[Compliance](docs/compliance.md)**: EU AI Act, ISO/IEC 42001 and NIST AI RMF evidence packs, signed.
 
@@ -107,7 +123,9 @@ Most organisations already use AI in dozens of places: sanctioned chatbots, shad
 #### ⚡ Optimise and operate
 - **[Savings](docs/savings.md)**: shadow-test a cheaper or local model on real calls, judged against the original, then switch in one click (and undo).
 - **[Ask Posterra](docs/aiops-copilot.md)**: an AIOps copilot that answers "why did spend spike on Tuesday?" and drafts ServiceNow incidents.
-- **[My AI](docs/aiops-copilot.md#my-ai)**: everyone sees their own use, keys, budgets and the policies that apply to them.
+- **[AI operations](docs/ai-operations.md)**: agent runs, health targets and fallbacks, with alerts when an agent stops running well.
+- **[My usage & privacy](docs/aiops-copilot.md#my-usage--privacy)**: everyone sees their own use, keys, budgets and the policies that apply to them.
+- **[Studio network limits](deploy/README.md)**: Studio flows reach only Posterra's own services unless an admin opens more.
 
 </td>
 </tr>
@@ -133,7 +151,14 @@ Most organisations already use AI in dozens of places: sanctioned chatbots, shad
   </tr>
   <tr>
     <td width="50%" valign="top"><img src="docs/images/ai-usage.png" alt="AI usage across Posterra and outside it"><br><sub><b>AI usage.</b> Spend and calls inside and outside Posterra, in one view.</sub></td>
-    <td width="50%" valign="top"><img src="docs/images/my-ai.png" alt="My AI: a person's own AI use and limits"><br><sub><b>My AI.</b> What Posterra records about you, shown to you.</sub></td>
+    <td width="50%" valign="top"><img src="docs/images/health.png" alt="Health: every Posterra service at a glance"><br><sub><b>Health.</b> Every Posterra service at a glance, with safe admin actions.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/images/coding-agents.png" alt="Coding agents: models, rules and action checks for every coding agent"><br><sub><b>Coding agents.</b> Which model each kind of work uses, rules for every agent, and checks before risky actions.</sub></td>
+    <td width="50%" valign="top"><img src="docs/images/skills.png" alt="Skills: reviewed instructions for coding agents"><br><sub><b>Skills.</b> Reviewed skills for Posterra Code, shared with the groups that need them.</sub></td>
+  </tr>
+  <tr>
+    <td colspan="2" valign="top"><img src="docs/images/my-workspace.png" alt="My workspace: a builder's agents and publishing requests"><br><sub><b>My workspace.</b> What a builder sees: their publishing requests, reviewer feedback and the agents they own. Admins switch to it at the top of the console.</sub></td>
   </tr>
 </table>
 
@@ -147,6 +172,7 @@ flowchart LR
     classDef ext fill:#ffffff,stroke:#9AA3C7,color:#141A3A,stroke-dasharray: 4 3
 
     U([Builders, admins<br/>and everyone]):::people --> SSO[Keycloak sign-in]:::loom
+    DEV([Developers in VS Code<br/>Posterra Code · Cline · Claude Code]):::people -- one Posterra key --> GW
     SSO --> ST[Posterra Studio<br/>Langflow]:::loom
     SSO --> CON[Admin console<br/>Platform API]:::loom
     ST --> GW[AI gateway<br/>LiteLLM]:::loom
@@ -158,22 +184,27 @@ flowchart LR
 
     OPA{{OPA policies}}:::gov -. check every call .-> GW
     OPA -. check every action .-> HUB
+    DEV -. setup and action checks .-> CON
     CON --- OPA
     CON --- REC[(Prompt record<br/>ledger · inventory<br/>audit)]:::gov
     GW -. traces .-> OBS[OpenTelemetry<br/>Grafana · Langfuse]:::loom
 ```
 
-Everything above is one Helm chart. The same chart runs on a laptop (k3d), an NVIDIA DGX Spark, or AKS and any other cluster. More in [docs/architecture.md](docs/architecture.md).
+Studio can only reach Posterra's own services (a NetworkPolicy), and only the gateway can reach the models. Everything above is one Helm chart. The same chart runs on a laptop (k3d), an NVIDIA DGX Spark, or AKS and any other cluster. More in [docs/architecture.md](docs/architecture.md).
 
 ## 🚀 Quick start
 
 For **Azure Kubernetes Service (AKS)**, **Amazon Elastic Kubernetes Service (EKS)**, or **one Linux VM**, use the [guided installer](docs/install/guided.md). Choose a target and set your admin password during setup.
 
-From the unpacked source archive of a [Posterra release](https://github.com/capacityspclst/posterra/releases) that includes the installer:
+From the unpacked source archive of a [Posterra release](https://github.com/capacityspclst/posterra/releases/latest):
 
 ```bash
 ./deploy/install.sh
 ```
+
+A pilot needs 4 vCPU, 16 GB of memory and 100 GB of disk; [sizing](docs/install/sizing.md) has the measured numbers and sizes for a department or a whole organisation. Every release is installed this way on a fresh VM in CI, and signed in to, before it is announced. If your certificate comes from an internal certificate authority, set `POSTERRA_TLS_CA_SECRET` ([guided install](docs/install/guided.md)).
+
+**Just looking?** The [public demo](https://demo.thebayesgroup.com) is the real console with sample data and nothing to install. Use **View as** in its banner to see it as an admin, a builder or an employee.
 
 ### Local development and evaluation
 
@@ -185,7 +216,7 @@ make up      # creates the k3d cluster, installs Posterra, prints URLs and crede
 make test    # sign-in, builder, gateway and a real model call
 ```
 
-Then open **http://console.loom.localtest.me** and sign in as `loom-admin`. Open **Docs → Getting started** in the console or follow the [Getting started guide](docs/install/first-steps.md).
+Then open **http://console.loom.localtest.me** and sign in as `loom-admin`. (Internal names such as `loom-admin`, the `loom` chart and `*.loom.localtest.me` date from before the rename to Posterra and are kept so existing installs upgrade cleanly.) Open **Docs → Getting started** in the console or follow the [Getting started guide](docs/install/first-steps.md).
 
 | Profile | For |
 |---|---|
@@ -223,12 +254,16 @@ Posterra's own code and libraries use permissive licences only (MIT, BSD, Apache
 
 | Version | | Highlights |
 |---|---|---|
-| **[0.4.0](https://github.com/capacityspclst/posterra/releases/tag/v0.4.0)** | Control plane for all AI use | AI estate and usage, AI ledger, policies on OPA, agent inventory, savings, compliance packs, Ask Posterra, My AI |
+| **[0.7.1](https://github.com/capacityspclst/posterra/releases/tag/v0.7.1)** | Safer Studio, installs tested before release | Studio reaches only Posterra's own services, every release installed and signed in to in CI, your own certificate authority, published sizing, installer fixes for Helm 4 and newer Ubuntu kernels, My workspace split into My agents, Access & requests and My usage & privacy |
+| [0.7.0](https://github.com/capacityspclst/posterra/releases/tag/v0.7.0) | Coding agents, Posterra Code and skills | Coding agents API, Posterra Code for VS Code, skills with guidance levels, policies on agent actions, Admin console and My workspace views, key requests on Approvals |
+| 0.6.0 | What AI costs, what it buys, and how it runs | Public demo, agents from Bedrock, Vertex AI, Foundry, Copilot Studio, Agentforce and more, AI on cards and expenses, budgets and forecasts, key governance, AI operations, value |
+| 0.5.0 | Approvals, coding tools and an executive view | Loom becomes Posterra, redesigned console, approval before publishing, coding-tools keys, executive report, signed releases, demo mode |
+| [0.4.0](https://github.com/capacityspclst/posterra/releases/tag/v0.4.0) | Control plane for all AI use | AI estate and usage, AI ledger, policies on OPA, agent inventory, savings, compliance packs, Ask Posterra, My AI |
 | 0.3.0 | Observability and operations | OpenTelemetry tracing, Grafana and AIOps destinations, Health page |
 | 0.2.0 | Cloud models, legal discovery, Connector Hub | 12 cloud providers behind the same aliases, tamper-evident prompt record, governed connections |
 | 0.1.0 | Foundations and MVP | One Helm chart from laptop to DGX Spark, themed Studio, Posterra Admin Console |
 
-Full notes in [CHANGELOG.md](CHANGELOG.md), also on the console's **Releases** page.
+Full notes in [CHANGELOG.md](CHANGELOG.md), also on the console's **Releases** page. Posterra Code, the VS Code extension, has its own releases (`posterra-code-v*`); the console links the version it expects.
 
 ## Contribute
 
@@ -243,13 +278,16 @@ Start with the [contributor guide](CONTRIBUTING.md) for a lightweight setup with
 | 🏛️ [Architecture](docs/architecture.md) | Goals, technology choices, components, security model, deployment profiles |
 | [Feature validation](docs/feature-validation.md) | Verified workflows, Beta status and remaining checks |
 | 🗺️ [Delivery plan](docs/mvp-plan.md) | Phases, scope and exit checks |
-| 🧾 [Decision records](docs/adr/) | 20 ADRs, from the builder choice to the licence and the VS Code extension |
+| 🔧 [Posterra that runs itself](docs/runs-itself.md) | The plan for a self-caring install: health checks, emergency stop and automatic blocking |
+| 🧾 [Decision records](docs/adr/) | 24 ADRs, from the builder choice to the licence, vendor-agnostic coding agents and a self-caring install |
 | 🧑‍💻 [Coding agents API](docs/ide-api.md) | Setup, alias capabilities and action checks for coding agents, with one Posterra key |
 | 🧩 [Posterra Code](docs/posterra-code.md) | Posterra's VS Code coding agent: one Posterra key, any model, with a spend badge, rules and policies |
 | 🗺️ [Coding agents plan](docs/vscode-extension.md) | How Posterra covers coding agents: stock tools, the API, Posterra Code, and a Cline fork as an option |
 | 💼 [Posterra Enterprise](docs/enterprise.md) | Candidate paid features, each checked against upstream licences |
 | 🔌 [Connectors](docs/connectors/README.md) | Microsoft Graph, ServiceNow, Workday, Salesforce, REST and MCP |
 | [Guided install](docs/install/guided.md) | AKS, EKS and a Linux VM with a password you choose at setup |
+| 📏 [Sizing](docs/install/sizing.md) | What an install uses, measured, and recommended machine sizes |
+| 🎬 [Public demo](docs/public-demo.md) | The console with sample data, how it's built and hosted, and View as roles |
 | 🚀 [Installation reference](docs/install/README.md) | Advanced Kubernetes, local and GPU installations, upgrades and troubleshooting |
 | 📦 [Deploying](deploy/README.md) | Reference: profiles, what gets installed, settings |
 | 🛠️ [Runbooks](docs/runbooks/) | Releasing, Entra ID, cloud keys, observability, service health, demos |

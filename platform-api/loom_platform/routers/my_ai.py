@@ -1,4 +1,7 @@
-"""My AI: what Posterra records about you, for everyone who signs in.
+"""What Posterra records about you, for everyone who signs in (/api/my-ai).
+
+The console shows it in My workspace on My usage & privacy (the page was
+called My AI before 0.7.1).
 
 Your model calls and spend, your keys and their limits, the policies that
 apply to you and what they blocked or redacted on your calls, the AI apps

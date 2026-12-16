@@ -1,13 +1,13 @@
 """Coding-tools keys: what a developer's key is, and the request flow that
 gets them one.
 
-Developers don't create keys. They request one on My AI; a platform admin
-approves or rejects the request on the Keys page, and only then does Posterra
+Developers don't create keys. They request one in My workspace (Access &
+requests); a platform admin approves or rejects the request on Approvals, and only then does Posterra
 issue the key. When an admin points key requests at a ServiceNow connection,
 each request is also a ticket there: a catalog request (its own approvals
 run, and Posterra waits for them) or an incident. Posterra keeps the ticket
 up to date and closes it. The approved key waits, encrypted, until the
-developer collects it once on My AI (docs/coding-tools.md).
+developer collects it once on the same page (docs/coding-tools.md).
 """
 
 from __future__ import annotations

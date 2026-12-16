@@ -1,9 +1,9 @@
-# Ask Posterra and My AI
+# Ask Posterra and My usage & privacy
 
 Roadmap item 8 (release 0.6) adds two pages to the Posterra Admin Console:
 
 - **Ask Posterra**, an AIOps copilot for admins. Ask "why did spend spike on Tuesday?" and it answers from Posterra's own records. It can also draft a ServiceNow incident with the trace ids attached.
-- **My AI**, for everyone who signs in. It shows people their own AI use through Posterra, the limits and policies that apply to them, and what Posterra keeps about it.
+- **My usage & privacy** (called My AI before 0.7.1), for everyone who signs in. It shows people their own AI use through Posterra, the limits and policies that apply to them, and what Posterra keeps about it.
 
 ## Ask Posterra
 
@@ -54,9 +54,9 @@ Every question (`copilot.ask`, with the tools it used), settings change and inci
 
 All of these need the platform admin role.
 
-## My AI
+## My usage & privacy
 
-Everyone who signs in sees **My AI**. Admins find it in the menu. People who aren't admins see it when they open the console, above the agents they own. It shows, for the last 30 days:
+<a id="my-ai"></a>Everyone who signs in sees **My usage & privacy** in **My workspace**. Admins, compliance officers and reviewers reach My workspace with the switch at the top of the console; everyone else opens the console in My workspace. It shows, for the last 30 days:
 
 - **your use:** model calls, spend and tokens, per day, by model and by agent or key;
 - **your keys and limits:** each key you own, its models, its budget and how much of it you have used, and when it expires;

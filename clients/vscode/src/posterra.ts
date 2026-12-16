@@ -121,7 +121,7 @@ export class Posterra {
     if (res.status === 404) {
       throw new PosterraError(
         "bad-response",
-        `Posterra Code found no coding agents API at ${normalizeUrl(this.url())}. Check the gateway address (My AI shows it under Posterra Code); if it's right, ask your admin to upgrade Posterra.`,
+        `Posterra Code found no coding agents API at ${normalizeUrl(this.url())}. Check the gateway address (Posterra shows it under My workspace, Access & requests, Posterra Code); if it's right, ask your admin to upgrade Posterra.`,
         404,
       );
     }

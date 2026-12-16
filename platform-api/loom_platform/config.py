@@ -86,7 +86,7 @@ class Settings(BaseSettings):
     # Agents need a reviewer's approval before they are first published. This is
     # the starting value: an admin can change it on the console's Approvals page.
     agent_approval_required: bool = False
-    # Coding tools (My AI > Use Posterra in your coding tools). Developers
+    # Coding tools (My workspace > Access & requests). Developers
     # request a key; a platform admin approves it. These are what a request
     # offers and what approving it starts from (the admin can change them):
     # the aliases (those that exist; all chat aliases if none do), the budget

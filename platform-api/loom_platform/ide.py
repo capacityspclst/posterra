@@ -327,12 +327,12 @@ async def coding_key(session: AsyncSession, key: str) -> ApiKey | None:
 def key_problem(k: ApiKey | None) -> tuple[int, str] | None:
     """Why this key can't be used, as (HTTP status, message), or None."""
     if k is None:
-        return 401, "That isn't a Posterra coding-tools key. Request one on My AI."
+        return 401, "That isn't a Posterra coding-tools key. Request one in Posterra under My workspace, Access & requests."
     if k.status == "blocked":
         return 403, "Your coding-tools key is switched off. Ask a platform admin about it."
     exp = aware(k.expires_at)
     if k.status != "active" or (exp and exp <= now()):
-        return 401, "Your coding-tools key has expired or was revoked. Request a new one on My AI."
+        return 401, "Your coding-tools key has expired or was revoked. Request a new one in Posterra under My workspace, Access & requests."
     return None
 
 

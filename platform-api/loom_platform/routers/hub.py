@@ -6,7 +6,7 @@
 - /internal/hub/*         The Platform API asking the Hub to test a
   connection or try an action for an admin.
 - /mcp, /mcp/<id>         MCP clients, signed in with a Posterra (Keycloak) token
-  or a person's coding-tools key from My AI.
+  or a person's coding-tools key (My workspace, Access & requests).
 """
 
 from __future__ import annotations
@@ -234,7 +234,7 @@ async def mcp_principal(
 
         who = await principal_for_key(session, settings, bearer)
         if who is None:
-            raise HTTPException(401, "That key isn't a live coding-tools key. Create a new one on My AI.")
+            raise HTTPException(401, "That key isn't a live coding-tools key. Request a new one in Posterra under My workspace, Access & requests.")
         return who
     return await require_builder(await current_principal(request, settings), settings)
 

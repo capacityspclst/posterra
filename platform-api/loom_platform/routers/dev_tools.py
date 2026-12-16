@@ -1,4 +1,4 @@
-"""Coding tools through Posterra (My AI): a developer's key for Cline, Continue,
+"""Coding tools through Posterra (My workspace, Access & requests): a developer's key for Cline, Continue,
 Cursor, Claude Code and other coding agents.
 
 Developers don't create keys. They request one here; the request goes to the

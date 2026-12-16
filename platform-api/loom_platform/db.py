@@ -206,7 +206,7 @@ class KeyLeak(Base):
 
 
 class KeyRequest(Base):
-    """A developer's request for a coding-tools key (My AI). A platform admin
+    """A developer's request for a coding-tools key (My workspace, Access & requests). A platform admin
     approves or rejects it; when an ITSM connection is set, the request is also
     a ticket there (a catalog request or an incident) that Posterra keeps up to
     date. An approved key waits here, encrypted, until the developer collects

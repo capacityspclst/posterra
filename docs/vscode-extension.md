@@ -10,7 +10,7 @@
 
 > **Update, 2026-12-02: governance layer first, fork last.** Most of the value below (approved models, budgets, the prompt record, Connector Hub tools) doesn't need a fork, and developers keep the agent they already use. So Posterra builds it in three steps, and forks Cline only when customers ask for it:
 >
-> 1. **Stock tools through Posterra (done).** Developers request a key on **My AI**, an admin approves it (through ServiceNow when set up), and they copy the setup for Cline, Continue, Cursor or Claude Code. The key also signs them in to the Connector Hub's MCP server. See [Coding tools](coding-tools.md).
+> 1. **Stock tools through Posterra (done).** Developers request a key in **My workspace › Access & requests**, an admin approves it (through ServiceNow when set up), and they copy the setup for Cline, Continue, Cursor or Claude Code. The key also signs them in to the Connector Hub's MCP server. See [Coding tools](coding-tools.md).
 > 2. **A small Posterra companion extension, not a fork.** It sits beside whichever agent a developer uses and:
 >    - signs in with Posterra;
 >    - sets the agent up to use the gateway;

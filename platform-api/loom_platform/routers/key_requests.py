@@ -271,7 +271,7 @@ async def approve(
     await coding_keys.note_ticket(
         r,
         settings,
-        comment="Approved. Collect your key on My AI in Posterra within "
+        comment="Approved. Collect your key in Posterra under My workspace, Access & requests, within "
         f"{settings.dev_key_collect_days} days." + (f" Note: {r.note}" if r.note else ""),
         work_note=f"Approved in Posterra by {who.username}. Key {k.key_hint} issued for {', '.join(models)}, "
         f"{budget}. The key itself is never put in this ticket.{ahead}",
