@@ -1,9 +1,11 @@
+# The Posterra Helm chart. Its version moves with each release (docs/runbooks/releasing.md).
 apiVersion: v2
 name: loom
 description: >-
-  Posterra, a governed low-code/no-code agent builder. One chart for a single
-  machine (personal profile) or an enterprise cluster such as AKS
-  (enterprise profile).
+  Posterra, the control plane for all AI use: an agent builder, one AI
+  gateway, governed coding agents, and policy, cost, inventory and compliance.
+  One chart for a single machine (personal profile) or an enterprise cluster
+  such as AKS (enterprise profile).
 type: application
 version: 0.7.1
 appVersion: "0.7.1"

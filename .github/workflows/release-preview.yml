@@ -1,5 +1,8 @@
 name: release preview
 
+# A read-only rehearsal of release.yml, started by hand: builds the release
+# image and packages the chart without publishing anything.
+
 on:
   workflow_dispatch:
 

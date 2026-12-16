@@ -50,6 +50,7 @@ function Summary({ summary }: { summary: Record<ControlStatus, number> }) {
   );
 }
 
+/** The Compliance page. */
 export default function Compliance() {
   const [days, setDays] = usePeriod();
   const data = useLoad(() => api.get<ComplianceOverview>(`/api/compliance?days=${days}`), [days]);

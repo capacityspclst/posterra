@@ -91,10 +91,12 @@ def token_hash(key: str) -> str:
 
 
 def _aware(d: datetime | None) -> datetime | None:
+    """The datetime in UTC when it has no time zone, as SQLite returns them."""
     return d.replace(tzinfo=UTC) if d is not None and d.tzinfo is None else d
 
 
 async def policy(session: AsyncSession) -> dict[str, Any]:
+    """The key policy: the saved values over the defaults."""
     row = await session.get(Setting, POLICY_KEY)
     try:
         saved = json.loads(row.value) if row and row.value else {}
@@ -104,6 +106,9 @@ async def policy(session: AsyncSession) -> dict[str, Any]:
 
 
 async def save_policy(session: AsyncSession, values: dict[str, Any]) -> dict[str, Any]:
+    """Save the known policy fields over the current ones and return the result. The
+    caller commits.
+    """
     p = {**await policy(session), **{k: v for k, v in values.items() if k in DEFAULTS}}
     row = await session.get(Setting, POLICY_KEY) or Setting(key=POLICY_KEY)
     row.value = json.dumps(p)
@@ -194,10 +199,15 @@ async def _use(session: AsyncSession, since: datetime) -> dict[str, dict[str, An
 
 
 def _days(d: timedelta) -> int:
+    """Whole days, never below 0."""
     return max(0, d.days)
 
 
 async def hygiene(session: AsyncSession, now: datetime | None = None) -> dict[str, Any]:
+    """Every gateway key with its findings against the key policy (leaked, expired,
+    expiring, rotation overdue, no expiry, shared, unused), worst first, with totals
+    by finding.
+    """
     now = now or datetime.now(UTC)
     p = await policy(session)
     keys = await _keys(session)
@@ -211,6 +221,7 @@ async def hygiene(session: AsyncSession, now: datetime | None = None) -> dict[st
         findings: list[dict[str, str]] = []
 
         def add(code: str, detail: str, findings: list[dict[str, str]] = findings) -> None:
+            """Add a finding to this key."""
             findings.append({"code": code, "label": FINDINGS[code], "severity": SEVERITY[code], "detail": detail})
 
         if open_leaks.get(k["id"]):
@@ -326,6 +337,9 @@ async def match_keys(session: AsyncSession, hashes: set[str]) -> dict[str, dict[
 
 
 def candidates(text: str) -> set[str]:
+    """The hashes of anything in the text that looks like a gateway key, to compare
+    with the stored hashes without keeping the key.
+    """
     return {token_hash(m) for m in KEY_PATTERN.findall(text or "")}
 
 
@@ -400,6 +414,7 @@ async def resolve_rotated(session: AsyncSession) -> int:
 
 
 def leak_out(x: KeyLeak) -> dict[str, Any]:
+    """A leak as the console shows it."""
     return {
         "id": x.id,
         "key_id": x.key_id,

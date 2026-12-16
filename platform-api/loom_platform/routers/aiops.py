@@ -34,6 +34,11 @@ CHECK_EVERY_SECONDS = 300
 
 
 class TargetIn(BaseModel):
+    """A health target: what it covers (everything, an agent, alias, key or workspace),
+    the metric (error rate, p95 latency or cost per run) and its threshold, the
+    window it is measured over, the least traffic worth judging, and its owner.
+    """
+
     name: str = Field(default="", max_length=200)
     scope: str = "all"
     target: str = Field(default="", max_length=300)
@@ -47,6 +52,7 @@ class TargetIn(BaseModel):
     @field_validator("scope")
     @classmethod
     def known_scope(cls, v: str) -> str:
+        """Refuse a scope the reliability calculation doesn't know."""
         if v not in R.SCOPES:
             raise ValueError(f"scope must be one of {', '.join(R.SCOPES)}")
         return v
@@ -54,12 +60,16 @@ class TargetIn(BaseModel):
     @field_validator("metric")
     @classmethod
     def known_metric(cls, v: str) -> str:
+        """Refuse a metric the reliability calculation doesn't know."""
         if v not in R.METRICS:
             raise ValueError(f"metric must be one of {', '.join(R.METRICS)}")
         return v
 
 
 def _check_body(body: TargetIn) -> None:
+    """A target needs what it is for unless it covers everything, and an error rate is
+    a share (0.05 is 5%).
+    """
     if body.scope != "all" and not body.target.strip():
         raise HTTPException(400, "Say which agent, alias, key or workspace the target is for.")
     if body.metric == "error_rate" and body.threshold > 1:
@@ -67,10 +77,12 @@ def _check_body(body: TargetIn) -> None:
 
 
 def _slug(text: str) -> str:
+    """A target id from its name: lower case, hyphens, at most 50 characters."""
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:50] or "target"
 
 
 def default_name(body: TargetIn) -> str:
+    """A target's name when none is given: what it covers and its metric."""
     what = "Everything" if body.scope == "all" else body.target.strip()
     return f"{what}: {R.METRICS[body.metric].lower()}"
 
@@ -81,6 +93,9 @@ async def overview(
     session: AsyncSession = Depends(get_session),
     _: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """AI operations for the last hours: agent runs, errors, latency and cost, health
+    targets and fallbacks (admins only).
+    """
     return await R.overview(session, hours)
 
 
@@ -92,6 +107,7 @@ async def list_runs(
     session: AsyncSession = Depends(get_session),
     _: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Recent agent runs, newest first, optionally for one agent or status."""
     q = select(AgentRun).order_by(AgentRun.started_at.desc()).limit(limit)
     if agent:
         q = q.where(AgentRun.agent == agent)
@@ -125,6 +141,7 @@ async def list_runs(
 async def create_target(
     body: TargetIn, session: AsyncSession = Depends(get_session), who: Principal = Depends(require_admin)
 ) -> dict[str, Any]:
+    """Create a health target. Audited."""
     _check_body(body)
     name = body.name.strip() or default_name(body)
     base = tid = _slug(name)
@@ -146,6 +163,7 @@ async def update_target(
     session: AsyncSession = Depends(get_session),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Replace a health target's settings. Audited."""
     _check_body(body)
     t = await session.get(HealthTarget, target_id)
     if t is None:
@@ -165,6 +183,7 @@ async def update_target(
 async def delete_target(
     target_id: str, session: AsyncSession = Depends(get_session), who: Principal = Depends(require_admin)
 ) -> dict[str, Any]:
+    """Delete a health target. Audited."""
     t = await session.get(HealthTarget, target_id)
     if t is None:
         raise HTTPException(404, "That health target doesn't exist.")
@@ -188,6 +207,9 @@ async def check_now(
 
 # ------------------------------------------------------------------ alerts
 def show(metric: str, v: float | None) -> str:
+    """A metric's value for an alert: a percentage, milliseconds or seconds, or
+    dollars.
+    """
     if v is None:
         return "n/a"
     if metric == "error_rate":
@@ -198,6 +220,10 @@ def show(metric: str, v: float | None) -> str:
 
 
 async def check(session: AsyncSession, settings: Settings, now: datetime | None = None) -> list[dict[str, Any]]:
+    """The health target check: measure each enabled target and alert when it starts
+    breaching and when it recovers. Too little traffic keeps an open breach open
+    instead of calling it recovered.
+    """
     now = now or datetime.now(UTC)
     sent: list[dict[str, Any]] = []
     for t in (await session.scalars(select(HealthTarget).where(HealthTarget.enabled.is_(True)))).all():

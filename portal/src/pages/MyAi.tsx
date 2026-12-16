@@ -10,6 +10,10 @@ import { AreaChart, money } from "../charts";
 const APP_TONE: Record<string, "ok" | "warn" | "bad" | "muted"> = { onboarded: "ok", sanctioned: "ok", blocked: "bad", discovered: "warn" };
 const POINTS: Record<string, string> = { gateway: "model calls", connector: "connector actions" };
 
+/**
+ * My usage & privacy, in My workspace: a person's own usage, keys, the policies that apply to them and
+ * what is recorded.
+ */
 export function MyAiPanel() {
   const data = useLoad(() => api.get<MyAiData>("/api/my-ai"), []);
   const [selected, setSelected] = useState("");

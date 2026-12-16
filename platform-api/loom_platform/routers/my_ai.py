@@ -39,6 +39,9 @@ APP_STATUS = {
 
 
 def _names(who: Principal) -> list[str]:
+    """The names this person's records may be under: their username and email, lower
+    case.
+    """
     return sorted({n.lower() for n in (who.username, who.email or "") if n})
 
 
@@ -48,6 +51,10 @@ async def my_ai(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(current_principal),
 ) -> dict[str, Any]:
+    """This person's own last 30 days: their gateway usage, their keys, the policies
+    that apply and the decisions they hit, the AI apps they were seen using, and
+    what the prompt record keeps about them.
+    """
     names = _names(who)
     since = now() - timedelta(days=DAYS)
     mine = (func.lower(PromptRecord.user).in_(names), PromptRecord.received_at >= since)
@@ -226,6 +233,7 @@ async def my_ai(
 
 
 async def _owned_key(session: AsyncSession, who: Principal, key_id: str) -> ApiKey:
+    """One of this person's own keys, or a 404."""
     key = await session.get(ApiKey, key_id)
     if not key or key.owner_type != "user" or key.owner.lower() not in _names(who):
         raise HTTPException(404, "No such key.")
@@ -240,6 +248,10 @@ async def key_access(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(current_principal),
 ) -> dict:
+    """Why this person's key can or can't be used now (and for one model, if given):
+    its models, budget, spend and expiry, the models on offer, and any request open
+    for it.
+    """
     key = await _owned_key(session, who, key_id)
     gateway = adapters().gateway
     info, team = {}, {}
@@ -288,5 +300,6 @@ async def request_change(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(current_principal),
 ) -> dict:
+    """Ask for a change to one of this person's own keys, as a key request."""
     await _owned_key(session, who, key_id)
     return await request_key(body.model_copy(update={"change_key_id": key_id}), session, settings, who)

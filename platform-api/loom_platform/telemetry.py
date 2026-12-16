@@ -60,6 +60,7 @@ class ExtractOnlyBaggage(W3CBaggagePropagator):
     """Reads baggage from incoming requests, never writes it to outgoing ones."""
 
     def inject(self, carrier: CarrierT, context: Any = None, setter: Setter[CarrierT] = default_setter) -> None:
+        """Send no baggage on: Posterra reads it from callers, never passes it on."""
         return None
 
 
@@ -67,20 +68,26 @@ class BaggageAttributes(SpanProcessor):
     """Copies the allowed loom.* baggage entries onto every span as it starts."""
 
     def on_start(self, span: Span, parent_context: context.Context | None = None) -> None:
+        """Copy the known baggage keys onto the span as attributes, cut to 200
+        characters.
+        """
         for key in BAGGAGE_KEYS:
             value = baggage.get_baggage(key, parent_context)
             if value:
                 span.set_attribute(key, str(value)[:200])
 
     def on_end(self, span: ReadableSpan) -> None:
+        """Nothing to do when a span ends."""
         return None
 
 
 def enabled() -> bool:
+    """Whether tracing was set up for this process."""
     return _enabled
 
 
 def _otlp_configured() -> bool:
+    """Whether an OTLP endpoint is set and the OpenTelemetry SDK isn't turned off."""
     return (
         any(os.environ.get(v) for v in ("OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"))
         and os.environ.get("OTEL_SDK_DISABLED", "").lower() != "true"
@@ -135,6 +142,9 @@ def instrument_app(app: Any) -> None:
 
     @app.middleware("http")
     async def trace_id_header(request: Any, call_next: Any) -> Any:
+        """Put the trace id on every response, so a caller can quote it when reporting
+        a problem.
+        """
         response = await call_next(request)
         tid = current_trace_id()
         if tid:
@@ -143,15 +153,18 @@ def instrument_app(app: Any) -> None:
 
 
 def tracer() -> trace.Tracer:
+    """Posterra's tracer."""
     return trace.get_tracer(TRACER_NAME)
 
 
 def current_trace_id() -> str:
+    """The current trace id as 32 hex characters, or an empty string outside a span."""
     ctx = trace.get_current_span().get_span_context()
     return format(ctx.trace_id, "032x") if ctx.is_valid else ""
 
 
 def current_span_id() -> str:
+    """The current span id as 16 hex characters, or an empty string outside a span."""
     ctx = trace.get_current_span().get_span_context()
     return format(ctx.span_id, "016x") if ctx.is_valid else ""
 
@@ -185,6 +198,7 @@ def span(
 
 
 def set_error(s: trace.Span, message: str) -> None:
+    """Mark a span as failed, with the first 200 characters of the message."""
     s.set_status(Status(StatusCode.ERROR, message[:200]))
 
 
@@ -207,6 +221,10 @@ class JsonFormatter(logging.Formatter):
     """One JSON object per line, with trace and span ids when there is a span."""
 
     def format(self, record: logging.LogRecord) -> str:
+        """The record as one JSON line: time, level, logger, message, service, the
+        trace and span ids, any loom.* fields passed as extra, and the exception if
+        there is one.
+        """
         out: dict[str, Any] = {
             "time": self.formatTime(record, "%Y-%m-%dT%H:%M:%S"),
             "level": record.levelname,

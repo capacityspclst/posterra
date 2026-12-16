@@ -39,7 +39,9 @@ SN_USER_MISSING = "no ServiceNow user"
 
 
 class ItsmError(Exception):
-    pass
+    """ServiceNow refused or didn't answer while Posterra raised or followed a key
+    request ticket.
+    """
 
 
 def key_token(key: str) -> str:
@@ -48,6 +50,7 @@ def key_token(key: str) -> str:
 
 
 def aware(dt: Any) -> Any:
+    """A datetime with UTC attached when the database returned it without a time zone."""
     return dt.replace(tzinfo=UTC) if dt is not None and dt.tzinfo is None else dt
 
 
@@ -76,6 +79,7 @@ async def keys_of(session: AsyncSession, username: str) -> list[ApiKey]:
 
 
 async def revoke(keys: list[ApiKey]) -> None:
+    """Delete keys at the gateway and mark them revoked."""
     tokens = [k.key_token for k in keys if k.key_token]
     if tokens:
         await adapters().gateway.delete_keys(tokens)
@@ -84,6 +88,9 @@ async def revoke(keys: list[ApiKey]) -> None:
 
 
 def setup(settings: Settings, models: list[str]) -> dict[str, Any]:
+    """What a developer's tools need besides their key: the gateway address, its OpenAI
+    base URL, the MCP server address and the models on the key.
+    """
     gateway = settings.gateway_public_url.rstrip("/")
     return {
         "gateway_url": gateway,
@@ -136,6 +143,9 @@ async def itsm_config(session: AsyncSession, settings: Settings) -> dict[str, An
 
 
 async def save_itsm(session: AsyncSession, connection: str, catalog_item: str, wait: bool) -> None:
+    """Save where key requests go in ServiceNow: the connection, the catalog item and
+    whether to wait for ServiceNow's own approvals.
+    """
     row = await session.get(Setting, ITSM_SETTING) or Setting(key=ITSM_SETTING)
     row.value = json.dumps({"connection": connection, "catalog_item": catalog_item, "wait_for_approval": wait})
     session.add(row)
@@ -178,6 +188,9 @@ async def _itsm(settings: Settings, conn_id: str, action: str, args: dict[str, A
 
 
 def _ticket_text(r: KeyRequest, settings: Settings) -> str:
+    """The text of a key request's ticket: who asks, for which tool and models, the
+    budget and why. Never the key.
+    """
     budget = f"${r.budget_usd:g} every {settings.dev_key_budget_duration}" if r.budget_usd else "no limit asked for"
     return "\n".join(
         [
@@ -269,6 +282,7 @@ async def note_ticket(r: KeyRequest, settings: Settings, *, comment: str, work_n
 
 
 async def _cfg() -> dict[str, Any]:
+    """The current ServiceNow settings for key requests."""
     async with sessions()() as s:
         return await itsm_config(s, get_settings())
 
@@ -301,6 +315,9 @@ async def refresh_ticket(r: KeyRequest, settings: Settings, cfg: dict[str, Any])
 
 
 def waiting_on_itsm(r: KeyRequest, cfg: dict[str, Any]) -> bool:
+    """True while a request waits for its ServiceNow catalog approvals before an admin
+    can decide.
+    """
     return (
         r.status == "pending"
         and r.ticket_kind == "catalog"
@@ -311,6 +328,7 @@ def waiting_on_itsm(r: KeyRequest, cfg: dict[str, Any]) -> bool:
 
 
 def detail(r: KeyRequest, **extra: Any) -> dict[str, Any]:
+    """A key request's details for the audit log."""
     return {
         "request_id": r.id,
         "requester": r.requester,
@@ -324,10 +342,12 @@ def detail(r: KeyRequest, **extra: Any) -> dict[str, Any]:
 
 # ------------------------------------------------------------------ key
 def seal(settings: Settings, key: str) -> str:
+    """Encrypt an approved key until the developer collects it."""
     return encrypt(settings.encryption_key, key)
 
 
 def unseal(settings: Settings, sealed: str) -> str:
+    """Decrypt a sealed key when the developer collects it."""
     return decrypt(settings.encryption_key, sealed)
 
 
@@ -357,6 +377,9 @@ async def expire_uncollected(session: AsyncSession, settings: Settings) -> int:
 
 
 async def poll_once() -> None:
+    """Follow pending catalog requests in ServiceNow, then revoke approved keys nobody
+    collected in time.
+    """
     settings = get_settings()
     async with sessions()() as s:
         cfg = await itsm_config(s, settings)
@@ -375,6 +398,7 @@ async def poll_once() -> None:
 
 
 async def poll_loop() -> None:
+    """Background task: run poll_once every key_request_poll_seconds (at least 30)."""
     while True:
         await asyncio.sleep(max(30, get_settings().key_request_poll_seconds))
         try:
@@ -384,12 +408,15 @@ async def poll_loop() -> None:
 
 
 def open_request_filter(username: str) -> Any:
+    """SQL condition for a person's requests that are still open."""
     return (func.lower(KeyRequest.requester) == username.lower()) & or_(*(KeyRequest.status == s for s in OPEN))
 
 
 def new_request(**kw: Any) -> KeyRequest:
+    """A new key request with a fresh id."""
     return KeyRequest(id=new_id(), **kw)
 
 
 def collect_window(settings: Settings) -> Any:
+    """When an approved key must be collected by (at least a day from now)."""
     return now() + timedelta(days=max(1, settings.dev_key_collect_days))

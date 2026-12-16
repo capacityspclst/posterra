@@ -7,6 +7,10 @@ import { minLevel } from "../skills/levels";
 import type { ActiveSkill } from "../skills/load";
 import { Tools, toolSpecs, type Host, type ToolScope } from "./tools";
 
+/**
+ * What a task needs from the extension: the host, Posterra's config, the model client, the mode, aliases,
+ * level and system prompt, and where to report progress and spend.
+ */
 export interface TaskDeps {
   host: Host;
   config(): IdeConfig | null;
@@ -25,6 +29,7 @@ export interface TaskDeps {
   onSpend(usd: number): void;
 }
 
+/** A task as kept between sessions. */
 export interface SavedTask {
   id: string;
   title: string;
@@ -56,10 +61,12 @@ export function stepLine(mode: Mode, role: Role, alias: string, why: string, rea
 const DEFAULT_WINDOW = 65_536;
 const TRIMMED = "[Earlier output removed to keep the conversation within the model's context window. Read the file or run the command again if you need it.]";
 
+/** A short unique id with a prefix. */
 export function newId(prefix = "t"): string {
   return `${prefix}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 }
 
+/** A task's title from its first message: one line, without @mentions, at most 80 characters. */
 export function titleFrom(text: string): string {
   const one = text.replace(/@\S+/g, "").replace(/\s+/g, " ").trim();
   return one.length > 80 ? `${one.slice(0, 77)}…` : one || "New task";
@@ -102,6 +109,7 @@ export function fitContext(messages: ChatMessage[], window: number, toolsTokens:
   return tokens;
 }
 
+/** One agent task: its conversation, the loop that calls the model and runs tools, its cost, and undo. */
 export class Task {
   id: string;
   title: string;

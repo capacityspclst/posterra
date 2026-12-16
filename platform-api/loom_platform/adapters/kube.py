@@ -22,15 +22,23 @@ RESTARTED_AT = "kubectl.kubernetes.io/restartedAt"
 
 
 class KubeError(RuntimeError):
-    pass
+    """The Kubernetes API refused a call, or Posterra isn't running in Kubernetes."""
 
 
 def slug(text: str, max_len: int = 40) -> str:
+    """A name that is valid in Kubernetes: lower case letters, digits and hyphens, at
+    most max_len characters.
+    """
     s = re.sub(r"[^a-z0-9-]+", "-", text.lower()).strip("-")
     return (s[:max_len].rstrip("-")) or "model"
 
 
 class Kube:
+    """A small client for the Kubernetes API with the pod's service account, scoped to
+    Posterra's namespace: model server deployments, scaling, pods, events and
+    metrics for the Health page.
+    """
+
     def __init__(self, api: str, namespace: str, transport: httpx.AsyncBaseTransport | None = None):
         token_file = SA_DIR / "token"
         ca_file = SA_DIR / "ca.crt"
@@ -48,9 +56,13 @@ class Kube:
         )
 
     async def close(self) -> None:
+        """Close the HTTP client."""
         await self._client.aclose()
 
     async def _call(self, method: str, path: str, **kw: Any) -> Any:
+        """Call the Kubernetes API and return its JSON. A missing object on GET or
+        DELETE is None; other errors raise KubeError.
+        """
         if not self.available:
             raise KubeError("Not running in Kubernetes")
         r = await self._client.request(method, path, **kw)
@@ -61,6 +73,7 @@ class Kube:
         return r.json() if r.content else None
 
     def _ns(self, kind_path: str) -> str:
+        """An API path with this namespace filled in."""
         return kind_path.format(ns=self.namespace)
 
     # ---- generic
@@ -84,6 +97,9 @@ class Kube:
         )
 
     async def delete(self, kind: str, name: str) -> None:
+        """Delete a Deployment, Service or PersistentVolumeClaim by name (in the
+        background).
+        """
         path = {
             "Deployment": "/apis/apps/v1/namespaces/{ns}/deployments/",
             "Service": "/api/v1/namespaces/{ns}/services/",
@@ -92,6 +108,7 @@ class Kube:
         await self._call("DELETE", self._ns(path) + name, params={"propagationPolicy": "Background"})
 
     async def get_deployment(self, name: str) -> dict[str, Any] | None:
+        """A Deployment by name, or None."""
         return await self._call("GET", self._ns("/apis/apps/v1/namespaces/{ns}/deployments/") + name)
 
     async def restart(self, name: str, reason: str) -> None:
@@ -119,6 +136,7 @@ class Kube:
         )
 
     async def scale(self, name: str, replicas: int) -> None:
+        """Set a Deployment's replicas, for example 0 to stop a model server."""
         await self._call(
             "PATCH",
             self._ns("/apis/apps/v1/namespaces/{ns}/deployments/") + name + "/scale",
@@ -127,11 +145,13 @@ class Kube:
         )
 
     async def pods(self, selector: str | None = None) -> list[dict[str, Any]]:
+        """Pods in the namespace, optionally by label selector."""
         params = {"labelSelector": selector} if selector else None
         data = await self._call("GET", self._ns("/api/v1/namespaces/{ns}/pods"), params=params)
         return (data or {}).get("items") or []
 
     async def events(self, name: str) -> list[dict[str, Any]]:
+        """Events about one object, for explaining why a pod isn't ready."""
         data = await self._call(
             "GET",
             self._ns("/api/v1/namespaces/{ns}/events"),
@@ -140,22 +160,27 @@ class Kube:
         return (data or {}).get("items") or []
 
     async def namespace_events(self) -> list[dict[str, Any]]:
+        """Every event in the namespace."""
         data = await self._call("GET", self._ns("/api/v1/namespaces/{ns}/events"))
         return (data or {}).get("items") or []
 
     async def deployments(self) -> list[dict[str, Any]]:
+        """Deployments in the namespace."""
         data = await self._call("GET", self._ns("/apis/apps/v1/namespaces/{ns}/deployments"))
         return (data or {}).get("items") or []
 
     async def statefulsets(self) -> list[dict[str, Any]]:
+        """StatefulSets in the namespace."""
         data = await self._call("GET", self._ns("/apis/apps/v1/namespaces/{ns}/statefulsets"))
         return (data or {}).get("items") or []
 
     async def nodes(self) -> list[dict[str, Any]]:
+        """The cluster's nodes."""
         data = await self._call("GET", "/api/v1/nodes")
         return (data or {}).get("items") or []
 
     async def node_metrics(self) -> list[dict[str, Any]]:
+        """Node CPU and memory from metrics-server, or an empty list without it."""
         try:
             data = await self._call("GET", "/apis/metrics.k8s.io/v1beta1/nodes")
         except KubeError:
@@ -163,6 +188,7 @@ class Kube:
         return (data or {}).get("items") or []
 
     async def pod_metrics(self) -> list[dict[str, Any]]:
+        """Pod CPU and memory from metrics-server, or an empty list without it."""
         try:
             data = await self._call("GET", self._ns("/apis/metrics.k8s.io/v1beta1/namespaces/{ns}/pods"))
         except KubeError:
@@ -278,4 +304,7 @@ def vllm_manifests(
 
 
 def vllm_name(release: str, model_id: str, served_name: str) -> str:
+    """The Deployment name for a vLLM model server Posterra runs: release, served model
+    name and the model id's start.
+    """
     return f"{release}-vllm-{slug(served_name, 30)}-{model_id[:6]}"

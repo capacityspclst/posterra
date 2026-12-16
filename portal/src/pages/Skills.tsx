@@ -75,6 +75,7 @@ function preview(md: string, yml: string) {
 
 type Source = "write" | "zip" | "folder";
 
+/** Write or upload a skill, or a new version of one, and check it before it goes for review. */
 export function SkillEditor({
   base,
   isAdmin,
@@ -354,6 +355,7 @@ function SkillDetail({ s, lib, onChange, onNewVersion }: { s: SkillView; lib: Sk
   );
 }
 
+/** The Skills page. */
 export default function Skills() {
   const q = useLoad(() => api.get<SkillLibrary>("/api/skills"));
   const [knownGroups, setKnownGroups] = useState<string[]>([]);

@@ -42,6 +42,7 @@ function write(key: string, value: unknown) {
 
 // Called from the account menu to bring a hidden checklist back.
 let askedFromMenu = false;
+/** Bring the hidden setup checklist back. */
 export function showSetup() {
   askedFromMenu = true;
   write(HIDE_KEY, false);
@@ -64,6 +65,7 @@ interface Step {
 
 const month = () => new Date().toISOString().slice(0, 7);
 
+/** The setup checklist on Home. */
 export function SetupChecklist({ go, studioUrl }: { go: (id: PageId) => void; studioUrl?: string }) {
   const [hidden, setHidden] = useState(() => read(HIDE_KEY, false));
   const [skipped, setSkipped] = useState<string[]>(() => read(SKIP_KEY, []));

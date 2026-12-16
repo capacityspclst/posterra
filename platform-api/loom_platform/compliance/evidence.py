@@ -62,14 +62,21 @@ MAX_ROWS = 500
 
 
 def _iso(dt: datetime | None) -> str | None:
+    """A datetime as ISO 8601, or None."""
     return dt.isoformat() if dt else None
 
 
 async def _count(session: AsyncSession, q: Any) -> int:
+    """A count query's result as an int."""
     return int(await session.scalar(q) or 0)
 
 
 async def collect(session: AsyncSession, start: datetime, end: datetime, verify_chain: bool = False) -> dict[str, Any]:
+    """Every figure the compliance checks rate from, for the period: inventory,
+    policies, the prompt record (with a full chain check when asked), audit,
+    incidents, usage, keys and their hygiene, the AI estate, shadow-test evaluation
+    and connectors.
+    """
     return {
         "inventory": await _inventory(session),
         "policies": await _policies(session, start, end),
@@ -86,6 +93,9 @@ async def collect(session: AsyncSession, start: datetime, end: datetime, verify_
 
 # ---------------------------------------------------------------- sections
 async def _inventory(session: AsyncSession) -> dict[str, Any]:
+    """Inventory evidence: active agents by kind, owners and owners who left, risk
+    levels, attestation and agents switched off or frozen.
+    """
     agents = [a for a in await inventory.listing(session) if a["status"] == "active"]
     cfg = await inventory.get_config(session)
     return {
@@ -123,6 +133,9 @@ async def _inventory(session: AsyncSession) -> dict[str, Any]:
 
 
 async def _policies(session: AsyncSession, start: datetime, end: datetime) -> dict[str, Any]:
+    """Policy evidence: live policies by mode and point, replays, and decisions in the
+    period.
+    """
     rows = (await session.scalars(select(Policy).order_by(Policy.name))).all()
     live = [p for p in rows if p.mode in ("enforce", "monitor") and p.version > 0]
     decisions = (
@@ -168,6 +181,9 @@ async def _policies(session: AsyncSession, start: datetime, end: datetime) -> di
 
 
 async def _record(session: AsyncSession, start: datetime, end: datetime, verify_chain: bool) -> dict[str, Any]:
+    """Prompt record evidence: whether it is on, records in the period and in all,
+    retention, legal holds, purges and, when asked, the chain check.
+    """
     settings = get_settings()
     period = (PromptRecord.received_at >= start, PromptRecord.received_at < end)
     first = await session.scalar(select(func.min(PromptRecord.received_at)))
@@ -208,6 +224,9 @@ async def _record(session: AsyncSession, start: datetime, end: datetime, verify_
 
 
 async def _audit(session: AsyncSession, start: datetime, end: datetime) -> dict[str, Any]:
+    """Audit evidence: events in the period by area and outcome, who made them, and
+    notable changes.
+    """
     period = (AuditEvent.at >= start, AuditEvent.at < end)
     rows = (await session.execute(select(AuditEvent.action, AuditEvent.outcome, AuditEvent.actor).where(*period))).all()
     by_area: Counter[str] = Counter(a.split(".", 1)[0] for a, _, _ in rows)
@@ -233,6 +252,9 @@ async def _audit(session: AsyncSession, start: datetime, end: datetime) -> dict[
 
 
 async def _incidents(session: AsyncSession, start: datetime, end: datetime) -> dict[str, Any]:
+    """Incident evidence: alerts that fired, alert destinations, and agents switched
+    off or frozen.
+    """
     alerts = (
         await session.scalars(
             select(AlertEvent)
@@ -271,6 +293,9 @@ async def _incidents(session: AsyncSession, start: datetime, end: datetime) -> d
 
 
 async def _usage(session: AsyncSession, start: datetime, end: datetime) -> dict[str, Any]:
+    """Usage evidence: calls, failures and providers in the period, and telemetry
+    destinations.
+    """
     period = (PromptRecord.received_at >= start, PromptRecord.received_at < end)
     rows = (
         await session.execute(
@@ -309,6 +334,7 @@ async def _usage(session: AsyncSession, start: datetime, end: datetime) -> dict[
 
 
 async def _keys(session: AsyncSession) -> dict[str, Any]:
+    """Key evidence: active keys and agent keys, and how many have a budget."""
     keys = (await session.scalars(select(ApiKey).where(ApiKey.status.in_(("active", "retiring"))))).all()
     agents = (await session.scalars(select(Agent).where(Agent.status == "published"))).all()
     return {
@@ -323,6 +349,7 @@ async def _keys(session: AsyncSession) -> dict[str, Any]:
 
 
 async def _key_hygiene(session: AsyncSession) -> dict[str, Any]:
+    """Key hygiene evidence: findings, leaked keys still open and the key policy."""
     from ..db import KeyLeak
     from ..governance import keys as governance
 
@@ -338,6 +365,7 @@ async def _key_hygiene(session: AsyncSession) -> dict[str, Any]:
 
 
 async def _estate(session: AsyncSession) -> dict[str, Any]:
+    """AI estate evidence: apps found and how many are still undecided."""
     apps = (await session.scalars(select(EstateApp))).all()
     return {
         "apps": len(apps),
@@ -352,6 +380,9 @@ async def _estate(session: AsyncSession) -> dict[str, Any]:
 
 
 async def _evaluation(session: AsyncSession, start: datetime, end: datetime) -> dict[str, Any]:
+    """Evaluation evidence: shadow tests, those running and applied, and answers judged
+    in the period.
+    """
     tests = (await session.scalars(select(ShadowTest))).all()
     scored = (
         await session.execute(
@@ -370,6 +401,9 @@ async def _evaluation(session: AsyncSession, start: datetime, end: datetime) -> 
 
 
 async def _connectors(session: AsyncSession, start: datetime, end: datetime) -> dict[str, Any]:
+    """Connector evidence: live connections, write access, draft access and calls in
+    the period.
+    """
     conns = (await session.scalars(select(Connection))).all()
     live = [c for c in conns if c.enabled]
     calls = (

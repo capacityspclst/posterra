@@ -17,6 +17,7 @@ MAX_TEXT = 200_000
 
 
 def _luhn(digits: str) -> bool:
+    """Whether the digits pass the Luhn check that card numbers use."""
     total = 0
     for i, ch in enumerate(reversed(digits)):
         n = int(ch)
@@ -29,11 +30,13 @@ def _luhn(digits: str) -> bool:
 
 
 def _card(m: re.Match[str]) -> bool:
+    """Whether a match is a card number: 13 to 19 digits that pass the Luhn check."""
     digits = re.sub(r"\D", "", m.group(0))
     return 13 <= len(digits) <= 19 and _luhn(digits)
 
 
 def _iban(m: re.Match[str]) -> bool:
+    """Whether a match is an IBAN: the right length and a valid mod-97 check."""
     s = re.sub(r"\s", "", m.group(0)).upper()
     if not 15 <= len(s) <= 34:
         return False
@@ -45,11 +48,15 @@ def _iban(m: re.Match[str]) -> bool:
 
 
 def _ssn(m: re.Match[str]) -> bool:
+    """Whether a match could be a US Social Security number, leaving out numbers never
+    issued.
+    """
     a, b, c = m.group(1), m.group(2), m.group(3)
     return a not in ("000", "666") and not a.startswith("9") and b != "00" and c != "0000"
 
 
 def _ip(m: re.Match[str]) -> bool:
+    """Whether every part of a dotted match is 0 to 255."""
     return all(0 <= int(p) <= 255 for p in m.group(0).split("."))
 
 
@@ -118,6 +125,10 @@ JAILBREAK: list[tuple[str, re.Pattern[str], float]] = [
 
 @dataclass
 class Findings:
+    """What a scan found: counts of PII and secrets by type, the jailbreak score and
+    its signals, and where each finding is.
+    """
+
     pii: Counter[str] = field(default_factory=Counter)
     secrets: Counter[str] = field(default_factory=Counter)
     jailbreak_score: float = 0.0
@@ -125,6 +136,7 @@ class Findings:
     spans: list[tuple[int, int, str]] = field(default_factory=list)
 
     def as_input(self) -> dict[str, Any]:
+        """The findings as the policy engine's input, without their positions."""
         return {
             "pii": dict(self.pii),
             "secrets": dict(self.secrets),
@@ -133,11 +145,15 @@ class Findings:
 
 
 def scan(text: str) -> Findings:
+    """Look for PII, secrets and jailbreak attempts in text, up to MAX_TEXT characters.
+    A span already taken by one finding isn't counted again.
+    """
     text = text[:MAX_TEXT]
     f = Findings()
     taken: list[tuple[int, int]] = []
 
     def free(a: int, b: int) -> bool:
+        """Whether a span overlaps none of those already found."""
         return all(b <= x or a >= y for x, y in taken)
 
     for kind, pattern in SECRETS:
@@ -194,6 +210,10 @@ def message_text(messages: Any) -> str:
 
 
 def redact_messages(messages: list[Any], types: set[str]) -> tuple[list[Any], int]:
+    """Chat messages with every finding of these types replaced, in plain and
+    multi-part content, and the number replaced. The messages passed in aren't
+    changed.
+    """
     total = 0
     out = []
     for m in messages:

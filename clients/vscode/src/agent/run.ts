@@ -3,6 +3,7 @@
 
 import { spawn } from "node:child_process";
 
+/** How a command ended and what it printed. */
 export interface RunResult {
   exitCode: number | null;
   output: string;
@@ -12,6 +13,10 @@ export interface RunResult {
 
 const KEEP = 1_000_000;
 
+/**
+ * Run a shell command in the workspace with no input, streaming its output, and stop it at the time limit
+ * or when the task is stopped.
+ */
 export function runCommand(
   command: string,
   cwd: string,
@@ -99,6 +104,7 @@ export function clip(text: string, max = 20_000): string {
   return `${clean.slice(0, head)}\n\n[… ${clean.length - max} characters left out …]\n\n${clean.slice(-tail)}`;
 }
 
+/** Text without terminal colour and cursor codes. */
 export function stripAnsi(s: string): string {
   // eslint-disable-next-line no-control-regex
   return s.replace(/\u001b\[[0-9;?]*[ -/]*[@-~]|\u001b\][^\u0007]*\u0007/g, "");

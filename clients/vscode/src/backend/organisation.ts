@@ -9,6 +9,7 @@ import { McpClient } from "../mcp";
 import { CLIENT_NAME, type Fetch, Posterra } from "../posterra";
 import type { Backend, ModelClient, Setup, SpendMeter, ToolSource } from "./types";
 
+/** What organisation mode needs: the gateway address, the Posterra key and the extension version. */
 export interface OrganisationOptions {
   /** The gateway address, as the developer entered it. */
   url(): string;
@@ -47,6 +48,10 @@ export class ReportedSpend implements SpendMeter {
   }
 }
 
+/**
+ * The backend for organisation mode: setup, model calls, checks, spend and tools all through the
+ * organisation's Posterra.
+ */
 export function organisationBackend(o: OrganisationOptions): Backend {
   const api = new Posterra(o.url, o.key, o.version, o.fetcher);
   const client = `${CLIENT_NAME}/${o.version}`;

@@ -206,6 +206,7 @@ function useMatter(): [string, (v: string) => void] {
   return [matter, setMatter];
 }
 
+/** The Legal discovery page, for compliance officers. */
 export default function Discovery() {
   const [tab, setTab] = useState<Tab>("search");
   const [matter, setMatter] = useMatter();

@@ -41,11 +41,16 @@ MATTER = Field(min_length=2, max_length=200, description="Case or matter this is
 
 
 class IngestBody(BaseModel):
+    """Prompt records the gateway's logging callback sends, at most 500 a call."""
+
     records: list[dict[str, Any]] = Field(default_factory=list, max_length=500)
 
 
 @router.post("/internal/prompt-records", dependencies=[Depends(require_internal)])
 async def ingest(body: IngestBody, session: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+    """Append prompt records to the hash chain (internal: the gateway only). Returns
+    how many were stored and the new chain head.
+    """
     recs = await R.append(session, body.records)
     return {"stored": len(recs), "head": recs[-1].chain_sha256 if recs else None}
 
@@ -56,6 +61,10 @@ async def ingest(body: IngestBody, session: AsyncSession = Depends(get_session))
 
 
 class Filters(BaseModel):
+    """What to look for in the prompt record: people, keys, agents, workspaces, models,
+    a date range, text and the call's outcome. Shared by search, holds and exports.
+    """
+
     users: list[str] = Field(default_factory=list)
     keys: list[str] = Field(default_factory=list)
     agents: list[str] = Field(default_factory=list)
@@ -67,10 +76,15 @@ class Filters(BaseModel):
     status: str = ""
 
     def criteria(self) -> R.Criteria:
+        """These filters as the record store's search criteria."""
         return R.Criteria.from_dict(self.model_dump())
 
 
 class SearchBody(Filters):
+    """A search: the matter it is for (audited), the filters, and optionally a topic to
+    find by meaning with its minimum similarity.
+    """
+
     matter: str = MATTER
     topic: str = Field(default="", max_length=2000, description="Find records about this, by meaning")
     min_score: float = Field(default=0.45, ge=0, le=1)
@@ -80,6 +94,10 @@ class SearchBody(Filters):
 
 
 class HoldBody(BaseModel):
+    """A new legal hold: its name, matter and description, and the filters and/or
+    record ids it keeps.
+    """
+
     name: str = Field(min_length=2, max_length=200)
     matter: str = MATTER
     description: str = Field(default="", max_length=4000)
@@ -89,15 +107,23 @@ class HoldBody(BaseModel):
 
 
 class HoldRecordsBody(BaseModel):
+    """Records to add to or take out of a hold by id."""
+
     add: list[str] = Field(default_factory=list, max_length=10000)
     remove: list[str] = Field(default_factory=list, max_length=10000)
 
 
 class ReleaseBody(BaseModel):
+    """Why a hold is being released (kept in the audit log)."""
+
     reason: str = Field(min_length=3, max_length=4000)
 
 
 class ExportBody(Filters):
+    """What to export for a matter: filters, a topic, a hold, or record ids, and
+    whether purged records are listed too.
+    """
+
     matter: str = MATTER
     topic: str = Field(default="", max_length=2000)
     min_score: float = Field(default=0.45, ge=0, le=1)
@@ -108,6 +134,10 @@ class ExportBody(Filters):
 
 
 class VerifyManifestBody(BaseModel):
+    """An export's manifest.json and its signature, to check they belong together and
+    came from this install.
+    """
+
     manifest: str = Field(min_length=2, max_length=2_000_000)
     signature: str = Field(min_length=64, max_length=200)
 
@@ -118,6 +148,7 @@ class VerifyManifestBody(BaseModel):
 
 
 async def _topic_vector(topic: str, settings: Settings) -> list[float]:
+    """The embedding of a search topic, or 503 when the embedding model doesn't answer."""
     try:
         vecs = await adapters().gateway.embed(settings.discovery_embedding_alias, [topic])
     except Exception as exc:  # noqa: BLE001
@@ -130,6 +161,7 @@ async def _topic_vector(topic: str, settings: Settings) -> list[float]:
 
 
 async def _holds_covering(session: AsyncSession, record_ids: list[str]) -> dict[str, list[dict[str, str]]]:
+    """For each record id, the active holds that cover it (by filter or by id)."""
     out: dict[str, list[dict[str, str]]] = {rid: [] for rid in record_ids}
     if not record_ids:
         return out
@@ -148,6 +180,9 @@ async def _holds_covering(session: AsyncSession, record_ids: list[str]) -> dict[
 
 
 def _hold_dict(h: LegalHold, count: int | None = None) -> dict[str, Any]:
+    """A hold as the console shows it, with how many records it covers when that was
+    counted.
+    """
     return {
         "id": h.id,
         "name": h.name,
@@ -167,11 +202,13 @@ def _hold_dict(h: LegalHold, count: int | None = None) -> dict[str, Any]:
 
 
 async def _hold_count(session: AsyncSession, h: LegalHold) -> int:
+    """How many records a hold covers now."""
     cond = R.hold_condition(h, R.dialect_of(session))
     return int(await session.scalar(select(func.count()).select_from(PromptRecord).where(cond)) or 0)
 
 
 async def _get_hold(session: AsyncSession, hold_id: str) -> LegalHold:
+    """A hold by id, or a 404."""
     h = await session.get(LegalHold, hold_id)
     if h is None:
         raise HTTPException(404, "No such legal hold.")
@@ -189,6 +226,10 @@ async def overview(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(require_compliance),
 ) -> dict[str, Any]:
+    """Totals for the Legal discovery page (compliance officers only): records kept and
+    purged, records waiting for the topic index, the oldest record, active holds,
+    retention and its next run, and whether topic search is available.
+    """
     count = func.count()
     total = await session.scalar(select(count).select_from(PromptRecord)) or 0
     purged = await session.scalar(select(count).select_from(PromptRecord).where(PromptRecord.purged_at.is_not(None)))
@@ -220,7 +261,12 @@ async def overview(
 
 @router.get("/api/discovery/facets")
 async def facets(session: AsyncSession = Depends(get_session), who: Principal = Depends(require_compliance)) -> dict:
+    """The distinct users, keys, agents, models and workspaces in the record, for the
+    search filters.
+    """
+
     async def distinct(col: Any) -> list[str]:
+        """Up to 1,000 distinct non-empty values of one column, sorted."""
         rows = (await session.scalars(select(col).where(col != "").distinct().order_by(col).limit(1000))).all()
         return [r for r in rows if r]
 
@@ -254,6 +300,10 @@ async def search(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(require_compliance),
 ) -> dict[str, Any]:
+    """Search the prompt record for a matter: by filters, and by meaning when a topic
+    is given. Each hit shows whether it verifies and which holds cover it. Audited
+    with the matter.
+    """
     crit = body.criteria()
     vec = await _topic_vector(body.topic, settings) if body.topic.strip() else None
     rows, total = await R.search(
@@ -297,6 +347,10 @@ async def view_record(
     session: AsyncSession = Depends(get_session),
     who: Principal = Depends(require_compliance),
 ) -> dict[str, Any]:
+    """One record in full, prompt and response included, with its verification and
+    holds. Every view is audited with the matter, including attempts on records that
+    don't exist.
+    """
     r = await session.scalar(select(PromptRecord).where(PromptRecord.record_id == record_id))
     if r is None:
         await audit(who.username, "discovery.view", record_id, {"matter": matter}, outcome="failed")
@@ -310,6 +364,7 @@ async def view_record(
 
 @router.get("/api/discovery/integrity")
 async def integrity(session: AsyncSession = Depends(get_session), who: Principal = Depends(require_compliance)) -> dict:
+    """Recompute the whole hash chain and report the first break, if any. Audited."""
     result = await R.verify_chain(session)
     await audit(
         who.username,
@@ -330,6 +385,7 @@ async def integrity(session: AsyncSession = Depends(get_session), who: Principal
 async def list_holds(
     session: AsyncSession = Depends(get_session), who: Principal = Depends(require_compliance)
 ) -> list:
+    """Every legal hold, newest first, with record counts for active ones. Audited."""
     holds = (await session.scalars(select(LegalHold).order_by(LegalHold.created_at.desc()))).all()
     out = [_hold_dict(h, await _hold_count(session, h) if h.status == "active" else None) for h in holds]
     await audit(who.username, "discovery.holds.list", "", {})
@@ -340,6 +396,9 @@ async def list_holds(
 async def create_hold(
     body: HoldBody, session: AsyncSession = Depends(get_session), who: Principal = Depends(require_compliance)
 ) -> dict[str, Any]:
+    """Create a legal hold. It needs at least one filter or record id, so it can't hold
+    everything by mistake. Held records are never purged. Audited.
+    """
     crit = body.criteria.criteria()
     if crit.is_empty() and not body.record_ids:
         raise HTTPException(400, "A hold needs at least one filter or record, so it can't hold everything by mistake.")
@@ -374,6 +433,7 @@ async def change_hold_records(
     session: AsyncSession = Depends(get_session),
     who: Principal = Depends(require_compliance),
 ) -> dict[str, Any]:
+    """Add records to or remove them from an active hold by id. Audited."""
     h = await _get_hold(session, hold_id)
     if h.status != "active":
         raise HTTPException(400, "This hold has been released.")
@@ -399,6 +459,9 @@ async def release_hold(
     session: AsyncSession = Depends(get_session),
     who: Principal = Depends(require_compliance),
 ) -> dict[str, Any]:
+    """Release an active hold with a reason; its records follow the normal retention
+    again. Audited.
+    """
     h = await _get_hold(session, hold_id)
     if h.status != "active":
         raise HTTPException(400, "This hold is already released.")
@@ -427,6 +490,11 @@ async def export(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(require_compliance),
 ) -> Response:
+    """Build a signed export for a matter as a zip: the records, a manifest with each
+    file's hash, its signature, and the chain of custody (every discovery action for
+    the matter so far). Refused with 413 above discovery_export_max_records, so
+    large exports are split. Audited.
+    """
     cap = settings.discovery_export_max_records
     criteria: dict[str, Any] = {}
     if body.hold_id:
@@ -560,6 +628,7 @@ async def export(
 async def list_exports(
     session: AsyncSession = Depends(get_session), who: Principal = Depends(require_compliance)
 ) -> list:
+    """The latest 500 exports with their matter, size and manifest hash. Audited."""
     rows = (await session.scalars(select(DiscoveryExport).order_by(DiscoveryExport.created_at.desc()).limit(500))).all()
     await audit(who.username, "discovery.exports.list", "", {})
     return [
@@ -620,6 +689,9 @@ async def discovery_audit(
     session: AsyncSession = Depends(get_session),
     who: Principal = Depends(require_compliance),
 ) -> list[dict[str, Any]]:
+    """Discovery actions from the audit log, newest first, optionally for one matter or
+    one person.
+    """
     q = select(AuditEvent).where(AuditEvent.action.startswith("discovery.")).order_by(AuditEvent.id.desc()).limit(limit)
     if matter:
         # Same rule as the export's custody.json: record views, holds and
@@ -678,6 +750,10 @@ async def index_pending_once(settings: Settings) -> int:
 
 
 async def index_loop() -> None:
+    """Background task: embed new records for topic search. Runs quickly while there is
+    a backlog, idles at 15 seconds, and backs off up to 10 minutes while the
+    embedding model is down.
+    """
     settings = get_settings()
     delay = 5.0
     while True:
@@ -691,6 +767,9 @@ async def index_loop() -> None:
 
 
 async def retention_once(settings: Settings) -> dict[str, Any]:
+    """Purge prompt and response text older than the retention period, except held
+    records, and audit what was purged.
+    """
     async with sessions()() as s:
         result = await R.purge_expired(s, settings.discovery_retention_days)
     if result["purged"] or result["held"]:
@@ -701,6 +780,9 @@ async def retention_once(settings: Settings) -> dict[str, Any]:
 
 
 async def retention_loop() -> None:
+    """Background task: run retention a minute after start, then every
+    discovery_retention_interval_hours. Failures are logged and audited.
+    """
     settings = get_settings()
     await asyncio.sleep(60)
     while True:

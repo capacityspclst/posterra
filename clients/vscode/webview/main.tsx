@@ -1,3 +1,6 @@
+// The agent panel's entry point: renders the panel and applies the state and
+// conversation updates the extension sends.
+
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Item, PanelState, ToPanel } from "../src/protocol";

@@ -24,6 +24,7 @@ function Svg({ children, size = 16, title }: { children: ReactNode; size?: numbe
   );
 }
 
+/** The panel's icons, drawn to match VS Code's. */
 export const Icon = {
   file: () => (
     <Svg>
@@ -171,6 +172,7 @@ export const Icon = {
   ),
 };
 
+/** The icon for a skill card. */
 export function skillIcon(icon: SkillIcon) {
   switch (icon) {
     case "book":
@@ -192,6 +194,7 @@ export function skillIcon(icon: SkillIcon) {
   }
 }
 
+/** The icon for a tool call. */
 export function toolIcon(tool: string) {
   if (tool === "read_file") return Icon.file();
   if (tool === "list_files") return Icon.folder();

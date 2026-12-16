@@ -40,11 +40,13 @@ Today is {today} (UTC)."""
 
 
 def _short(result: dict[str, Any]) -> str:
+    """A tool result as compact JSON for the model, cut at MAX_RESULT_CHARS."""
     text = json.dumps(result, default=str, separators=(",", ":"))
     return text if len(text) <= MAX_RESULT_CHARS else text[:MAX_RESULT_CHARS] + '..."(cut)"'
 
 
 def _summary(name: str, result: dict[str, Any]) -> str:
+    """A short line saying what a tool returned, for the steps shown under the answer."""
     for key in (
         "days",
         "top",
@@ -73,6 +75,11 @@ async def ask(
     who: str,
     today: datetime | None = None,
 ) -> dict[str, Any]:
+    """Answer an operations question with the chosen model and the copilot's read-only
+    tools, for up to 6 rounds of tool calls. Returns the answer, the steps taken,
+    and an incident if the model proposed one. Raises GatewayError if it doesn't
+    finish.
+    """
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": SYSTEM.format(today=(today or now()).date().isoformat())}
     ]

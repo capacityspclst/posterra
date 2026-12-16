@@ -37,6 +37,9 @@ SUGGESTIONS = [
 
 
 async def _config(session: AsyncSession, settings: Settings) -> dict[str, str]:
+    """The copilot's chat alias and ServiceNow connection, with the installation's
+    default alias when none is saved.
+    """
     row = await session.get(Setting, SETTINGS_KEY)
     try:
         cfg = json.loads(row.value) if row and row.value else {}
@@ -54,6 +57,10 @@ async def overview(
     settings: Settings = Depends(get_settings),
     _: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """The copilot settings, the chat aliases to pick from, the ServiceNow connections
+    and whether each can create incidents, the suggested questions and the traces
+    link (admins only).
+    """
     aliases = (await session.scalars(select(Alias).where(Alias.type == "chat").order_by(Alias.name))).all()
     conns = (await session.scalars(select(Connection).where(Connection.type == "servicenow"))).all()
     return {
@@ -73,6 +80,8 @@ async def overview(
 
 
 class SettingsIn(BaseModel):
+    """The chat alias the copilot uses, and the ServiceNow connection for incidents."""
+
     alias: str = Field(min_length=1, max_length=100)
     connection_id: str = Field(default="", max_length=60)
 
@@ -84,6 +93,9 @@ async def set_settings(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Save the copilot settings. The alias must be a chat alias and the connection
+    must exist. Audited.
+    """
     a = await session.get(Alias, body.alias)
     if a is None or a.type != "chat":
         raise HTTPException(400, f"{body.alias} isn't a chat alias.")
@@ -100,11 +112,17 @@ async def set_settings(
 
 
 class Turn(BaseModel):
+    """One earlier turn of the conversation."""
+
     role: str = Field(pattern="^(user|assistant)$")
     content: str = Field(max_length=8000)
 
 
 class AskIn(BaseModel):
+    """A question, up to 20 earlier turns, and an alias to use instead of the saved
+    one.
+    """
+
     question: str = Field(min_length=1, max_length=2000)
     history: list[Turn] = Field(default_factory=list, max_length=20)
     alias: str = Field(default="", max_length=100)
@@ -117,6 +135,10 @@ async def ask(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Answer an operations question with the copilot, which reads Posterra's data
+    through its tools and may propose an incident. Returns the answer, the steps
+    taken and the trace id. Audited.
+    """
     cfg = await _config(session, settings)
     alias = body.alias or cfg["alias"]
     a = await session.get(Alias, alias)
@@ -151,6 +173,10 @@ async def ask(
 
 
 class IncidentIn(BaseModel):
+    """An incident to open in ServiceNow from a copilot answer, with the trace ids to
+    attach.
+    """
+
     connection_id: str = Field(min_length=1, max_length=60)
     short_description: str = Field(min_length=1, max_length=160)
     description: str = Field(default="", max_length=8000)

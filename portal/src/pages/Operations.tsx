@@ -20,6 +20,7 @@ const STATE: Record<HealthTargetRow["state"], { tone: "ok" | "bad" | "muted"; la
   no_data: { tone: "muted", label: "Not enough traffic" },
 };
 
+/** Milliseconds, or seconds from 1,000 ms. */
 export function ms(v: number | null | undefined) {
   if (v == null) return "–";
   return v >= 1000 ? `${(v / 1000).toFixed(1)} s` : `${Math.round(v)} ms`;
@@ -34,6 +35,7 @@ function cost(v: number | null | undefined) {
   return v < 0.01 && v > 0 ? `$${v.toFixed(4)}` : usd(v);
 }
 
+/** A health target's value in its metric's units. */
 export function showMetric(metric: HealthMetric, v: number | null | undefined) {
   return metric === "error_rate" ? rate(v) : metric === "p95_ms" ? ms(v) : cost(v);
 }
@@ -48,6 +50,7 @@ function hourLabel(h: string, hours: number) {
   return hours > 24 ? d.toLocaleDateString(undefined, { weekday: "short" }) : d.toLocaleTimeString(undefined, { hour: "numeric" });
 }
 
+/** The AI operations page. */
 export default function Operations({ go }: { go: (id: PageId) => void }) {
   const [hours, setHours] = useState(24);
   const data = useLoad(() => api.get<OpsOverview>(`/api/aiops?hours=${hours}`), [hours], 60000);

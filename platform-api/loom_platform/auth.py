@@ -31,6 +31,10 @@ _ALGS = frozenset({"RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256"
 
 @dataclass(frozen=True)
 class Principal:
+    """The signed-in person: Keycloak subject, username, email and name, their roles
+    and groups (role groups and workspaces/...), and the token they signed in with.
+    """
+
     sub: str
     username: str
     email: str = ""
@@ -40,10 +44,15 @@ class Principal:
     token: str = ""
 
     def has(self, role: str) -> bool:
+        """True when they have this role."""
         return role in self.roles
 
 
 async def _jwks(settings: Settings, force: bool = False) -> list[dict[str, Any]]:
+    """Keycloak's signing keys, cached for five minutes. force refetches (at most every
+    30 seconds) for a key id not seen yet; after a failed fetch, retries wait a
+    little.
+    """
     async with _jwks_lock:
         age = time.monotonic() - _jwks_cache["at"]
         if _jwks_cache["keys"] and age < _JWKS_TTL and not (force and age > 30):
@@ -65,6 +74,9 @@ async def _jwks(settings: Settings, force: bool = False) -> list[dict[str, Any]]
 
 
 def _pick(keys: list[dict[str, Any]], kid: str | None) -> dict[str, Any] | None:
+    """The signing key with this key id; without a key id, the only signing key if
+    there is just one.
+    """
     sig = [k for k in keys if k.get("use", "sig") == "sig"]
     if kid:
         return next((k for k in sig if k.get("kid") == kid), None)
@@ -72,6 +84,10 @@ def _pick(keys: list[dict[str, Any]], kid: str | None) -> dict[str, Any] | None:
 
 
 async def verify_token(token: str, settings: Settings) -> dict[str, Any]:
+    """The claims of a valid sign-in token: signed by Keycloak with an asymmetric
+    algorithm, for this audience and issuer, and not expired. Signature checks are
+    skipped only with auth_insecure_dev, for local tests.
+    """
     if settings.auth_insecure_dev:
         return jwt.decode(token, options={"verify_signature": False})
     header = jwt.get_unverified_header(token)
@@ -93,6 +109,9 @@ async def verify_token(token: str, settings: Settings) -> dict[str, Any]:
 
 
 def principal_from_claims(claims: dict[str, Any], token: str = "") -> Principal:
+    """A Principal from token claims: roles from roles and realm_access, groups from
+    groups and Posterra's workspace group paths.
+    """
     roles = set(claims.get("roles") or [])
     roles |= set((claims.get("realm_access") or {}).get("roles") or [])
     groups = {str(group).lstrip("/") for group in claims.get("groups") or []}
@@ -116,6 +135,9 @@ async def current_principal(
     request: Request,
     settings: Settings = Depends(get_settings),
 ) -> Principal:
+    """The signed-in person, from the token oauth2-proxy forwards or a bearer token;
+    401 when there is none or it isn't valid.
+    """
     raw = request.headers.get(TOKEN_HEADER) or ""
     if not raw:
         auth = request.headers.get("Authorization") or ""
@@ -132,6 +154,7 @@ async def current_principal(
 async def require_admin(
     who: Principal = Depends(current_principal), settings: Settings = Depends(get_settings)
 ) -> Principal:
+    """Only platform admins."""
     if not who.has(settings.admin_role):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Only platform admins can do this.")
     return who
@@ -140,18 +163,21 @@ async def require_admin(
 async def require_builder(
     who: Principal = Depends(current_principal), settings: Settings = Depends(get_settings)
 ) -> Principal:
+    """Only builders and platform admins."""
     if not (who.has(settings.builder_role) or who.has(settings.admin_role)):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Only builders can publish agents.")
     return who
 
 
 def is_reviewer(who: Principal, settings: Settings) -> bool:
+    """True for reviewers and platform admins."""
     return who.has(settings.reviewer_role) or who.has(settings.admin_role)
 
 
 async def require_reviewer(
     who: Principal = Depends(current_principal), settings: Settings = Depends(get_settings)
 ) -> Principal:
+    """Only reviewers and platform admins."""
     if not is_reviewer(who, settings):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Only reviewers and platform admins can review agents.")
     return who
@@ -160,11 +186,15 @@ async def require_reviewer(
 async def require_internal(
     x_loom_internal_token: str = Header(default=""), settings: Settings = Depends(get_settings)
 ) -> None:
+    """Only Posterra's own services, with the internal token (compared in constant
+    time).
+    """
     if not settings.internal_token or not hmac.compare_digest(x_loom_internal_token, settings.internal_token):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "internal token required")
 
 
 def is_compliance(who: Principal, settings: Settings) -> bool:
+    """True for the roles that may use legal discovery."""
     return any(who.has(r) for r in settings.discovery_roles)
 
 

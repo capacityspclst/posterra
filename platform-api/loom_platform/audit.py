@@ -71,6 +71,7 @@ def _clean(detail: dict[str, Any]) -> dict[str, Any]:
 
 
 def _clean_value(value: Any) -> Any:
+    """A value with secrets removed from any dicts inside it."""
     if isinstance(value, dict):
         return _clean(value)
     if isinstance(value, (list, tuple)):

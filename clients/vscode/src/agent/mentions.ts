@@ -7,6 +7,10 @@ import { listFiles, resolvePath } from "./files";
 const MENTION = /(?:^|\s)@([\w./-][\w./@+-]*?)(?::(\d+)(?:-(\d+))?)?(?=[\s,;!?)]|\.(?:\s|$)|$)/g;
 const MAX_FILE = 200_000;
 
+/**
+ * The files and folders a message @mentions, read from the workspace as context for the model, and their
+ * paths for the panel.
+ */
 export async function attachMentions(root: string, text: string): Promise<{ context: string; files: string[] }> {
   if (!root) return { context: "", files: [] };
   const parts: string[] = [];

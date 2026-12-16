@@ -91,6 +91,7 @@ function ReleaseCard({ release, current, repo, first }: { release: Release; curr
   );
 }
 
+/** The Releases page: what changed in each version. */
 export default function Releases() {
   const { data, error, loading } = useLoad(() => api.get<ReleaseHistory>("/api/releases"));
   const releases = data?.releases ?? [];

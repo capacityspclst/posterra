@@ -33,12 +33,18 @@ _BULLET = re.compile(r"^\s*[-*]\s+(?P<text>.+)$")
 
 @dataclass
 class Section:
+    """A heading in a release's notes and its bullet points."""
+
     name: str
     items: list[str] = field(default_factory=list)
 
 
 @dataclass
 class Release:
+    """One release from CHANGELOG.md: version, date, title, summary paragraph and
+    sections.
+    """
+
     version: str
     date: str = ""
     title: str = ""
@@ -54,6 +60,9 @@ def parse(text: str) -> list[Release]:
     summary: list[str] = []
 
     def close_summary() -> None:
+        """Keep the paragraph collected so far as the release's summary if it has none
+        yet.
+        """
         if rel is not None and summary and not rel.summary:
             rel.summary = " ".join(summary)
         summary.clear()
@@ -97,6 +106,9 @@ def parse(text: str) -> list[Release]:
 
 
 def changelog_path() -> Path | None:
+    """Where CHANGELOG.md is: LOOM_CHANGELOG_PATH, the image's working directory, or
+    the repository checkout.
+    """
     candidates = [
         os.environ.get("LOOM_CHANGELOG_PATH", ""),
         str(Path.cwd() / "CHANGELOG.md"),  # the image (WORKDIR /app)
@@ -110,10 +122,14 @@ def changelog_path() -> Path | None:
 
 @lru_cache
 def load() -> list[Release]:
+    """Every release in the changelog, read once."""
     path = changelog_path()
     return parse(path.read_text(encoding="utf-8")) if path else []
 
 
 def as_json(releases: list[Release]) -> list[dict[str, Any]]:
     # An empty Unreleased section is noise on the console.
+    """The releases as the console's Releases page needs them, leaving out an empty
+    Unreleased section.
+    """
     return [asdict(r) for r in releases if r.version != UNRELEASED or r.sections or r.summary]

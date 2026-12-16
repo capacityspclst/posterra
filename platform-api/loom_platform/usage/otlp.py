@@ -26,10 +26,11 @@ PRINCIPAL_KEYS = ("enduser.id", "user.id", "gen_ai.user.id", "loom.principal")
 
 
 class OtlpError(ValueError):
-    pass
+    """An OTLP payload Posterra can't read."""
 
 
 def _value(v: dict[str, Any]) -> Any:
+    """The value of an OTLP AnyValue: string, integer, double or boolean."""
     for k in ("stringValue", "intValue", "doubleValue", "boolValue"):
         if k in v:
             return v[k]
@@ -37,10 +38,12 @@ def _value(v: dict[str, Any]) -> Any:
 
 
 def _attrs(items: list[dict[str, Any]] | None) -> dict[str, Any]:
+    """OTLP attributes as a plain dict."""
     return {a.get("key", ""): _value(a.get("value") or {}) for a in items or []}
 
 
 def _first(attrs: dict[str, Any], keys: tuple[str, ...]) -> Any:
+    """The first of these attributes that has a value, or None."""
     for k in keys:
         if attrs.get(k) not in (None, ""):
             return attrs[k]
@@ -48,6 +51,7 @@ def _first(attrs: dict[str, Any], keys: tuple[str, ...]) -> Any:
 
 
 def _int(v: Any) -> int:
+    """A count from any value, never below 0."""
     try:
         return max(0, int(float(v)))
     except (TypeError, ValueError):
@@ -134,6 +138,7 @@ def _trace_id(v: Any) -> str:
 
 
 def _failed(span: dict[str, Any]) -> tuple[bool, str]:
+    """Whether a span ended in error, and its status message."""
     st = span.get("status") or {}
     code = st.get("code")
     return code in (2, "2", "STATUS_CODE_ERROR"), str(st.get("message") or "")

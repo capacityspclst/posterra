@@ -1,3 +1,6 @@
+// Tests for organisation skills: the folder hash, safe paths, download and
+// clean-up.
+
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

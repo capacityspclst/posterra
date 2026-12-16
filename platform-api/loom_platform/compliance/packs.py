@@ -23,6 +23,9 @@ SIGNING_LABEL = b"loom-compliance-pack-v1"
 
 # ---------------------------------------------------------------- notes
 async def get_notes(session: AsyncSession) -> dict[str, Any]:
+    """The notes people added to controls (for evidence Posterra doesn't hold), by
+    framework and control.
+    """
     row = await session.get(Setting, SETTINGS_KEY)
     try:
         data = json.loads(row.value) if row and row.value else {}
@@ -32,6 +35,9 @@ async def get_notes(session: AsyncSession) -> dict[str, Any]:
 
 
 async def set_note(session: AsyncSession, key: str, text: str, by: str) -> dict[str, Any] | None:
+    """Add, change or (with empty text) remove a note on a control, with who wrote it
+    and when. Returns the note.
+    """
     row = await session.get(Setting, SETTINGS_KEY)
     if row is None:
         row = Setting(key=SETTINGS_KEY)
@@ -50,6 +56,9 @@ async def set_note(session: AsyncSession, key: str, text: str, by: str) -> dict[
 async def assess(
     session: AsyncSession, fw: Framework, start: datetime, end: datetime, verify_chain: bool = False
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Rate every control of a framework for the period from live evidence and notes.
+    Returns the controls and the evidence.
+    """
     ev = await evidence.collect(session, start, end, verify_chain=verify_chain)
     controls = rate(fw, ev, await get_notes(session))
     return controls, ev
@@ -57,21 +66,27 @@ async def assess(
 
 # ---------------------------------------------------------------- signing
 def canonical(content: dict[str, Any]) -> bytes:
+    """A pack's content as canonical JSON bytes, the form that is hashed and signed."""
     return json.dumps(content, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str).encode()
 
 
 def signing_key(encryption_key: str) -> bytes:
+    """The key packs are signed with, derived from the install's encryption key so it
+    never leaves the install.
+    """
     if not encryption_key:
         raise RuntimeError("LOOM_ENCRYPTION_KEY is not set")
     return hmac.new(encryption_key.encode(), SIGNING_LABEL, hashlib.sha256).digest()
 
 
 def sign(encryption_key: str, content: dict[str, Any]) -> tuple[str, str]:
+    """A pack's SHA-256 and its HMAC-SHA256 signature."""
     data = canonical(content)
     return hashlib.sha256(data).hexdigest(), hmac.new(signing_key(encryption_key), data, hashlib.sha256).hexdigest()
 
 
 def verify(encryption_key: str, pack: CompliancePack) -> dict[str, bool]:
+    """Whether a stored pack's content and signature still match."""
     sha, sig = sign(encryption_key, pack.content)
     return {
         "content_ok": hmac.compare_digest(sha, pack.sha256),
@@ -82,6 +97,9 @@ def verify(encryption_key: str, pack: CompliancePack) -> dict[str, bool]:
 async def build(
     session: AsyncSession, fw: Framework, start: datetime, end: datetime, by: str, encryption_key: str
 ) -> CompliancePack:
+    """Build and store a signed evidence pack for a framework and period, with a full
+    chain check of the prompt record.
+    """
     controls, ev = await assess(session, fw, start, end, verify_chain=True)
     made = now()
     content = {
@@ -113,6 +131,7 @@ async def build(
 
 
 def pack_out(p: CompliancePack, full: bool = False) -> dict[str, Any]:
+    """A pack for the console; with full, its content too."""
     fw = FRAMEWORKS.get(p.framework)
     out = {
         "id": p.id,
@@ -177,10 +196,12 @@ h2{page-break-after:avoid}
 
 
 def _e(v: Any) -> str:
+    """A value escaped for HTML."""
     return html.escape("" if v is None else str(v))
 
 
 def _table(rows: list[dict[str, Any]], cols: list[tuple[str, str]]) -> str:
+    """An HTML table of rows with these (key, title) columns, or 'None.'."""
     if not rows:
         return "<p class='muted'>None.</p>"
     head = "".join(f"<th>{_e(t)}</th>" for _, t in cols)
@@ -197,6 +218,7 @@ def _table(rows: list[dict[str, Any]], cols: list[tuple[str, str]]) -> str:
 
 
 def _facts(d: dict[str, Any]) -> str:
+    """An HTML table of a dict's simple values."""
     rows = "".join(
         f"<tr><th>{_e(k.replace('_', ' '))}</th><td>{_e(json.dumps(v) if isinstance(v, dict) else v)}</td></tr>"
         for k, v in d.items()
@@ -206,6 +228,9 @@ def _facts(d: dict[str, Any]) -> str:
 
 
 def render_html(p: CompliancePack) -> str:
+    """A pack as a printable HTML page: summary, every control with its rating,
+    findings and notes, and the evidence behind them, with its hash and signature.
+    """
     c = p.content
     s = c["summary"]
     parts = [

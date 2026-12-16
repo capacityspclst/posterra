@@ -1,3 +1,6 @@
+// An agent's workflow for Agent fleet: a saved Studio flow as steps and
+// links, or a recent run built from the agent's calls.
+
 import { useId, useState } from "react";
 import { api, type InventoryAgent, type KeyActivity } from "../api";
 import { Alert, Badge, Card, Empty, tokens, useLoad, when } from "../ui";
@@ -186,6 +189,7 @@ function ObservedRun({ report }: { report: Report }) {
   );
 }
 
+/** An agent's workflow or latest run, drawn as steps and links. */
 export default function AgentFlow({ agent, calls }: { agent: InventoryAgent; calls: KeyActivity["calls"] }) {
   const [view, setView] = useState<"workflow" | "run">(agent.kind === "studio" ? "workflow" : "run");
   const [report, setReport] = useState<Report | null>(null);

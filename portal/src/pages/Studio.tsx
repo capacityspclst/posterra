@@ -1,3 +1,6 @@
+// Studio catalog: which Studio components and templates builders may use.
+// Posterra pushes the choice to Studio; Posterra's own components stay on.
+
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { Alert, Badge, Button, Card, Empty, PageHeader, useLoad } from "../ui";
@@ -12,6 +15,7 @@ interface CatalogComponent {
   approved: boolean;
   visible: boolean;
 }
+/** What GET /api/studio/catalog returns. */
 export interface CatalogData {
   components: CatalogComponent[];
   templates: { key: string; name: string; approved: boolean }[];
@@ -37,6 +41,7 @@ function categoryName(c: string): string {
   return CATEGORY_NAMES[c] ?? c.replace(/_/g, " ").replace(/^\w/, (x) => x.toUpperCase());
 }
 
+/** The Studio catalog page. */
 export default function Studio() {
   const { data, error, reload, loading } = useLoad(() => api.get<CatalogData>("/api/studio/catalog"));
   const [approved, setApproved] = useState<Set<string>>(new Set());

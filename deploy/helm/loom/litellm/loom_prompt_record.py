@@ -39,6 +39,7 @@ SKIP_CALL_TYPES = {"aembedding", "embedding", "amoderation", "moderation", "aima
 
 
 def _iso(value: Any) -> str | None:
+    """An ISO time from a datetime or a Unix timestamp, in UTC; other values as text."""
     if value is None:
         return None
     if isinstance(value, datetime):
@@ -50,6 +51,9 @@ def _iso(value: Any) -> str | None:
 
 
 def _response_text(slo: dict[str, Any], response_obj: Any) -> Any:
+    """The model's answer: each choice's message content with any tool calls as JSON,
+    or the output of a Responses API call.
+    """
     resp = slo.get("response")
     if isinstance(resp, dict):
         choices = resp.get("choices") or []
@@ -70,6 +74,10 @@ def _response_text(slo: dict[str, Any], response_obj: Any) -> Any:
 
 
 def normalize(kwargs: dict[str, Any], response_obj: Any, start_time: Any, end_time: Any, failed: bool) -> dict | None:
+    """One gateway call as a prompt record for Posterra, or None when it isn't
+    recorded: embeddings (unless LOOM_RECORD_EMBEDDINGS is on), moderation and image
+    calls, and Posterra's own shadow-test replays and judge calls.
+    """
     slo = kwargs.get("standard_logging_object") or {}
     call_type = str(slo.get("call_type") or kwargs.get("call_type") or "")
     if call_type in SKIP_CALL_TYPES and not (RECORD_EMBEDDINGS and "embedding" in call_type):
@@ -131,6 +139,10 @@ def normalize(kwargs: dict[str, Any], response_obj: Any, start_time: Any, end_ti
 
 
 class LoomPromptRecord(CustomLogger):
+    """A LiteLLM callback that sends every recorded call to the Platform API in the
+    background, so recording never slows or breaks a request.
+    """
+
     def __init__(self) -> None:
         super().__init__()
         self.queue: asyncio.Queue[dict[str, Any]] | None = None
@@ -138,6 +150,9 @@ class LoomPromptRecord(CustomLogger):
         self.dropped = 0
 
     def _enqueue(self, item: dict[str, Any] | None) -> None:
+        """Queue a record and start the sender if it isn't running. Drops the record,
+        and logs it, when the queue is full.
+        """
         if item is None:
             return
         if self.queue is None:
@@ -151,18 +166,24 @@ class LoomPromptRecord(CustomLogger):
         self.queue.put_nowait(item)
 
     async def async_log_success_event(self, kwargs, response_obj, start_time, end_time):  # noqa: ANN001
+        """Record a call that worked."""
         try:
             self._enqueue(normalize(kwargs, response_obj, start_time, end_time, failed=False))
         except Exception:  # noqa: BLE001 - never break a request
             log.exception("could not record a model call for Posterra")
 
     async def async_log_failure_event(self, kwargs, response_obj, start_time, end_time):  # noqa: ANN001
+        """Record a call that failed."""
         try:
             self._enqueue(normalize(kwargs, response_obj, start_time, end_time, failed=True))
         except Exception:  # noqa: BLE001
             log.exception("could not record a failed model call for Posterra")
 
     async def _flush_forever(self) -> None:
+        """Send queued records in batches of up to 100. Retries with backoff up to a
+        minute while the API is down or busy; a batch the API rejects as malformed
+        is dropped so it can't block the rest.
+        """
         assert self.queue is not None
         delay = 1.0
         async with httpx.AsyncClient(timeout=30, headers={"X-Loom-Internal-Token": TOKEN}) as client:

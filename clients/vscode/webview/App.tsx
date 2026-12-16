@@ -21,6 +21,7 @@ const LEVEL_TEXT: Record<BudgetView["level"], string> = {
   over: "Budget used up",
 };
 
+/** The spend badge: budget used and this task's cost, with details on click. */
 export function SpendBadge({ budget, taskCost, personal = false }: { budget: BudgetView; taskCost: number | null; personal?: boolean }) {
   const [open, setOpen] = useState(false);
   const pct = budget.percent === null ? null : Math.min(100, budget.percent);
@@ -672,6 +673,7 @@ interface PickedDraft {
   picked: Picked | null;
 }
 
+/** The agent panel. */
 export function App({ state }: { state: PanelState | null }) {
   const [picked, setPickedState] = useState<Picked | null>(() => saved<PickedDraft>().picked ?? null);
   const setPicked = (p: Picked | null) => {

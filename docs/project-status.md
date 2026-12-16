@@ -19,6 +19,10 @@ Branch `claude/readme-comments` from `main` at `376e37c`, by Claude Code, at the
 
 Expected paths: `README.md`, `platform-api/loom_platform/`, `scripts/`, `portal/src/`, `clients/vscode/`, `deploy/helm/loom/`, `.github/workflows/`, this file. Overlap: no open pull requests; remote `codex/*` branches are already merged (#78, #79).
 
+Also: the chart's description and the console's package description now match the README; two Posterra Code comments that still described personal mode and organisation guidance levels as future work were corrected. Each docstring was checked against the code it describes, and about 30 first drafts were corrected on the way.
+
+Validation: Platform API 226 passed, 1 skipped (rego-cpp needs `libatomic1`, which the slim test image lacked); ruff check and format clean for the Platform API, Studio add-ons and scripts; console and demo builds (type-checked); Posterra Code type-check and 107 tests passed; `helm lint` for the personal and enterprise profiles; every profile renders, and the rendered chart differs from the previous commit only in docstring text inside the Studio and gateway add-ons and their two config checksums. Coverage: every non-test Python function and class, and every TypeScript export, has a docstring or comment.
+
 ## December 16 release 0.7.1
 
 Branch `claude/release-0.7.1` from `main` at `ebcdbe0`, by Claude Code. `v0.7.0` was tagged on `809dded` on 2026-12-16 with the founder's approval; the image and chart are published, signed and pull without signing in. Scope, from the 0.7.1 row of [runs-itself.md](runs-itself.md):

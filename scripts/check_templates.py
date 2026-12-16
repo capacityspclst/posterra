@@ -39,6 +39,10 @@ LOOM_FILES = {
 
 
 def problems(flow: dict) -> list[str]:
+    """What is wrong with a template flow: Posterra components whose code is older than
+    the component files, and links Studio would drop because they come from an
+    output that isn't selected.
+    """
     out = []
     nodes = {n["id"]: n for n in flow["data"]["nodes"]}
     for n in nodes.values():

@@ -42,6 +42,9 @@ def _texts(items: Any) -> list[tuple[str, str]]:
 
 
 def _chunks(text: str) -> list[str]:
+    """Split text into pieces of about CHUNK characters, ending at a line or sentence
+    where one is near, with OVERLAP characters shared between pieces.
+    """
     text = re.sub(r"[ \t]+", " ", text).strip()
     if len(text) <= CHUNK:
         return [text]
@@ -59,6 +62,7 @@ def _chunks(text: str) -> list[str]:
 
 
 def _cosine(a: list[float], b: list[float]) -> float:
+    """The cosine similarity of two vectors."""
     dot = sum(x * y for x, y in zip(a, b, strict=False))
     na = math.sqrt(sum(x * x for x in a)) or 1.0
     nb = math.sqrt(sum(y * y for y in b)) or 1.0
@@ -66,6 +70,9 @@ def _cosine(a: list[float], b: list[float]) -> float:
 
 
 def _keyword_score(query: str, text: str) -> float:
+    """A plain keyword score: the share of the query's words in the text, plus a little
+    for how often they appear.
+    """
     q = set(WORD.findall(query.lower()))
     if not q:
         return 0.0
@@ -77,6 +84,10 @@ def _keyword_score(query: str, text: str) -> float:
 
 
 class LoomKnowledgeComponent(Component):
+    """A Studio component that searches the documents connected to it, with embeddings
+    from the gateway when it can and keyword search when it can't.
+    """
+
     display_name = "Posterra Knowledge"
     description = (
         "Search your documents. Connect files (for example from Read File), then let an agent use it as a tool "
@@ -124,6 +135,7 @@ class LoomKnowledgeComponent(Component):
     ]
 
     def update_build_config(self, build_config: dict, field_value: Any, field_name: str | None = None) -> dict:
+        """Offer the embedding aliases this installation has, keeping the choice valid."""
         if field_name in (None, "embedding_model"):
             options = alias_names("embedding", ["embed-default"])
             build_config["embedding_model"]["options"] = options
@@ -133,6 +145,7 @@ class LoomKnowledgeComponent(Component):
 
     # ------------------------------------------------------------ storage
     def _loom_store(self) -> Path:
+        """The JSON file that holds this agent's collection, made safe as a path."""
         root = Path(os.environ.get("LANGFLOW_CONFIG_DIR") or "/tmp") / "loom-knowledge"
         flow = re.sub(r"[^A-Za-z0-9_-]", "", flow_id_of(self) or "shared")[:64] or "shared"
         name = re.sub(r"[^A-Za-z0-9_-]", "-", (self.collection or "my-documents").strip())[:80] or "my-documents"
@@ -141,6 +154,9 @@ class LoomKnowledgeComponent(Component):
         return path
 
     def _loom_embed(self, texts: list[str]) -> list[list[float]] | None:
+        """Embeddings for the texts, in batches through the gateway with the agent's
+        own key. None when they can't be had, so the caller falls back to keywords.
+        """
         try:
             info = flow_key(flow_id_of(self))
             check_alias(info, self.embedding_model)
@@ -165,6 +181,10 @@ class LoomKnowledgeComponent(Component):
         return vectors
 
     def _loom_index(self) -> dict[str, Any]:
+        """The collection, brought up to date: new or changed documents are chunked and
+        embedded, removed ones dropped, and everything starts again if the embedding
+        model changed.
+        """
         path = self._loom_store()
         store: dict[str, Any] = {"model": self.embedding_model, "docs": {}}
         if path.exists():
@@ -204,6 +224,7 @@ class LoomKnowledgeComponent(Component):
 
     # ------------------------------------------------------------ search
     def _loom_find(self) -> list[dict[str, Any]]:
+        """The chunks that best match the question, best first, top_k of them."""
         query = (self.query or "").strip()
         if not query:
             raise ValueError("Ask a question to search the documents.")
@@ -227,6 +248,9 @@ class LoomKnowledgeComponent(Component):
         return scored[: max(1, int(self.top_k or 4))]
 
     def search(self) -> Message:
+        """The best matches as numbered text with their sources, for an agent or a
+        chat.
+        """
         results = self._loom_find()
         if not results:
             text = "No documents are connected yet."
@@ -236,4 +260,5 @@ class LoomKnowledgeComponent(Component):
         return Message(text=text)
 
     def search_data(self) -> list[Data]:
+        """The best matches as data, with source, text and score."""
         return [Data(data=r) for r in self._loom_find()]

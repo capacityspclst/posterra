@@ -19,6 +19,9 @@ router = APIRouter(prefix="/api", tags=["users"])
 
 
 def temp_password() -> str:
+    """A random 16-character temporary password with at least one upper case letter,
+    one lower case letter and one digit. The user changes it at first sign-in.
+    """
     alphabet = string.ascii_letters + string.digits
     while True:
         pw = "".join(secrets.choice(alphabet) for _ in range(16))
@@ -27,6 +30,8 @@ def temp_password() -> str:
 
 
 class UserIn(BaseModel):
+    """A new user: Keycloak username, name and email, their role groups (builder by default) and workspaces."""
+
     username: str = Field(min_length=2, max_length=60, pattern=r"^[a-zA-Z0-9._@-]+$")
     email: str = ""
     first_name: str = ""
@@ -36,6 +41,8 @@ class UserIn(BaseModel):
 
 
 class UserPatch(BaseModel):
+    """Changes to a user. Fields left out stay as they are."""
+
     enabled: bool | None = None
     roles: list[str] | None = None
     workspaces: list[str] | None = None
@@ -45,6 +52,8 @@ class UserPatch(BaseModel):
 
 
 class WorkspaceIn(BaseModel):
+    """A new workspace: a team, kept as a Keycloak group, with its own keys and budgets."""
+
     name: str = Field(min_length=2, max_length=60, pattern=r"^[a-zA-Z0-9 ._-]+$")
 
 
@@ -58,11 +67,15 @@ async def _group_index() -> tuple[dict[str, str], dict[str, str]]:
 
 
 def _wrap(exc: IdentityError) -> HTTPException:
+    """Turn a Keycloak error into a 502 the console can show."""
     return HTTPException(502, f"Keycloak did not accept the change: {exc}")
 
 
 @router.get("/users")
 async def list_users(_: Principal = Depends(require_admin)) -> dict[str, Any]:
+    """Every Keycloak user with their roles and workspaces, plus the workspace list,
+    for the Users page (admins only).
+    """
     kc = adapters().identity
     try:
         users = await kc.users()
@@ -96,6 +109,9 @@ async def list_users(_: Principal = Depends(require_admin)) -> dict[str, Any]:
 
 
 async def _sync_groups(user_id: str, roles: list[str] | None, workspaces: list[str] | None) -> None:
+    """Make the user's Keycloak role and workspace groups match these lists. None
+    leaves that kind of group alone; unknown names are refused with a 400.
+    """
     kc = adapters().identity
     role_ids, ws_ids = await _group_index()
     current = await kc.user_groups(user_id)
@@ -121,6 +137,9 @@ async def _sync_groups(user_id: str, roles: list[str] | None, workspaces: list[s
 
 @router.post("/users")
 async def create_user(body: UserIn, who: Principal = Depends(require_admin)) -> dict[str, Any]:
+    """Create a user in Keycloak with a temporary password, put them in their groups
+    and return the password once. Audited.
+    """
     password = temp_password()
     try:
         user_id = await adapters().identity.create_user(
@@ -136,6 +155,9 @@ async def create_user(body: UserIn, who: Principal = Depends(require_admin)) -> 
 
 @router.patch("/users/{user_id}")
 async def update_user(user_id: str, body: UserPatch, who: Principal = Depends(require_admin)) -> dict[str, Any]:
+    """Change a user's details, groups or whether they can sign in. Admins can't turn
+    off their own account or remove their own platform admin role. Audited.
+    """
     kc = adapters().identity
     try:
         user = await kc.user(user_id)
@@ -165,6 +187,7 @@ async def update_user(user_id: str, body: UserPatch, who: Principal = Depends(re
 
 @router.post("/users/{user_id}/reset-password")
 async def reset_password(user_id: str, who: Principal = Depends(require_admin)) -> dict[str, Any]:
+    """Give a user a new temporary password, returned once; they must change it at next sign-in. Audited."""
     password = temp_password()
     try:
         user = await adapters().identity.user(user_id)
@@ -177,6 +200,7 @@ async def reset_password(user_id: str, who: Principal = Depends(require_admin)) 
 
 @router.delete("/users/{user_id}")
 async def delete_user(user_id: str, who: Principal = Depends(require_admin)) -> dict[str, Any]:
+    """Delete a user from Keycloak. Admins can't delete their own account. Audited."""
     try:
         user = await adapters().identity.user(user_id)
         if user["username"] == who.username:
@@ -190,6 +214,7 @@ async def delete_user(user_id: str, who: Principal = Depends(require_admin)) -> 
 
 @router.post("/workspaces")
 async def create_workspace(body: WorkspaceIn, who: Principal = Depends(require_admin)) -> dict[str, Any]:
+    """Create a workspace group in Keycloak. Audited."""
     try:
         gid = await adapters().identity.create_workspace(body.name.strip())
     except IdentityError as exc:
@@ -200,6 +225,7 @@ async def create_workspace(body: WorkspaceIn, who: Principal = Depends(require_a
 
 @router.delete("/workspaces/{name}")
 async def delete_workspace(name: str, who: Principal = Depends(require_admin)) -> dict[str, Any]:
+    """Delete an empty workspace group (409 while it still has members). Audited."""
     _, ws = await _group_index()
     if name not in ws:
         raise HTTPException(404, "No such workspace.")

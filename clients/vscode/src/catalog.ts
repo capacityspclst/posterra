@@ -9,9 +9,12 @@ import type { ModelInfo } from "./protocol";
 /** When the prices and model names below were last checked against each provider's pages. */
 export const CATALOG_CHECKED = "2026-12-12";
 
+/** The services personal mode can use: Anthropic, OpenAI, Google Gemini, or any OpenAI-compatible service. */
 export type ProviderId = "anthropic" | "openai" | "gemini" | "compatible";
+/** What a step asks of the model: plan, act or a fast side job. */
 export type Role = "plan" | "act" | "fast";
 
+/** A service personal mode can sign in to, and how it is called. */
 export interface Provider {
   id: ProviderId;
   /** The name people know it by, used in messages: "OpenAI didn't accept your key." */
@@ -27,6 +30,7 @@ export interface Provider {
   keyOptional?: boolean;
 }
 
+/** The services personal mode knows. */
 export const PROVIDERS: Record<ProviderId, Provider> = {
   anthropic: {
     id: "anthropic",
@@ -64,6 +68,10 @@ export const PROVIDERS: Record<ProviderId, Provider> = {
   },
 };
 
+/**
+ * A model in the catalog, with its limits, prices per million tokens and the roles it is the first pick
+ * for.
+ */
 export interface CatalogModel {
   id: string;
   provider: ProviderId;
@@ -88,6 +96,7 @@ export interface CatalogModel {
 
 const M = 1_000_000;
 
+/** Every model personal mode knows, by provider. */
 export const CATALOG: CatalogModel[] = [
   // Anthropic: prices from Anthropic's model table (cache writes are the 5-minute rate).
   {
@@ -272,10 +281,12 @@ export const CATALOG: CatalogModel[] = [
 /** Price overrides from the posterra.personal.prices setting, per million tokens. */
 export type PriceOverrides = Record<string, { input?: number; output?: number; cacheRead?: number; cacheWrite?: number }>;
 
+/** The catalog's models for one provider. */
 export function catalogFor(provider: ProviderId): CatalogModel[] {
   return CATALOG.filter((m) => m.provider === provider);
 }
 
+/** A catalog model by provider and id. */
 export function findModel(provider: ProviderId, id: string): CatalogModel | undefined {
   return CATALOG.find((m) => m.provider === provider && m.id === id);
 }

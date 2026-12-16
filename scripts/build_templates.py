@@ -42,6 +42,7 @@ AUTH_HEADER = os.environ.get("STUDIO_AUTH_HEADER", "X-Forwarded-Access-Token")
 
 
 def call(path: str, body: dict | None = None) -> dict:
+    """Call the running Studio's API as the builder whose token is in STUDIO_TOKEN."""
     req = urllib.request.Request(
         URL + path,
         data=json.dumps(body).encode() if body is not None else None,
@@ -55,6 +56,9 @@ CATALOG: dict[str, dict] = {}
 
 
 def component(key: str) -> dict:
+    """A copy of a component's spec from the Studio's catalog, or exit when this Studio
+    doesn't have it.
+    """
     for comps in CATALOG.values():
         if isinstance(comps, dict) and key in comps:
             return copy.deepcopy(comps[key])
@@ -62,16 +66,27 @@ def component(key: str) -> dict:
 
 
 def handle(d: dict) -> str:
+    """An edge handle as Langflow writes it in the flow JSON: compact JSON with œ in
+    place of quotes.
+    """
     return json.dumps(d, separators=(", ", ": ")).replace('"', "œ")
 
 
 class Flow:
+    """A Studio flow being built in code: nodes, notes and links, written out as a
+    template file the chart ships.
+    """
+
     def __init__(self, name: str, description: str, icon: str, tags: list[str]):
         self.name, self.description, self.icon, self.tags = name, description, icon, tags
         self.nodes: list[dict] = []
         self.edges: list[dict] = []
 
     def node(self, key: str, x: float, y: float, values: dict | None = None, tool: bool = False) -> str:
+        """Add a component at (x, y) with these field values. With tool, the component
+        is switched to tool mode through Studio's API, so an agent can call it.
+        Returns the node id.
+        """
         spec = component(key)
         for field, value in (values or {}).items():
             spec["template"][field]["value"] = value
@@ -112,6 +127,7 @@ class Flow:
         return nid
 
     def note(self, text: str, x: float, y: float, width: int = 380, height: int = 260) -> None:
+        """Add a sticky note at (x, y), for the explanations templates carry."""
         nid = f"note-{uuid.uuid4().hex[:5]}"
         self.nodes.append(
             {
@@ -134,9 +150,13 @@ class Flow:
         )
 
     def _node(self, nid: str) -> dict:
+        """A node of this flow by id."""
         return next(n for n in self.nodes if n["id"] == nid)
 
     def link(self, src: str, output: str, dst: str, field: str) -> None:
+        """Connect an output of one node to an input field of another, with the handles
+        and types Studio expects.
+        """
         s, t = self._node(src), self._node(dst)
         outputs = s["data"]["node"]["outputs"]
         out = next(o for o in outputs if o["name"] == output)
@@ -164,6 +184,7 @@ class Flow:
         )
 
     def dump(self, filename: str) -> None:
+        """Write the flow as a template file in deploy/helm/loom/flows/."""
         doc = {
             "name": self.name,
             "description": self.description,
@@ -179,6 +200,7 @@ class Flow:
 
 # ---------------------------------------------------------------- templates
 def ask_your_documents() -> None:
+    """Template: upload files and ask questions about them, with quoted sources."""
     f = Flow(
         "Ask your documents",
         "Upload files and ask questions about them. Answers quote the passages they come from.",
@@ -219,6 +241,7 @@ def ask_your_documents() -> None:
 
 
 def assistant_with_tools() -> None:
+    """Template: a first chat agent with a calculator and the date."""
     f = Flow(
         "Assistant with tools",
         "A chat assistant that can do math and knows today's date. A good first agent.",
@@ -255,6 +278,7 @@ def assistant_with_tools() -> None:
 
 
 def email_triage() -> None:
+    """Template: classify an email, rate its urgency and draft a reply."""
     f = Flow(
         "Email triage",
         "Paste an email to get its category, how urgent it is and a draft reply.",
@@ -290,6 +314,9 @@ def email_triage() -> None:
 
 
 def web_page_summary() -> None:
+    """Template: ask about or summarise a web page. It fetches outside addresses, so it
+    is opt-in and not in the default catalog (scripts/check_templates.py).
+    """
     f = Flow(
         "Summarize a web page",
         "Ask questions about a web page, or get a summary of it.",
@@ -324,6 +351,7 @@ def web_page_summary() -> None:
 
 
 def agent_team() -> None:
+    """Template: a coordinator agent that hands questions to other published agents."""
     f = Flow(
         "Agent team",
         "A coordinator agent that hands questions to your other published agents.",
@@ -360,6 +388,9 @@ def agent_team() -> None:
 
 
 def it_help_desk() -> None:
+    """Template: an IT help desk agent on the ServiceNow knowledge base, tickets and
+    Entra ID lookups through the Connector Hub.
+    """
     f = Flow(
         "IT help desk",
         "Answers IT questions from the ServiceNow knowledge base, checks tickets and looks people up in Entra ID.",
@@ -403,6 +434,7 @@ def it_help_desk() -> None:
 
 
 def observable_chat_bot() -> None:
+    """Template: a chat bot through the gateway with an observability checklist."""
     f = Flow(
         "Observable chat bot",
         "A gateway-backed chat bot with a built-in observability checklist.",
@@ -436,6 +468,9 @@ def observable_chat_bot() -> None:
 
 
 def draft_and_review_bot() -> None:
+    """Template: draft an answer, then have a second model call review it before a
+    person sees it.
+    """
     f = Flow(
         "Draft and review bot",
         "Draft a response, then run a separate review model call before presenting it to a human.",
@@ -501,6 +536,7 @@ TEMPLATES = {
 
 
 def main() -> None:
+    """Rebuild the named templates (all of them by default) against a running Studio."""
     if not TOKEN:
         sys.exit("Set STUDIO_TOKEN to a builder's access token.")
     wanted = sys.argv[1:] or list(TEMPLATES)

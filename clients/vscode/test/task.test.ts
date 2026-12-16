@@ -1,3 +1,6 @@
+// Tests for the agent loop: approvals, policy denials, auto-approve, Plan
+// mode, questions, bad tool calls and empty replies.
+
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";

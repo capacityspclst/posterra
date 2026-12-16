@@ -27,6 +27,7 @@ class LoginForm(HTMLParser):
         self.forms: list[dict] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        """Collect each form and its input fields."""
         a = {k: v or "" for k, v in attrs}
         if tag == "form":
             self.forms.append({"action": a.get("action", ""), "method": a.get("method", "get").lower(), "fields": {}})
@@ -34,6 +35,7 @@ class LoginForm(HTMLParser):
             self.forms[-1]["fields"][a["name"]] = (a.get("type", "text").lower(), a.get("value", ""))
 
     def login(self) -> dict | None:
+        """The first POST form with a password field, or None."""
         for f in self.forms:
             if f["method"] == "post" and any(t == "password" for t, _ in f["fields"].values()):
                 return f
@@ -41,6 +43,10 @@ class LoginForm(HTMLParser):
 
 
 def main() -> None:
+    """Sign in to the console through Keycloak as the admin, like a browser, and check
+    /api/me says admin and, if given, the expected version. Exits with a message on
+    any failure.
+    """
     console, username, password_file = sys.argv[1].rstrip("/"), sys.argv[2], sys.argv[3]
     version = sys.argv[4] if len(sys.argv) > 4 else ""
     with open(password_file) as f:

@@ -18,6 +18,7 @@ export function words(text: string): string[] {
     .filter((w) => w.length > 1);
 }
 
+/** A skill suggested for what the developer typed, and the words that matched. */
 export interface Suggestion {
   skill: SkillCard;
   /** The words that matched, as the developer typed them, for "why". */

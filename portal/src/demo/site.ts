@@ -70,6 +70,7 @@ const files = import.meta.glob<string>("../../../CHANGELOG.md", { query: "?raw",
 const all = parse(Object.values(files)[0] ?? "");
 const current = all.find((r) => r.version !== "Unreleased")?.version ?? "";
 
+/** The release notes for the public demo, built from CHANGELOG.md at build time. */
 export function releases() {
   return { current, repository: REPOSITORY, releases: all };
 }
@@ -79,6 +80,7 @@ const PEOPLE = {
   employee: { username: "casey.okafor", name: "Casey Okafor", roles: [], is_builder: false },
 };
 
+/** Who the public demo is signed in as, for the role it shows. */
 export function me(): Me {
   const role = demoRole();
   if (role !== "admin") {

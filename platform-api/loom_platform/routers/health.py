@@ -34,6 +34,7 @@ _UNITS = {"Ki": 1024, "Mi": 1024**2, "Gi": 1024**3, "Ti": 1024**4, "K": 1000, "M
 
 
 def parse_bytes(q: str | None) -> int:
+    """Bytes from a Kubernetes quantity such as 512Mi or 2G; 0 when it can't be read."""
     if not q:
         return 0
     m = re.match(r"^([0-9.]+)([A-Za-z]*)$", q)
@@ -56,6 +57,9 @@ def parse_cpu(q: str | None) -> float:
 
 
 async def _probe(target: dict[str, Any]) -> dict[str, Any]:
+    """Call one health target with a 5-second timeout: up or down, how long it took,
+    and a short detail.
+    """
     started = time.monotonic()
     out = {
         "name": target["name"],
@@ -87,6 +91,11 @@ async def health(
     session: AsyncSession = Depends(get_session),
     _: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Every service, health probe, workload, node and pod, and the latest service
+    actions (admins only). The snapshot is shared for 3 seconds so several open
+    Health pages don't each ask Kubernetes, and each probe keeps when it was last
+    up.
+    """
     state = request.app.state
     if not hasattr(state, "health_lock"):
         state.health_lock = asyncio.Lock()
@@ -106,6 +115,9 @@ async def health(
 
 
 async def _collect_health(settings: Settings) -> dict[str, Any]:
+    """Probe every health target and read nodes, pods, workloads and their metrics from
+    Kubernetes, then group them into services as the Health page shows them.
+    """
     targets = json.loads(settings.health_targets or "[]")
     probes = await asyncio.gather(*(_probe(t) for t in targets))
     kube = adapters().kube
@@ -224,6 +236,7 @@ async def _collect_health(settings: Settings) -> dict[str, Any]:
 
 
 async def _recent_actions(session: AsyncSession, limit: int = 15) -> list[dict[str, Any]]:
+    """The latest service actions (restarts and the like) from the audit log."""
     q = select(AuditEvent).where(AuditEvent.action.startswith("service.")).order_by(AuditEvent.id.desc()).limit(limit)
     return [
         {
@@ -243,6 +256,9 @@ async def _recent_actions(session: AsyncSession, limit: int = 15) -> list[dict[s
 
 
 async def _workload(name: str) -> dict[str, Any]:
+    """The Deployment or StatefulSet with this name. 409 outside Kubernetes, 404 when
+    there's none.
+    """
     kube = adapters().kube
     if not kube.available:
         raise HTTPException(409, "Posterra isn't running in Kubernetes, so services can't be managed here.")
@@ -277,6 +293,7 @@ async def service_events(
     ]
 
     def at(e: dict[str, Any]) -> str:
+        """When an event happened, from whichever time field it has."""
         return e.get("lastTimestamp") or e.get("eventTime") or (e.get("metadata") or {}).get("creationTimestamp") or ""
 
     mine.sort(key=at, reverse=True)
@@ -296,6 +313,8 @@ async def service_events(
 
 
 class RestartIn(BaseModel):
+    """Why a service is being restarted, for the audit log."""
+
     reason: str = Field(min_length=3, max_length=300)
 
 

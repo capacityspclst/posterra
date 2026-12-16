@@ -18,6 +18,10 @@ WRITE_METHODS = ("POST", "PUT", "PATCH", "DELETE")
 
 
 def _url(ctx: ActionContext, path: str) -> str:
+    """The full URL for a path on this connection's API. Refuses full URLs, encoded or
+    query characters, paths outside the allowed list, and anything that would leave
+    the API's host.
+    """
     ctx.require("base_url")
     base = httpx.URL(ctx.get("base_url").rstrip("/") + "/")
     raw = "/" + (path or "").lstrip("/")
@@ -39,6 +43,7 @@ def _url(ctx: ActionContext, path: str) -> str:
 
 
 def _headers(ctx: ActionContext) -> dict[str, str]:
+    """The extra headers set on the connection, one Name: value per line."""
     out: dict[str, str] = {}
     for line in ctx.get("extra_headers").splitlines():
         if ":" in line:
@@ -48,12 +53,16 @@ def _headers(ctx: ActionContext) -> dict[str, str]:
 
 
 async def get(ctx: ActionContext, a: dict[str, Any]) -> Any:
+    """GET a path on the API, with query parameters."""
     url = _url(ctx, a.get("path", ""))
     headers = _headers(ctx) | await sign(ctx)
     return await ctx.request("GET", url, headers=headers, params=a.get("query") or None, retry_auth=signer(ctx))
 
 
 async def send(ctx: ActionContext, a: dict[str, Any]) -> Any:
+    """Send a write (POST, PUT, PATCH or DELETE) to a path on the API, with a JSON
+    body.
+    """
     method = str(a.get("method") or "POST").upper()
     if method not in WRITE_METHODS:
         raise ConnectorError(f"Use one of {', '.join(WRITE_METHODS)}.")
@@ -65,6 +74,7 @@ async def send(ctx: ActionContext, a: dict[str, Any]) -> Any:
 
 
 async def test(ctx: ActionContext) -> str:
+    """GET the test path to prove the connection works."""
     path = ctx.get("test_path", "/")
     await get(ctx, {"path": path})
     return f"Reached {ctx.get('base_url')}{path}."

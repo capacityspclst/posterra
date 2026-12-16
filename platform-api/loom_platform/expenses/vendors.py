@@ -22,6 +22,10 @@ from ..estate import catalog
 @dataclass(frozen=True)
 class Vendor:
     # The AI estate app this charge is use of (estate catalog id)
+    """An AI vendor that charges can be matched to: its AI estate app and, for model
+    use, its provider.
+    """
+
     app_id: str
     name: str
     # The model provider, when the charge is for model use (AI usage's provider names)

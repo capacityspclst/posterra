@@ -32,6 +32,7 @@ GROUPS = {
 
 
 def _days(v: Any, default: int) -> int:
+    """A number of days from a tool argument, between 1 and MAX_DAYS, else the default."""
     try:
         return max(1, min(MAX_DAYS, int(v)))
     except (TypeError, ValueError):
@@ -39,19 +40,23 @@ def _days(v: Any, default: int) -> int:
 
 
 def _day(v: Any) -> str:
+    """The date part of a value, as YYYY-MM-DD."""
     return str(v)[:10] if v is not None else ""
 
 
 def _start_of(d: date) -> datetime:
+    """Midnight UTC at the start of a day."""
     return datetime(d.year, d.month, d.day, tzinfo=UTC)
 
 
 def _money(v: Any) -> float:
+    """A cost rounded to four decimal places."""
     return round(float(v or 0.0), 4)
 
 
 # ---------------------------------------------------------------- tools
 async def spend_by_day(session: AsyncSession, a: dict[str, Any]) -> dict[str, Any]:
+    """Tool: calls and spend per day for the last days (14 by default)."""
     days = _days(a.get("days"), 14)
     q = (
         select(
@@ -96,6 +101,7 @@ async def explain_spend_change(session: AsyncSession, a: dict[str, Any]) -> dict
     b0 = d0 - timedelta(days=base_days)
 
     async def totals(start: datetime, end: datetime) -> tuple[int, float]:
+        """Calls and spend between two times."""
         n, c = (
             await session.execute(
                 select(func.count(), func.coalesce(func.sum(PromptRecord.cost), 0.0)).where(
@@ -167,6 +173,9 @@ async def explain_spend_change(session: AsyncSession, a: dict[str, Any]) -> dict
 
 
 async def top_spenders(session: AsyncSession, a: dict[str, Any]) -> dict[str, Any]:
+    """Tool: the biggest spenders over the last days, by workspace (the default),
+    alias, model, provider, person, key or agent.
+    """
     days = _days(a.get("days"), 30)
     by = str(a.get("by") or "workspace")
     col = GROUPS.get(by, PromptRecord.workspace)
@@ -187,6 +196,9 @@ async def top_spenders(session: AsyncSession, a: dict[str, Any]) -> dict[str, An
 
 
 async def failures(session: AsyncSession, a: dict[str, Any]) -> dict[str, Any]:
+    """Tool: failed calls over the last days (7 by default) with the failure rate, by
+    alias and provider, and the most common errors.
+    """
     days = _days(a.get("days"), 7)
     since = now() - timedelta(days=days)
     total = int(
@@ -239,6 +251,7 @@ async def failures(session: AsyncSession, a: dict[str, Any]) -> dict[str, Any]:
 
 
 async def recent_alerts(session: AsyncSession, a: dict[str, Any]) -> dict[str, Any]:
+    """Tool: alerts that fired in the last days."""
     days = _days(a.get("days"), 7)
     rows = (
         await session.scalars(
@@ -263,6 +276,9 @@ async def recent_alerts(session: AsyncSession, a: dict[str, Any]) -> dict[str, A
 
 
 async def recent_changes(session: AsyncSession, a: dict[str, Any]) -> dict[str, Any]:
+    """Tool: changes from the audit log in the last days, optionally for one area.
+    Legal discovery actions are left out.
+    """
     days = _days(a.get("days"), 7)
     q = select(AuditEvent).where(
         AuditEvent.at >= now() - timedelta(days=days), ~AuditEvent.action.startswith("discovery.")
@@ -286,6 +302,7 @@ async def recent_changes(session: AsyncSession, a: dict[str, Any]) -> dict[str, 
 
 
 async def policy_activity(session: AsyncSession, a: dict[str, Any]) -> dict[str, Any]:
+    """Tool: policy decisions in the last days, by policy, point, mode and action."""
     days = _days(a.get("days"), 7)
     rows = (
         await session.execute(
@@ -302,6 +319,10 @@ async def policy_activity(session: AsyncSession, a: dict[str, Any]) -> dict[str,
 
 
 async def agent_risks(session: AsyncSession, a: dict[str, Any]) -> dict[str, Any]:
+    """Tool: the riskiest live agents in the inventory, with their risk score and
+    level, owner and whether the owner still works here, and whether the agent is
+    frozen or switched off.
+    """
     rows = (
         await session.scalars(
             select(InventoryAgent)
@@ -328,6 +349,9 @@ async def agent_risks(session: AsyncSession, a: dict[str, Any]) -> dict[str, Any
 
 
 async def budgets(session: AsyncSession, a: dict[str, Any]) -> dict[str, Any]:
+    """Tool: keys with a budget and how much of it they spent in the last 30 days,
+    fullest first (up to 15).
+    """
     keys = (await session.scalars(select(ApiKey).where(ApiKey.status == "active", ApiKey.budget_usd > 0))).all()
     since = now() - timedelta(days=30)
     spend: dict[str, float] = defaultdict(float)
@@ -357,6 +381,9 @@ async def budgets(session: AsyncSession, a: dict[str, Any]) -> dict[str, Any]:
 
 
 async def agent_health(session: AsyncSession, a: dict[str, Any]) -> dict[str, Any]:
+    """Tool: agent runs, errors and latency over the last hours (24 by default, at most
+    a week), with health targets.
+    """
     from . import reliability
 
     d = await reliability.overview(session, max(1, min(168, int(a.get("hours") or 24))))
@@ -373,6 +400,7 @@ async def agent_health(session: AsyncSession, a: dict[str, Any]) -> dict[str, An
 
 
 async def ways_to_save(session: AsyncSession, a: dict[str, Any]) -> dict[str, Any]:
+    """Tool: the top ten ways to save and their monthly savings."""
     from ..finops import suggestions
 
     d = await suggestions.suggest(session)
@@ -468,6 +496,7 @@ INCIDENT_TOOL = {
 
 
 def definitions() -> list[dict[str, Any]]:
+    """Every tool in OpenAI function-calling form, for the copilot's model."""
     return [
         {
             "type": "function",

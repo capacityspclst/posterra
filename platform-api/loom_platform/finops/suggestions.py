@@ -59,18 +59,22 @@ MAX_RECORDS_SCANNED = 50_000
 
 
 def _money(n: float) -> str:
+    """Dollars for a suggestion's text: whole dollars from $100, cents below."""
     return f"${n:,.0f}" if n >= 100 else f"${n:,.2f}"
 
 
 def _people(n: int) -> str:
+    """ "1 person" or "n people"."""
     return f"{n} {'person' if n == 1 else 'people'}"
 
 
 def _s(n: int, word: str) -> str:
+    """The count and the word, with an s unless the count is 1."""
     return f"{n} {word}{'' if n == 1 else 's'}"
 
 
 async def dismissed(session: AsyncSession) -> list[str]:
+    """The ids of the suggestions an admin has dismissed."""
     row = await session.get(Setting, DISMISSED_KEY)
     try:
         return list(json.loads(row.value)) if row and row.value else []
@@ -79,6 +83,7 @@ async def dismissed(session: AsyncSession) -> list[str]:
 
 
 async def set_dismissed(session: AsyncSession, ids: list[str]) -> None:
+    """Save the dismissed suggestion ids, keeping at most 500."""
     row = await session.get(Setting, DISMISSED_KEY) or Setting(key=DISMISSED_KEY)
     row.value = json.dumps(sorted(set(ids))[-500:])
     session.add(row)
@@ -96,6 +101,9 @@ def _item(
     page: str = "",
     action: str = "",
 ) -> dict[str, Any]:
+    """One suggestion as the API returns it. Confidence is measured (from a test or a
+    count) or estimated.
+    """
     return {
         "id": sid[:100],
         "kind": kind,
@@ -111,6 +119,9 @@ def _item(
 
 
 async def _models(session: AsyncSession, since: datetime) -> list[dict[str, Any]]:
+    """Model suggestions: switch an alias whose shadow test found a cheaper model, or
+    test one for busy aliases that have no test yet.
+    """
     out = []
     tests = (await session.scalars(select(ShadowTest))).all()
     tested = {t.source_alias for t in tests}
@@ -167,6 +178,9 @@ async def _models(session: AsyncSession, since: datetime) -> list[dict[str, Any]
 
 
 async def _seats(session: AsyncSession, now: datetime, since: datetime) -> list[dict[str, Any]]:
+    """Seat suggestions: idle seats on a plan, apps paid for twice (seats and
+    expenses), and apps where a team plan would cost less.
+    """
     out = []
     today = now.date().isoformat()
     plans = [
@@ -254,6 +268,7 @@ async def _seats(session: AsyncSession, now: datetime, since: datetime) -> list[
 
 
 async def _gpu(session: AsyncSession, since: datetime) -> list[dict[str, Any]]:
+    """GPU servers that cost money each month but served few or no calls."""
     servers = {s.id: s for s in (await session.scalars(select(ModelServer))).all()}
     costs = [g for g in (await session.scalars(select(GpuCost))).all() if g.server_id in servers and g.monthly_usd > 0]
     if not costs:
@@ -289,6 +304,9 @@ async def _gpu(session: AsyncSession, since: datetime) -> list[dict[str, Any]]:
 
 
 async def _calls(session: AsyncSession, since: datetime) -> list[dict[str, Any]]:
+    """Call suggestions: repeated prompts that a cache would answer, and failing calls
+    that are still billed.
+    """
     out = []
     # Repeated prompts: same alias, same messages
     rows = (
@@ -365,6 +383,9 @@ async def _calls(session: AsyncSession, since: datetime) -> list[dict[str, Any]]
 async def suggest(
     session: AsyncSession, now: datetime | None = None, include_dismissed: bool = False
 ) -> dict[str, Any]:
+    """Every way to save found in the last 30 days, biggest saving first, with
+    dismissed ones hidden unless asked for, and the totals for those not dismissed.
+    """
     now = now or datetime.now(UTC)
     since = now - timedelta(days=WINDOW_DAYS)
     items = [

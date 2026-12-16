@@ -1,3 +1,6 @@
+// Models: local model servers and their models, cloud provider accounts
+// (./Providers.tsx), and each model's status.
+
 import { useState } from "react";
 import { api, type ModelEntry, type ModelServer, type ProviderAccount, type ProviderCatalogEntry } from "../api";
 import { Alert, Badge, bytes, Button, Card, Empty, Field, Meter, Modal, PageHeader, statusTone, useLoad } from "../ui";
@@ -22,6 +25,7 @@ function memory(m: ModelEntry): string {
   return "";
 }
 
+/** The Models page. */
 export default function Models() {
   const { data, error, reload } = useLoad(() => api.get<ModelsData>("/api/models"), [], 8000);
   const cloud = useLoad(() => api.get<{ catalog: ProviderCatalogEntry[]; accounts: ProviderAccount[] }>("/api/providers"));

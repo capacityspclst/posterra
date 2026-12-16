@@ -28,15 +28,18 @@ MAX_IMPORT = 2000
 
 
 def _is_admin(who: Principal, settings: Settings) -> bool:
+    """True for a platform admin."""
     return who.has(settings.admin_role)
 
 
 def _owns(who: Principal, r: InventoryAgent) -> bool:
+    """True when this person is the agent's owner, by username or email."""
     mine = {who.username.lower(), (who.email or "").lower()} - {""}
     return r.owner.lower() in mine or (r.owner_email or "").lower() in mine
 
 
 async def _get(session: AsyncSession, agent_id: str) -> InventoryAgent:
+    """An inventory entry by id, or a 404."""
     r = await session.get(InventoryAgent, agent_id)
     if r is None:
         raise HTTPException(404, "That agent isn't in the inventory.")
@@ -48,6 +51,10 @@ async def _get(session: AsyncSession, agent_id: str) -> InventoryAgent:
 async def overview(
     session: AsyncSession = Depends(get_session), _: Principal = Depends(require_admin)
 ) -> dict[str, Any]:
+    """The agent inventory: every agent Posterra knows (Studio, keys, coding agents and
+    imported platforms) with risk, owner and attestation, plus the settings and the
+    HR connections to choose from (admins only).
+    """
     agents = await service.listing(session)
     cfg = await service.get_config(session)
     live = [a for a in agents if a["status"] == "active"]
@@ -85,6 +92,7 @@ async def get_agent(
     who: Principal = Depends(current_principal),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
+    """One inventory entry, for its owner or a platform admin."""
     r = await _get(session, agent_id)
     if not (_is_admin(who, settings) or _owns(who, r)):
         raise HTTPException(403, "Only its owner or a platform admin can see this agent.")
@@ -97,6 +105,7 @@ async def get_workflow(
     session: AsyncSession = Depends(get_session),
     _: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """The saved Studio workflow of a published Studio agent, for review (admins only)."""
     entry = await _get(session, agent_id)
     if entry.kind != "studio" or not entry.id.startswith("studio:"):
         raise HTTPException(404, "A saved workflow is unavailable for this agent.")
@@ -110,6 +119,10 @@ async def get_workflow(
 
 # ------------------------------------------------------------------ settings
 class SettingsIn(BaseModel):
+    """Inventory settings: the HR connections that say who still works here, the email
+    domain owners have, and how often owners confirm their agents.
+    """
+
     hr_connections: list[str] = Field(default_factory=list, max_length=5)
     owner_domain: str = Field(default="", max_length=200, pattern=r"^[A-Za-z0-9.-]*$")
     attest_days: int = Field(default=90, ge=7, le=366)
@@ -119,6 +132,9 @@ class SettingsIn(BaseModel):
 async def put_settings(
     body: SettingsIn, session: AsyncSession = Depends(get_session), who: Principal = Depends(require_admin)
 ) -> dict[str, Any]:
+    """Save the inventory settings. HR sources must be Workday or Entra ID connections.
+    Audited.
+    """
     for cid in body.hr_connections:
         c = await session.get(Connection, cid)
         if c is None or c.type not in ("workday", "microsoft-graph"):
@@ -139,11 +155,17 @@ async def put_settings(
 async def check_leavers(
     session: AsyncSession = Depends(get_session), who: Principal = Depends(require_admin)
 ) -> dict[str, Any]:
+    """Check now for agents whose owners have left, and freeze those agents."""
     return await lifecycle.check_leavers(session, who.username)
 
 
 # ------------------------------------------------------------------ import
 class ImportIn(BaseModel):
+    """Agents from another platform (Copilot Studio, Agentforce, Bedrock and others) as
+    a list or a CSV export. With replace, that platform's imported agents missing
+    from this import are retired.
+    """
+
     platform: str = Field(pattern="^(" + "|".join(service.IMPORTED) + ")$")
     agents: list[dict[str, Any]] = Field(default_factory=list, max_length=MAX_IMPORT)
     # Or a CSV export with a header row (id, name, owner, environment, model, ...)
@@ -156,6 +178,7 @@ class ImportIn(BaseModel):
 async def import_agents(
     body: ImportIn, session: AsyncSession = Depends(get_session), who: Principal = Depends(require_admin)
 ) -> dict[str, Any]:
+    """Import or update agents from another platform into the inventory. Audited."""
     items = list(body.agents)
     if body.csv.strip():
         items += list(csv.DictReader(io.StringIO(body.csv.strip())))
@@ -179,6 +202,10 @@ async def import_agents(
 
 # ------------------------------------------------------------------ change
 class AgentPatch(BaseModel):
+    """Changes an admin can make to an inventory entry: owner, description and the
+    gateway key it uses.
+    """
+
     owner: str | None = Field(default=None, max_length=200)
     owner_email: str | None = Field(default=None, max_length=300)
     description: str | None = Field(default=None, max_length=2000)
@@ -237,6 +264,8 @@ async def update_agent(
 
 
 class KillIn(BaseModel):
+    """Why an agent is being switched off (kept in the audit log)."""
+
     reason: str = Field(min_length=1, max_length=1000)
 
 
@@ -247,6 +276,9 @@ async def kill(
     session: AsyncSession = Depends(get_session),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Switch an agent off now: block its gateway keys and refuse its Connector Hub
+    actions. Audited by the lifecycle service.
+    """
     r = await _get(session, agent_id)
     if r.killed:
         raise HTTPException(409, "It's already switched off.")
@@ -258,6 +290,7 @@ async def kill(
 async def restore(
     agent_id: str, session: AsyncSession = Depends(get_session), who: Principal = Depends(require_admin)
 ) -> dict[str, Any]:
+    """Switch an agent back on. Audited by the lifecycle service."""
     r = await _get(session, agent_id)
     if not r.killed:
         raise HTTPException(409, "It isn't switched off.")
@@ -266,6 +299,8 @@ async def restore(
 
 
 class AttestIn(BaseModel):
+    """An owner's confirmation that their agent is still needed, with a note."""
+
     still_needed: bool
     note: str = Field(default="", max_length=2000)
 
@@ -299,6 +334,9 @@ async def attest(
 async def delete_agent(
     agent_id: str, session: AsyncSession = Depends(get_session), who: Principal = Depends(require_admin)
 ) -> dict[str, Any]:
+    """Remove an imported agent from the inventory. Agents Posterra finds itself are
+    retired where they live instead. Audited.
+    """
     r = await _get(session, agent_id)
     if r.kind not in service.IMPORTED:
         raise HTTPException(409, "Posterra finds this agent itself. Retire it where it lives (Studio, Keys) instead.")

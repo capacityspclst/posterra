@@ -27,6 +27,7 @@ function pct(x: number | null | undefined) {
   return x == null ? "n/a" : `${Math.round(x * 100)}%`;
 }
 
+/** The AI usage page. */
 export default function Usage() {
   const [period, setDays] = usePeriod();
   // The usage API covers up to 90 days.

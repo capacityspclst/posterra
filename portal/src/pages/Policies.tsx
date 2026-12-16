@@ -39,6 +39,7 @@ function weekText(w: Record<string, number> | undefined) {
   return parts.join(", ");
 }
 
+/** The Policies page. */
 export default function Policies() {
   const data = useLoad(() => api.get<PoliciesOverview>("/api/policies"), [], 30000);
   const [open, setOpen] = useState<string | null>(null);

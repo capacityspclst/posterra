@@ -1,3 +1,6 @@
+// Health: every Posterra service, its pods and probes, node use, recent
+// Kubernetes events, and safe restarts with a reason (audited).
+
 import { useState } from "react";
 import { api, type HealthData, type ServiceAction, type ServiceEntry, type ServiceEvent, type ServiceStatus } from "../api";
 import { Alert, Badge, bytes, Button, Card, Copy, Empty, Field, Meter, Modal, PageHeader, useLoad, when } from "../ui";
@@ -11,6 +14,7 @@ const STATUS: Record<ServiceStatus, { label: string; tone: "ok" | "warn" | "bad"
   stopped: { label: "Stopped", tone: "muted" },
 };
 
+/** The Health page. */
 export default function Health() {
   const [fast, setFast] = useState(false);
   const { data, error, reload, loading } = useLoad(

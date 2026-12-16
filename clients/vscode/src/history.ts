@@ -8,6 +8,7 @@ import type { HistoryEntry } from "./protocol";
 const INDEX = "posterra.history";
 const KEEP = 200;
 
+/** Saved tasks: one JSON file each in the extension's storage, and an index for the history list. */
 export class History {
   constructor(private readonly ctx: vscode.ExtensionContext) {}
 

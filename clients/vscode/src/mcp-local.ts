@@ -17,8 +17,10 @@ import { serverEnv, StdioTransport, type StdioOptions } from "./mcp-stdio";
 import type { Fetch } from "./posterra";
 import type { McpServerView } from "./protocol";
 
+/** Whose file a server came from: the developer's own or the workspace's. */
 export type ServerSource = "user" | "workspace";
 
+/** One MCP server from an mcp.json file, checked and with its variables filled in. */
 export interface ServerConfig {
   name: string;
   source: ServerSource;
@@ -39,7 +41,9 @@ export interface ServerConfig {
   fingerprint: string;
 }
 
+/** The most local MCP servers Posterra Code starts. */
 export const MAX_SERVERS = 20;
+/** The most tools it offers the model from local servers. */
 export const MAX_TOOLS = 128;
 const NAME = /^[A-Za-z0-9_-]{1,32}$/;
 const KNOWN_TYPES = new Set(["stdio", "http", "streamable-http", "streamableHttp"]);
@@ -68,6 +72,7 @@ function readsOf(values: string[]): string[] {
   return [...names].sort();
 }
 
+/** The values ${workspaceFolder}, ${userHome} and ${env:NAME} stand for in mcp.json. */
 export interface Vars {
   workspaceFolder: string;
   userHome: string;
@@ -224,6 +229,7 @@ function plainHttpProblem(url: string): string | null {
   return host === "localhost" || host === "::1" || /^127\./.test(host) ? null : `${url} uses plain http to another computer; use https.`;
 }
 
+/** One mcp.json file as read. */
 export interface FileRead {
   path: string;
   source: ServerSource;
@@ -239,6 +245,7 @@ export interface ApprovalStore {
 
 const APPROVED_KEY = "posterra.mcp.approved";
 
+/** What the local MCP manager needs from the extension. */
 export interface LocalToolsOptions {
   /** The two files, read fresh each time. */
   read(): Promise<FileRead[]>;

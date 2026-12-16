@@ -33,6 +33,7 @@ const STDERR_KEEP = 2000;
 
 type Spawn = (command: string, args: string[], options: SpawnOptions) => ChildProcess;
 
+/** How to start a local MCP server and what to tell the extension. */
 export interface StdioOptions {
   command: string;
   args: string[];
@@ -55,6 +56,7 @@ interface Pending {
   timer: NodeJS.Timeout;
 }
 
+/** An MCP server run as a child process, speaking JSON-RPC over stdin and stdout. */
 export class StdioTransport implements Transport {
   private child: ChildProcess | null = null;
   private buffer = "";

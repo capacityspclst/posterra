@@ -138,6 +138,7 @@ function steps(tool: Tool, d: Info, key: string, model: string): Step[] {
 
 const TOOL_NAMES = ["Posterra Code", "Cline", "Continue", "Cursor", "Claude Code", "Other"];
 
+/** The Coding tools card in My workspace: a developer's key, requests and setup for each tool. */
 export function CodingTools() {
   const info = useLoad(() => api.get<Info>("/api/my-ai/coding-tools").catch((e) => (e instanceof ApiError && e.status === 403 ? null : Promise.reject(e))));
   const [key, setKey] = useState("");

@@ -115,6 +115,9 @@ def check_files(raw: list[tuple[str, bytes]]) -> dict[str, bytes]:
 
 
 def from_b64(files: list[dict[str, str]]) -> list[tuple[str, bytes]]:
+    """Uploaded files as (path, bytes), or SkillError naming a file that isn't valid
+    base64.
+    """
     out = []
     for f in files:
         try:
@@ -162,19 +165,25 @@ def digest(files: dict[str, bytes]) -> str:
 
 
 def encode(files: dict[str, bytes]) -> dict[str, str]:
+    """Files as base64 for storage, sorted by path."""
     return {p: base64.b64encode(b).decode() for p, b in sorted(files.items())}
 
 
 def decode(stored: dict[str, str]) -> dict[str, bytes]:
+    """Stored base64 files as bytes."""
     return {p: base64.b64decode(b) for p, b in (stored or {}).items()}
 
 
 def file_list(files: dict[str, bytes]) -> list[dict[str, Any]]:
+    """Each file's path and size, for the console."""
     return [{"path": p, "size": len(b)} for p, b in sorted(files.items())]
 
 
 # ------------------------------------------------------------------ SKILL.md
 def parse_skill_md(text: str) -> tuple[dict[str, Any], str]:
+    """SKILL.md's YAML front matter and body, or SkillError saying what is wrong with
+    it.
+    """
     t = text.lstrip("﻿")
     m = _FRONT.match(t)
     if not m:
@@ -226,11 +235,16 @@ def validate_meta(meta: dict[str, Any]) -> list[str]:
 
 # ------------------------------------------------------------------ posterra.yaml
 def title_from_name(name: str) -> str:
+    """A display title from a skill name: hyphens to spaces, first letter upper case."""
     words = name.replace("-", " ").strip()
     return words[0].upper() + words[1:] if words else name
 
 
 def default_settings(name: str) -> dict[str, Any]:
+    """A skill's card settings when posterra.json doesn't set them: a title from its
+    name, the default icon, no questions or attachments, the plan and act roles, no
+    tool list, the Guided level, not read-only, and no cost hint or file matches.
+    """
     return {
         "title": title_from_name(name),
         "icon": "sparkle",
@@ -246,6 +260,9 @@ def default_settings(name: str) -> dict[str, Any]:
 
 
 def _one_of(v: Any, allowed: tuple[str, ...], what: str, errors: list[str]) -> str | None:
+    """The value if it is one of the allowed ones; otherwise an error is added and None
+    returned.
+    """
     if v is None:
         return None
     if isinstance(v, str) and v in allowed:
@@ -255,6 +272,9 @@ def _one_of(v: Any, allowed: tuple[str, ...], what: str, errors: list[str]) -> s
 
 
 def _strings(v: Any, what: str, errors: list[str], limit: int = 50) -> list[str]:
+    """A list of non-empty strings (at most limit); otherwise an error is added and an
+    empty list returned.
+    """
     if v is None:
         return []
     if not isinstance(v, list) or any(not isinstance(x, str) or not x.strip() for x in v):
@@ -264,6 +284,7 @@ def _strings(v: Any, what: str, errors: list[str], limit: int = 50) -> list[str]
 
 
 def _number(x: Any) -> bool:
+    """True for an int or float that isn't a bool."""
     return isinstance(x, int | float) and not isinstance(x, bool)
 
 
@@ -373,6 +394,10 @@ def parse_posterra_yaml(text: str, name: str) -> tuple[dict[str, Any], list[str]
 # ------------------------------------------------------------------ a whole skill
 @dataclass
 class Checked:
+    """A skill that passed the checks: name, description, card settings, files, their
+    hash, body size and any warnings.
+    """
+
     name: str
     description: str
     settings: dict[str, Any]
@@ -383,6 +408,9 @@ class Checked:
 
 
 def _text(files: dict[str, bytes], path: str, limit: int) -> str | None:
+    """A file's text, None when it is missing, or SkillError when it is too big or not
+    UTF-8.
+    """
     data = files.get(path)
     if data is None:
         return None
@@ -425,6 +453,9 @@ def check_skill(files: dict[str, bytes], expected_name: str | None = None) -> Ch
 
 
 def clean_groups(groups: list[str]) -> list[str]:
+    """Group names trimmed, deduplicated and sorted, or SkillError for too many groups
+    or a bad name.
+    """
     out = sorted({g.strip().lstrip("/") for g in groups if g and g.strip()})
     if len(out) > MAX_GROUPS:
         raise SkillError([f"A skill can be limited to at most {MAX_GROUPS} groups."])

@@ -3,7 +3,7 @@
   "private": true,
   "license": "Apache-2.0",
   "version": "0.7.1",
-  "description": "Posterra web UI. Phase 1: the Posterra Admin Console.",
+  "description": "Posterra's web console: the admin console and My workspace.",
   "type": "module",
   "scripts": {
     "dev": "vite",

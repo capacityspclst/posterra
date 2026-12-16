@@ -40,10 +40,11 @@ MAX_BYTES = 20 * 1024 * 1024
 
 
 class LogError(ValueError):
-    pass
+    """A log file Posterra can't read, with a message saying why."""
 
 
 def _pick(row: dict[str, Any], keys: tuple[str, ...]) -> str:
+    """The first non-empty value among these column names, case ignored."""
     lower = {str(k).strip().lower(): v for k, v in row.items() if k is not None}
     for k in keys:
         v = lower.get(k)
@@ -53,6 +54,7 @@ def _pick(row: dict[str, Any], keys: tuple[str, ...]) -> str:
 
 
 def _when(value: str) -> datetime | None:
+    """A UTC time from a Unix timestamp or an ISO string, or None."""
     v = (value or "").strip()
     if not v:
         return None
@@ -71,6 +73,7 @@ def _when(value: str) -> datetime | None:
 
 
 def _int(value: str) -> int:
+    """A count from text, never below 0."""
     try:
         return max(0, int(float(value)))
     except (TypeError, ValueError):
@@ -78,6 +81,9 @@ def _int(value: str) -> int:
 
 
 def _rows(text: str) -> tuple[str, list[dict[str, Any]]]:
+    """The rows of an uploaded log and its format: a JSON array, JSON lines, Squid
+    access log or CSV with any common delimiter. A CSV needs a host or URL column.
+    """
     stripped = text.lstrip()
     if stripped.startswith("["):
         try:
@@ -116,6 +122,9 @@ def _rows(text: str) -> tuple[str, list[dict[str, Any]]]:
 
 
 def _looks_epoch(token: str) -> bool:
+    """Whether a token looks like a Unix timestamp in seconds, as Squid logs start
+    with.
+    """
     try:
         return 1e9 < float(token) < 1e10
     except ValueError:
@@ -124,6 +133,7 @@ def _looks_epoch(token: str) -> bool:
 
 def _squid(line: str) -> dict[str, Any]:
     # time elapsed client code/status bytes method URL user hierarchy/peer type
+    """The time, bytes, URL and user from a Squid access log line."""
     p = line.split()
     return {
         "time": p[0],

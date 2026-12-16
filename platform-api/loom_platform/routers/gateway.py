@@ -27,6 +27,10 @@ ALIAS_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
 
 
 class AliasIn(BaseModel):
+    """An alias: chat or embedding, the models it spreads calls across, and the aliases
+    it falls back to in order.
+    """
+
     type: str = Field(default="chat", pattern="^(chat|embedding)$")
     description: str = ""
     model_ids: list[str] = Field(default_factory=list)
@@ -34,10 +38,15 @@ class AliasIn(BaseModel):
 
 
 class LocalFallbackIn(BaseModel):
+    """The local model a cloud alias should fall back to."""
+
     model_id: str
 
 
 def _alias_out(a: Alias, models: dict[str, Model], live: dict[str, int]) -> dict[str, Any]:
+    """An alias as the console shows it: its models with their servers, its fallbacks,
+    and how many deployments the gateway has live for it.
+    """
     targets = []
     for mid in a.model_ids or []:
         m = models.get(mid)
@@ -61,6 +70,7 @@ def _alias_out(a: Alias, models: dict[str, Model], live: dict[str, int]) -> dict
 
 
 async def _models(session: AsyncSession) -> dict[str, Model]:
+    """Every model by id, with its server loaded."""
     from sqlalchemy.orm import selectinload
 
     return {m.id: m for m in (await session.scalars(select(Model).options(selectinload(Model.server)))).all()}
@@ -70,6 +80,9 @@ async def _models(session: AsyncSession) -> dict[str, Model]:
 async def overview(
     session: AsyncSession = Depends(get_session), _: Principal = Depends(require_admin)
 ) -> dict[str, Any]:
+    """Every alias with its models and fallbacks, and whether the gateway could be
+    reached (admins only).
+    """
     aliases = (await session.scalars(select(Alias).order_by(Alias.name))).all()
     models = await _models(session)
     live: dict[str, int] = {}
@@ -92,6 +105,10 @@ async def upsert_alias(
     session: AsyncSession = Depends(get_session),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Create or change an alias and push it to the gateway. The models must exist and
+    be of the alias's type, and an alias can't fall back to itself. A 502 means the
+    change was saved but the gateway hasn't taken it yet. Audited.
+    """
     if not ALIAS_RE.match(name):
         raise HTTPException(400, "Alias names use lowercase letters, numbers and dashes, like agent-default.")
     models = await _models(session)
@@ -136,6 +153,10 @@ async def add_local_fallback(
     session: AsyncSession = Depends(get_session),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Make a cloud chat alias fall back to a ready local chat model first. Reuses an
+    alias that already serves just that model, or creates one named after this alias
+    with -local. Audited.
+    """
     primary = await session.scalar(select(Alias).where(Alias.name == name).with_for_update())
     if primary is None:
         raise HTTPException(404, "No such cloud alias.")
@@ -191,6 +212,7 @@ async def add_local_fallback(
 async def delete_alias(
     name: str, session: AsyncSession = Depends(get_session), who: Principal = Depends(require_admin)
 ) -> dict[str, Any]:
+    """Delete an alias, unless another alias falls back to it. Audited."""
     alias = await session.get(Alias, name)
     if alias is None:
         raise HTTPException(404, "No such alias.")
@@ -210,6 +232,9 @@ async def delete_alias(
 async def apply_now(
     session: AsyncSession = Depends(get_session), who: Principal = Depends(require_admin)
 ) -> dict[str, Any]:
+    """Push every alias to the gateway now, rather than waiting for the next sync.
+    Audited.
+    """
     try:
         result = await reconcile(session, adapters().gateway)
     except GatewayError as exc:
@@ -275,6 +300,7 @@ async def spend(
     session: AsyncSession = Depends(get_session),
     _: Principal = Depends(require_admin),
 ) -> list[dict[str, Any]]:
+    """The gateway's 100 latest calls, for all keys or for one agent's key."""
     key = None
     if flow_id:
         agent = await session.get(Agent, flow_id)

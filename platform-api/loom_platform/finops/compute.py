@@ -52,6 +52,9 @@ def forecast(data: dict[str, Any], month: ledger.Month, now: datetime | None = N
 
 
 def project(spent: float, fixed: float, elapsed: float) -> float:
+    """The month's spend projected from how much of it has passed. Fixed costs count in
+    full; the rest grows in step with the month.
+    """
     if elapsed <= 0:
         return fixed
     if elapsed >= 1:
@@ -60,6 +63,7 @@ def project(spent: float, fixed: float, elapsed: float) -> float:
 
 
 def _matches(pattern: str, values: Any) -> bool:
+    """Whether any of the values matches a wildcard pattern, case ignored."""
     p = pattern.lower()
     for v in (values,) if isinstance(values, str) else values or ():
         if v and fnmatch.fnmatchcase(str(v).lower(), p):
@@ -70,6 +74,9 @@ def _matches(pattern: str, values: Any) -> bool:
 async def budgets(
     session: AsyncSession, month: ledger.Month, data: dict[str, Any], now: datetime | None = None
 ) -> list[dict[str, Any]]:
+    """Every budget for the month with what was spent and the forecast, and its status:
+    over, will exceed, near its alert threshold, or fine.
+    """
     rows = (await session.scalars(select(Budget).order_by(Budget.name))).all()
     if not rows:
         return []
@@ -226,6 +233,9 @@ async def anomalies(
 
 
 async def overview(session: AsyncSession, month: ledger.Month, min_usd: float = MIN_ANOMALY_USD) -> dict[str, Any]:
+    """The month's FinOps view: the forecast, spend by category, budgets and how many
+    are at risk, and spending anomalies for the current month.
+    """
     data = await ledger.build(session, month)
     bs = await budgets(session, month, data)
     current = month.key == datetime.now(UTC).strftime("%Y-%m")

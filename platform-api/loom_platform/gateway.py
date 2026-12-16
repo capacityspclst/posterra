@@ -31,15 +31,22 @@ _lock = asyncio.Lock()
 
 
 async def local_price(session: AsyncSession) -> float:
+    """The price per million tokens charged for local models: the admin's if set,
+    otherwise the default.
+    """
     row = await session.get(Setting, LOCAL_PRICE)
     return row.number if row and row.flag else DEFAULT_LOCAL_PRICE_PER_MTOK
 
 
 def _price(per_mtok: float | None) -> float | None:
+    """A per-token price from a price per million tokens."""
     return None if per_mtok is None else round(per_mtok / 1e6, 12)
 
 
 def cloud_params(model: Model, cfg: ProviderConfig, secret: str) -> dict[str, Any]:
+    """The LiteLLM parameters for a cloud model: the provider's settings and decrypted
+    credentials, and the admin's prices where set.
+    """
     provider = providers.get(cfg.provider)
     creds = json.loads(decrypt(secret, cfg.credentials_encrypted)) if cfg.credentials_encrypted else {}
     params = providers.litellm_params(provider, cfg.config or {}, creds, model.served_name)
@@ -56,6 +63,11 @@ def cloud_params(model: Model, cfg: ProviderConfig, secret: str) -> dict[str, An
 async def desired_deployments(
     session: AsyncSession,
 ) -> tuple[list[tuple[str, dict[str, Any], dict[str, Any]]], list[dict[str, list[str]]]]:
+    """What the gateway should serve: one deployment for each ready model of each
+    alias, with its parameters and Posterra's tracking info, and the fallbacks
+    between aliases that have a deployment. Cloud models without provider settings
+    are left out.
+    """
     aliases = (await session.scalars(select(Alias).order_by(Alias.name))).all()
     models = {m.id: m for m in (await session.scalars(select(Model).options(selectinload(Model.server)))).all()}
     cloud = {c.server_id: c for c in (await session.scalars(select(ProviderConfig))).all()}

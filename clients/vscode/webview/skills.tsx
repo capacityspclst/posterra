@@ -16,6 +16,7 @@ const SOURCE_TAG: Record<SkillCard["source"], string | null> = {
   "built-in": null,
 };
 
+/** A skill the developer picked, and what they had typed. */
 export interface Picked {
   name: string;
   /** Text the developer typed before picking, kept as "Anything else". */
@@ -29,6 +30,7 @@ function costText(hint: [number, number] | null): string | null {
   return `Usually about ${money(lo)}–${money(hi)}.`;
 }
 
+/** The skill cards on the new-task screen, with any skills that didn't load. */
 export function SkillCards({ state, onPick }: { state: PanelState; onPick: (p: Picked) => void }) {
   const [problemsOpen, setProblemsOpen] = useState(false);
   return (
@@ -150,6 +152,7 @@ function Question({
   );
 }
 
+/** A picked skill's questions, before it starts. */
 export function SkillForm({ state, picked, onBack }: { state: PanelState; picked: Picked; onBack: () => void }) {
   const skill = state.skills.find((s) => s.name === picked.name);
   const draft = saved<FormDraft>().form;

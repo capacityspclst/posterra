@@ -1,8 +1,11 @@
+// Docs: links to Posterra's documentation on GitHub, by topic.
+
 import { useEffect } from "react";
 import { Card, PageHeader } from "../ui";
 
 const docs = "https://github.com/capacityspclst/posterra/blob/main/docs";
 
+/** The Docs page. */
 export default function Docs() {
   useEffect(() => {
     document.getElementById(window.location.hash.slice(1))?.scrollIntoView();

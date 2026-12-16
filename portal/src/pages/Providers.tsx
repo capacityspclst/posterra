@@ -9,6 +9,7 @@ interface ProvidersData {
   accounts: ProviderAccount[];
 }
 
+/** Cloud provider accounts on the Models page: connect, test and add models. */
 export default function Providers({ data, reload }: { data: ProvidersData | null; reload: () => void }) {
   const [connecting, setConnecting] = useState<{ entry: ProviderCatalogEntry; account?: ProviderAccount } | null>(null);
   const [adding, setAdding] = useState<ProviderAccount | null>(null);

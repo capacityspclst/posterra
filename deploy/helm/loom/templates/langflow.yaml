@@ -1,3 +1,8 @@
+{{- /*
+Studio (Langflow), where builders make agents: its data volume, and ConfigMaps
+with Posterra's Studio code (sign-in, gateway client, branding), Posterra's
+components and the starter flows.
+*/}}
 {{- if .Values.langflow.enabled }}
 {{- $name := include "loom.name" (dict "root" . "component" "langflow") }}
 apiVersion: v1

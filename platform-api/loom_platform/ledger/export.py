@@ -82,6 +82,7 @@ PROVIDER_NAMES = {
 
 
 def _provider_name(line: dict[str, Any]) -> str:
+    """The provider's display name for a ledger line: its vendor when it has one."""
     if line.get("vendor"):
         return line["vendor"]
     p = line.get("provider") or ""
@@ -89,6 +90,9 @@ def _provider_name(line: dict[str, Any]) -> str:
 
 
 def focus_rows(ledger: dict[str, Any]) -> list[dict[str, Any]]:
+    """The month's ledger as FOCUS cost and usage rows, one per ledger line, with the
+    cost centre as a tag.
+    """
     centres = {c["id"]: c for c in ledger["by_cost_centre"]}
     start = ledger["period"]["from"] + "T00:00:00Z"
     # FOCUS periods are end-exclusive: the first instant of the next month.
@@ -177,6 +181,7 @@ def focus_rows(ledger: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def focus_csv(ledger: dict[str, Any]) -> str:
+    """The FOCUS rows as CSV."""
     out = io.StringIO()
     w = csv.DictWriter(out, fieldnames=FOCUS_COLUMNS, lineterminator="\n")
     w.writeheader()
@@ -185,6 +190,9 @@ def focus_csv(ledger: dict[str, Any]) -> str:
 
 
 def chargeback_csv(ledger: dict[str, Any]) -> str:
+    """A chargeback CSV: what each cost centre owes for the month, by category, with
+    its code and owner.
+    """
     out = io.StringIO()
     w = csv.writer(out, lineterminator="\n")
     w.writerow(

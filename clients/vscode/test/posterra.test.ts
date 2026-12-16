@@ -1,3 +1,6 @@
+// Tests for the Posterra client: addresses, config, errors, action checks
+// and their fail mode, and Connector Hub tools.
+
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { McpClient, hubToolName } from "../src/mcp";

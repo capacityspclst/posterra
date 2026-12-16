@@ -433,6 +433,7 @@ const myaiFor = {
     apps: [{ name: 'ChatGPT', status: 'sanctioned', label: 'Approved', last_seen: iso(1), note: 'Use the company workspace only.' }, { name: 'Otter.ai', status: 'blocked', label: 'Blocked', last_seen: iso(9), note: 'Meeting recordings stay in Teams. Use Teams transcription instead.' }], record: { enabled: true, retention_days: 365 } },
 };
 
+/** The sample organisation's name. */
 export const DEMO_NAME = "Acme";
 
 // The response for a GET in demo mode, or undefined when the demo has none.
@@ -544,6 +545,7 @@ function finopsFor(month) {
   };
 }
 
+/** The demo data's answer to a GET, or undefined when the demo has none. */
 export function demoGet(url: string) {
   const u = new URL(url, "http://demo");
   const p = u.pathname;

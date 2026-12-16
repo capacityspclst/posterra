@@ -48,6 +48,10 @@ BUDGETS_MIGRATED = "keys.budgets_in_usd"
 
 
 class KeyIn(BaseModel):
+    """A new gateway key for a person, workspace or service: the aliases it may use,
+    its budget and period, rate limits and expiry.
+    """
+
     owner_type: str = Field(pattern="^(user|workspace|service)$")
     owner: str = Field(min_length=1, max_length=200)
     name: str = Field(default="", max_length=80)
@@ -63,6 +67,10 @@ class KeyIn(BaseModel):
 
 
 class KeyPatch(BaseModel):
+    """Changes to a key. Fields left out stay as they are; the key itself doesn't
+    change, so callers don't need a new one.
+    """
+
     description: str | None = Field(default=None, max_length=500)
     models: list[str] | None = None
     budget_usd: float | None = Field(default=None, ge=0)
@@ -75,10 +83,16 @@ class KeyPatch(BaseModel):
 
 class RotateIn(BaseModel):
     # Keep the old key working this long, so callers can switch over.
+    """How long the old key keeps working after a rotation (up to 7 days)."""
+
     grace_minutes: int = Field(default=0, ge=0, le=10080)
 
 
 class TeamIn(BaseModel):
+    """A workspace's limits at the gateway: aliases, budget and period, and rate
+    limits.
+    """
+
     models: list[str] = Field(default_factory=list)
     budget_usd: float = Field(default=0, ge=0)
     budget_duration: str = Field(default="30d", pattern=DURATION)
@@ -87,23 +101,33 @@ class TeamIn(BaseModel):
 
 
 class PricingIn(BaseModel):
+    """The price per million tokens that local model calls count at."""
+
     local_price_per_mtok: float = Field(ge=0, le=1000)
 
 
 def team_id(workspace: str) -> str:
+    """The gateway team id for a workspace."""
     return f"ws-{slug(workspace, 50)}"
 
 
 def _hint(key: str) -> str:
+    """The first three and last four characters of a key, for recognising it without
+    showing it.
+    """
     return f"{key[:3]}…{key[-4:]}" if len(key) > 10 else ""
 
 
 def _aware(dt: datetime | None) -> datetime | None:
     # SQLite hands back naive datetimes; PostgreSQL aware ones.
+    """A datetime with UTC attached when the database returned it without a time zone."""
     return dt.replace(tzinfo=UTC) if dt is not None and dt.tzinfo is None else dt
 
 
 async def _check_models(session: AsyncSession, models: list[str]) -> list[str]:
+    """The aliases sorted and deduplicated, or a 400 naming any that don't exist. Keys
+    are scoped to aliases, never to provider models.
+    """
     aliases = {a.name for a in (await session.scalars(select(Alias))).all()}
     models = sorted(set(models))
     unknown = [m for m in models if m not in aliases]
@@ -113,6 +137,9 @@ async def _check_models(session: AsyncSession, models: list[str]) -> list[str]:
 
 
 def _status(k: ApiKey, info: dict[str, Any]) -> str:
+    """A key's state: active, blocked, frozen (past its expiry), retiring (rotated, in
+    its grace period) or revoked.
+    """
     if k.status in {"revoked", "retiring"}:
         return k.status
     exp = _aware(k.expires_at)
@@ -126,6 +153,9 @@ def _status(k: ApiKey, info: dict[str, Any]) -> str:
 
 
 def access_reasons(k: ApiKey, info: dict[str, Any]) -> list[str]:
+    """Why a key can't be used now (revoked, expired, blocked, budget used up), or an
+    empty list.
+    """
     reasons = []
     if k.status in {"revoked", "retiring"}:
         reasons.append(k.status)
@@ -140,6 +170,9 @@ def access_reasons(k: ApiKey, info: dict[str, Any]) -> list[str]:
 
 
 def _view_key(k: ApiKey, info: dict[str, Any]) -> dict[str, Any]:
+    """A person, workspace or service key for the Keys table, with its spend from the
+    gateway.
+    """
     return {
         "id": k.id,
         "kind": k.owner_type,
@@ -170,6 +203,7 @@ def _view_key(k: ApiKey, info: dict[str, Any]) -> dict[str, Any]:
 
 
 def _view_agent(a: Agent, info: dict[str, Any]) -> dict[str, Any]:
+    """An agent's key for the Keys table, so agent keys show in the same list."""
     status = "active" if a.status == "published" else "revoked"
     if status == "active" and info.get("blocked"):
         status = "blocked"
@@ -203,10 +237,16 @@ def _view_agent(a: Agent, info: dict[str, Any]) -> dict[str, Any]:
 
 
 def _alias(k: ApiKey) -> str:
+    """The key_alias Posterra gives a key at the gateway: owner type, owner, name and
+    id.
+    """
     return f"{k.owner_type}-{slug(k.owner, 30)}-{slug(k.name or 'key', 30)}-{k.id[:6]}"
 
 
 def _generate_body(k: ApiKey) -> dict[str, Any]:
+    """The gateway's /key/generate body for a key: alias, aliases it may use, budget,
+    limits, expiry, workspace team and metadata naming its owner.
+    """
     body: dict[str, Any] = {
         "key_alias": _alias(k),
         "models": k.models,
@@ -248,6 +288,9 @@ async def _issue(gw: LiteLLM, k: ApiKey) -> str:
 
 
 async def _spend_index(gw: LiteLLM) -> tuple[dict[str, dict[str, Any]], str]:
+    """Every gateway key by token hash, with an error message instead when the gateway
+    doesn't answer within 15 seconds.
+    """
     try:
         async with asyncio.timeout(15):
             rows = await gw.list_keys(max_pages=None)
@@ -259,6 +302,7 @@ async def _spend_index(gw: LiteLLM) -> tuple[dict[str, dict[str, Any]], str]:
 
 
 def _load_agent_id(key_id: str) -> str | None:
+    """The agent id from an agent key's id, or None for other keys."""
     return key_id[len(AGENT) :] if key_id.startswith(AGENT) else None
 
 
@@ -269,6 +313,9 @@ async def list_keys(
     session: AsyncSession = Depends(get_session),
     _: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Every key, agent keys included, with spend and state (admins only). Revoked keys
+    only when asked.
+    """
     gw = adapters().gateway
     index, error = await _spend_index(gw)
     keys_query = select(ApiKey).where((ApiKey.owner_type != "agent") | (ApiKey.status == "retiring"))
@@ -299,6 +346,10 @@ async def issue_key(
     session: AsyncSession = Depends(get_session),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Issue a key at the gateway and return it once. The key policy decides whether it
+    must expire and for how long; a user key needs a Posterra user. Audited,
+    failures too.
+    """
     models = await _check_models(session, body.models)
     rules = await key_policy(session)
     if rules["require_expiry"]:
@@ -343,6 +394,7 @@ async def issue_key(
 
 
 def _detail(k: ApiKey, **extra: Any) -> dict[str, Any]:
+    """A key's details for the audit log, without the key."""
     return {
         "key_id": k.lineage_id or k.id,
         "name": k.name,
@@ -367,6 +419,9 @@ async def update_key(
     session: AsyncSession = Depends(get_session),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Change a key's aliases, budget, limits, block or expiry in place at the gateway.
+    Agent keys can't be given an expiry. Audited, failures too.
+    """
     if body.models is not None:
         if not body.models:
             raise HTTPException(400, "A key needs at least one alias. Block it instead to stop it working.")
@@ -435,6 +490,7 @@ async def update_key(
 
 
 def _lineage(t: Agent | ApiKey) -> str:
+    """The id that stays the same across a key's rotations."""
     return f"{AGENT}{t.flow_id}" if isinstance(t, Agent) else (t.lineage_id or t.id)
 
 
@@ -553,6 +609,9 @@ async def rotate_key(
 async def revoke_key(
     key_id: str, session: AsyncSession = Depends(get_session), who: Principal = Depends(require_admin)
 ) -> dict[str, Any]:
+    """Revoke a key at the gateway at once. Agent keys end when the agent is retired,
+    so they can only be blocked. Audited.
+    """
     if _load_agent_id(key_id):
         raise HTTPException(400, "Agent keys end when the agent is retired. To stop it now, block the key.")
     k = await session.get(ApiKey, key_id)
@@ -622,6 +681,7 @@ async def key_activity(
 async def list_teams(
     session: AsyncSession = Depends(get_session), _: Principal = Depends(require_admin)
 ) -> list[dict[str, Any]]:
+    """Every workspace with its gateway limits and spend."""
     names: set[str] = set()
     try:
         names |= {w["name"] for w in await adapters().identity.workspaces()}
@@ -634,6 +694,7 @@ async def list_teams(
     gw = adapters().gateway
 
     async def one(ws: str) -> dict[str, Any]:
+        """One workspace's limits and spend."""
         p = policies.get(ws)
         info: dict[str, Any] = {}
         with contextlib.suppress(GatewayError):
@@ -661,6 +722,7 @@ async def set_team(
     session: AsyncSession = Depends(get_session),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Set a workspace's limits at the gateway, creating its team if needed. Audited."""
     models = await _check_models(session, body.models) if body.models else []
     tid = team_id(workspace)
     gw = adapters().gateway
@@ -692,6 +754,7 @@ async def set_team(
 # ------------------------------------------------------------------ pricing
 @router.get("/pricing")
 async def get_pricing(session: AsyncSession = Depends(get_session), _: Principal = Depends(require_admin)) -> dict:
+    """The price local model calls count at, and the default."""
     return {"local_price_per_mtok": await local_price(session), "default": DEFAULT_LOCAL_PRICE_PER_MTOK}
 
 
@@ -717,6 +780,9 @@ async def set_pricing(
 
 # ------------------------------------------------------------------ background
 async def _finish_retiring(session: AsyncSession, gw: LiteLLM, k: ApiKey) -> None:
+    """Delete a rotated key at the gateway and mark it revoked. When the gateway
+    doesn't answer it stays retiring and the next sweep tries again.
+    """
     try:
         if k.key_token:
             await gw.delete_keys([k.key_token])
@@ -740,6 +806,7 @@ async def sweep(gw: LiteLLM) -> int:
 
 
 async def sweep_loop() -> None:
+    """Background task: every minute, delete rotated keys whose grace period is over."""
     while True:
         await asyncio.sleep(60)
         try:

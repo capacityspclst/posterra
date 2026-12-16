@@ -53,6 +53,10 @@ function settings() {
   return vscode.workspace.getConfiguration("posterra");
 }
 
+/**
+ * The agent panel's controller: connects to Posterra or the developer's service, keeps the panel's state,
+ * and runs tasks.
+ */
 export class Controller implements vscode.WebviewViewProvider, vscode.Disposable {
   private view: vscode.WebviewView | undefined;
   private config: IdeConfig | null = null;

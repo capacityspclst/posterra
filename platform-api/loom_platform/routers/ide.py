@@ -47,6 +47,10 @@ _pruned = {"at": 0.0}
 
 
 class Caller:
+    """A coding agent calling the API: its coding-tools key and the client it says it
+    is.
+    """
+
     def __init__(self, key: ApiKey, client: ide.Client):
         self.key, self.client = key, client
 
@@ -56,6 +60,9 @@ async def key_caller(
     session: AsyncSession = Depends(get_session),
     x_posterra_client: str = Header(default=""),
 ) -> Caller:
+    """The caller from a coding-tools key sent as a Bearer token. 401 with a reason the
+    developer can act on when it is missing, unknown, expired or revoked.
+    """
     auth = request.headers.get("Authorization") or ""
     bearer = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
     if not bearer:
@@ -74,6 +81,11 @@ async def config(
     session: AsyncSession = Depends(get_session),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
+    """Everything a coding agent needs from Posterra: the gateway address, the models
+    on the key with what each can do, the alias for each role (plan, act, fast), the
+    organisation's rules, how action checks work, the key's budget, the guidance
+    level, skills and skill sources, and how often to ask again.
+    """
     k = caller.key
     names = [str(m) for m in k.models or []]
     aliases = {a.name: a for a in (await session.scalars(select(Alias).where(Alias.name.in_(names)))).all()}
@@ -179,6 +191,11 @@ async def skill_files(
 
 # ------------------------------------------------------------------ actions
 class ActionIn(BaseModel):
+    """An action a coding agent wants to take: run a command, read or write a file,
+    call an MCP tool, fetch a URL or use a browser, where, and whether it would go
+    ahead without asking.
+    """
+
     kind: Literal["command", "read", "write", "mcp", "fetch", "browser"]
     command: str = Field(default="", max_length=20_000)
     path: str = Field(default="", max_length=4_000)
@@ -195,6 +212,9 @@ class ActionIn(BaseModel):
 
 
 def _text(body: ActionIn) -> str:
+    """What a policy checks for an action: the command, the tool and its arguments, the
+    URL or the path.
+    """
     if body.kind == "command":
         return body.command
     if body.kind == "mcp":
@@ -205,11 +225,15 @@ def _text(body: ActionIn) -> str:
 
 
 def _stored(body: ActionIn) -> str:
+    """What is kept of an action in the record, with secrets redacted and at most 4,000
+    characters. MCP arguments are never kept.
+    """
     what = {"command": body.command, "mcp": body.tool, "fetch": body.url, "browser": body.url}.get(body.kind, body.path)
     return detect.redact(what, SECRET_TYPES)[0][:4000]
 
 
 async def _prune(session: AsyncSession, settings: Settings) -> None:
+    """At most once an hour, delete action records older than ide_action_days."""
     if time.monotonic() - _pruned["at"] < 3600:
         return
     _pruned["at"] = time.monotonic()
@@ -278,6 +302,8 @@ async def check_action(
 
 # ------------------------------------------------------------------ admin
 class DefaultsIn(BaseModel):
+    """The alias for each role, empty for the conventional one."""
+
     plan: str = Field(default="", max_length=100)
     act: str = Field(default="", max_length=100)
     fast: str = Field(default="", max_length=100)
@@ -295,12 +321,19 @@ class LevelsIn(BaseModel):
 
 
 class SkillSourcesIn(BaseModel):
+    """Where Posterra Code may take skills from besides the organisation's library."""
+
     built_in: bool = True
     repository: bool = True
     user: bool = True
 
 
 class SettingsIn(BaseModel):
+    """Coding agents settings: rules for every agent, the alias for each role, what
+    happens when Posterra can't answer an action check, guidance levels and skill
+    sources.
+    """
+
     rules: str = Field(default="", max_length=20_000)
     defaults: DefaultsIn = Field(default_factory=DefaultsIn)
     fail: Literal["open", "closed"] = "open"
@@ -323,6 +356,7 @@ class CapabilitiesIn(BaseModel):
 
 
 async def _alias(session: AsyncSession, name: str) -> Alias:
+    """An alias by name, or a 404."""
     a = await session.get(Alias, name)
     if a is None:
         raise HTTPException(404, "No such alias.")
@@ -330,6 +364,9 @@ async def _alias(session: AsyncSession, name: str) -> Alias:
 
 
 async def _admin_view(session: AsyncSession, settings: Settings) -> dict[str, Any]:
+    """The Coding agents page: chat aliases with their capabilities and agent checks,
+    the settings, the coding agents seen recently, and action checks in the record.
+    """
     aliases = (await session.scalars(select(Alias).where(Alias.type == "chat").order_by(Alias.name))).all()
     caps = await ide.capabilities(session, [a.name for a in aliases])
     clients = (await session.scalars(select(IdeClient).order_by(IdeClient.last_seen.desc()).limit(200))).all()
@@ -390,6 +427,7 @@ async def get_ide_settings(
     settings: Settings = Depends(get_settings),
     _: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """The Coding agents page for a platform admin."""
     return await _admin_view(session, settings)
 
 
@@ -400,6 +438,7 @@ async def put_ide_settings(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Save the coding agents settings. Role defaults must be chat aliases. Audited."""
     chat = {a.name for a in (await session.scalars(select(Alias).where(Alias.type == "chat"))).all()}
     defaults = body.defaults.model_dump()
     unknown = [v for v in defaults.values() if v and v not in chat]
@@ -447,6 +486,9 @@ async def put_capabilities(
     session: AsyncSession = Depends(get_session),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Set what an alias can do (tools, vision, context window and the like) where the
+    gateway can't tell. Audited.
+    """
     a = await _alias(session, name)
     chosen = {k: v for k, v in body.model_dump().items() if v is not None}
     caps = dict(a.capabilities or {})

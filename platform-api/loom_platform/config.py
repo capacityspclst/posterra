@@ -9,6 +9,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    """Every setting of the Platform API, read from LOOM_* environment variables that
+    the Helm chart sets.
+    """
+
     model_config = SettingsConfigDict(env_prefix="LOOM_", extra="ignore")
 
     # Storage
@@ -200,4 +204,5 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
+    """The settings for this process, read once."""
     return Settings()

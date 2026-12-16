@@ -31,12 +31,14 @@ MAX_DAYS = 400
 async def require_assessor(
     who: Principal = Depends(current_principal), settings: Settings = Depends(get_settings)
 ) -> Principal:
+    """Let platform admins and compliance officers through; anyone else gets a 403."""
     if not (who.has(settings.admin_role) or is_compliance(who, settings)):
         raise HTTPException(403, "Only platform admins and compliance officers can do this.")
     return who
 
 
 def _fw(framework_id: str) -> Framework:
+    """The framework with this id, or a 404."""
     fw = FRAMEWORKS.get(framework_id)
     if fw is None:
         raise HTTPException(404, "Posterra doesn't have that framework.")
@@ -44,6 +46,9 @@ def _fw(framework_id: str) -> Framework:
 
 
 def _period(days: int) -> tuple[datetime, datetime]:
+    """The start and end of the last `days` days, or a 400 if that is outside 1 to
+    MAX_DAYS.
+    """
     if not 1 <= days <= MAX_DAYS:
         raise HTTPException(400, f"Pick a period of 1 to {MAX_DAYS} days.")
     end = now()
@@ -81,6 +86,8 @@ async def overview(
 
 
 class NoteIn(BaseModel):
+    """The note on a control. Empty text removes it."""
+
     text: str = Field(default="", max_length=4000)
 
 
@@ -102,6 +109,8 @@ async def set_note(
 
 
 class PackIn(BaseModel):
+    """Which framework to build an evidence pack for, and how many days back it covers."""
+
     framework: str
     days: int = Field(default=90, ge=1, le=MAX_DAYS)
 
@@ -113,6 +122,9 @@ async def create_pack(
     who: Principal = Depends(require_assessor),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
+    """Build and sign an evidence pack for a framework over the last few days, and keep
+    it. A 503 means the pack can't be signed. Audited.
+    """
     fw = _fw(body.framework)
     start, end = _period(body.days)
     try:
@@ -132,11 +144,13 @@ async def create_pack(
 async def list_packs(
     session: AsyncSession = Depends(get_session), _: Principal = Depends(require_assessor)
 ) -> list[dict[str, Any]]:
+    """The 200 newest evidence packs, without their content."""
     rows = (await session.scalars(select(CompliancePack).order_by(CompliancePack.created_at.desc()).limit(200))).all()
     return [packs.pack_out(p) for p in rows]
 
 
 async def _pack(session: AsyncSession, pack_id: str) -> CompliancePack:
+    """The evidence pack with this id, or a 404."""
     p = await session.get(CompliancePack, pack_id)
     if p is None:
         raise HTTPException(404, "That pack doesn't exist.")
@@ -147,6 +161,7 @@ async def _pack(session: AsyncSession, pack_id: str) -> CompliancePack:
 async def get_pack(
     pack_id: str, session: AsyncSession = Depends(get_session), _: Principal = Depends(require_assessor)
 ) -> dict[str, Any]:
+    """One evidence pack with its full content."""
     return packs.pack_out(await _pack(session, pack_id), full=True)
 
 
@@ -157,6 +172,9 @@ async def download(
     session: AsyncSession = Depends(get_session),
     who: Principal = Depends(require_assessor),
 ) -> Any:
+    """The evidence pack as an HTML report or, with format=json, the signed JSON that
+    verify checks. Audited.
+    """
     p = await _pack(session, pack_id)
     stamp = (p.period_end or datetime.now(UTC)).strftime("%Y-%m-%d")
     name = f"loom-{p.framework}-{stamp}-{p.id}"
@@ -172,6 +190,10 @@ async def download(
 
 
 class VerifyIn(BaseModel):
+    """A downloaded JSON pack: its hash, signature and content, and the pack id if
+    known.
+    """
+
     sha256: str
     signature: str
     content: dict[str, Any]
@@ -207,6 +229,7 @@ async def verify(
 async def delete_pack(
     pack_id: str, session: AsyncSession = Depends(get_session), who: Principal = Depends(require_assessor)
 ) -> dict[str, Any]:
+    """Delete an evidence pack. Audited, with its framework and hash."""
     p = await _pack(session, pack_id)
     await session.delete(p)
     await session.commit()

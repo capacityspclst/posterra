@@ -15,10 +15,12 @@ const api: VsCodeApi =
     ? acquireVsCodeApi()
     : { postMessage: (m) => console.log("post", m), getState: () => undefined, setState: () => undefined };
 
+/** Send a message to the extension. */
 export function post(message: FromPanel): void {
   api.postMessage(message);
 }
 
+/** The panel's saved state, kept by VS Code while the panel is hidden. */
 export function saved<T>(): Partial<T> {
   return (api.getState() as Partial<T>) ?? {};
 }

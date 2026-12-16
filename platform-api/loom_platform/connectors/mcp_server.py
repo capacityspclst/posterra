@@ -22,10 +22,14 @@ Tool = tuple[str, str, Action, str]
 
 
 def tool_name(conn_id: str, action: str, prefixed: bool) -> str:
+    """The MCP tool name for an action: prefixed with the connection id when several
+    connections are served together, and at most 64 characters.
+    """
     return f"{conn_id}__{action}"[:64] if prefixed else action
 
 
 def describe(tool: Tool) -> dict[str, Any]:
+    """A tool as MCP's tools/list shows it, with hints saying whether it makes changes."""
     name, _, action, conn_name = tool
     return {
         "name": name,
@@ -37,6 +41,7 @@ def describe(tool: Tool) -> dict[str, Any]:
 
 
 def _error(mid: Any, code: int, message: str) -> dict[str, Any]:
+    """A JSON-RPC error response."""
     return {"jsonrpc": "2.0", "id": mid, "error": {"code": code, "message": message}}
 
 

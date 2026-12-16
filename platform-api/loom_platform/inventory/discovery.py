@@ -72,7 +72,9 @@ SECRETS = {
 
 
 class DiscoveryError(RuntimeError):
-    pass
+    """A platform couldn't be read. The message says what to fix and is shown to the
+    admin.
+    """
 
 
 def set_transport(transport: httpx.AsyncBaseTransport | None) -> None:
@@ -82,6 +84,9 @@ def set_transport(transport: httpx.AsyncBaseTransport | None) -> None:
 
 
 async def _send(client: httpx.AsyncClient, method: str, url: str, platform: str, **kw: Any) -> Any:
+    """Call a platform's API and return its JSON, or DiscoveryError naming the platform
+    and what went wrong (unreachable, refused credentials, other status, not JSON).
+    """
     name = PLATFORMS[platform]
     try:
         r = await client.request(method, url, timeout=30, **kw)
@@ -98,6 +103,7 @@ async def _send(client: httpx.AsyncClient, method: str, url: str, platform: str,
 
 
 async def _token(client: httpx.AsyncClient, url: str, platform: str, **kw: Any) -> str:
+    """An access token from a platform's token endpoint, or DiscoveryError."""
     body = await _send(client, "POST", url, platform, **kw)
     token = body.get("access_token") if isinstance(body, dict) else None
     if not token:
@@ -116,6 +122,7 @@ def _when(value: Any) -> str:
 
 
 def _contains(data: Any, *needles: str) -> bool:
+    """True when any of the words appears in the data, ignoring case."""
     text = data if isinstance(data, str) else json.dumps(data or "")
     return any(n.lower() in text.lower() for n in needles)
 
@@ -124,6 +131,9 @@ def _contains(data: Any, *needles: str) -> bool:
 async def _copilot_studio(
     cfg: dict[str, Any], secret: dict[str, str], client: httpx.AsyncClient
 ) -> list[dict[str, Any]]:
+    """Agents (bots) in each Copilot Studio (Dataverse) environment, signed in as the
+    app registration.
+    """
     envs = [e.strip().rstrip("/") for e in cfg.get("environments") or [] if str(e).strip()]
     if not envs:
         raise DiscoveryError("Add at least one environment URL, like https://contoso.crm.dynamics.com.")
@@ -204,6 +214,9 @@ async def _copilot_studio(
 
 # ------------------------------------------------------------------ Salesforce
 async def _salesforce(cfg: dict[str, Any], secret: dict[str, str], client: httpx.AsyncClient) -> list[dict[str, Any]]:
+    """Agentforce agents in a Salesforce org, with a stored access token or the client
+    credentials flow.
+    """
     base = (cfg.get("instance_url") or "").rstrip("/")
     if not base:
         raise DiscoveryError("Add the org's My Domain URL, like https://acme.my.salesforce.com.")
@@ -221,6 +234,7 @@ async def _salesforce(cfg: dict[str, Any], secret: dict[str, str], client: httpx
     headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
 
     async def query(soql: str) -> list[dict[str, Any]]:
+        """Every row of a SOQL query, following nextRecordsUrl up to MAX_PAGES pages."""
         out: list[dict[str, Any]] = []
         url: str | None = f"{base}/services/data/{version}/query"
         params: dict[str, Any] | None = {"q": soql}
@@ -266,12 +280,18 @@ async def _salesforce(cfg: dict[str, Any], secret: dict[str, str], client: httpx
 
 # ------------------------------------------------------------------ Databricks
 def _is_agent_endpoint(e: dict[str, Any]) -> bool:
+    """True for a Databricks serving endpoint that serves an agent (its task, name or
+    tags say so).
+    """
     task = str(e.get("task") or "")
     tags = {str(t.get("key") or "").lower() for t in e.get("tags") or []}
     return task.startswith("agent/") or str(e.get("name") or "").startswith("agents_") or "agent" in tags
 
 
 async def _databricks(cfg: dict[str, Any], secret: dict[str, str], client: httpx.AsyncClient) -> list[dict[str, Any]]:
+    """Agents served from a Databricks workspace, with a personal access token or a
+    service principal.
+    """
     host = (cfg.get("host") or "").rstrip("/")
     if not host:
         raise DiscoveryError("Add the workspace URL, like https://adb-1234567890.12.azuredatabricks.net.")
@@ -329,6 +349,9 @@ async def _databricks(cfg: dict[str, Any], secret: dict[str, str], client: httpx
 
 # ------------------------------------------------------------------ ServiceNow
 async def _servicenow(cfg: dict[str, Any], secret: dict[str, str], client: httpx.AsyncClient) -> list[dict[str, Any]]:
+    """AI agents defined in a ServiceNow instance (Now Assist AI Agent Studio), with
+    basic sign-in.
+    """
     base = (cfg.get("instance_url") or "").rstrip("/")
     if not base:
         raise DiscoveryError("Add the instance URL, like https://acme.service-now.com.")
@@ -429,12 +452,14 @@ def _sigv4(
 
 
 async def _bedrock(cfg: dict[str, Any], secret: dict[str, str], client: httpx.AsyncClient) -> list[dict[str, Any]]:
+    """Bedrock agents in each AWS region, with AWS keys signed by SigV4."""
     regions = [r.strip() for r in cfg.get("regions") or [] if str(r).strip()]
     if not regions:
         raise DiscoveryError("Add at least one AWS region, like us-east-1.")
     key_id, key = cfg.get("access_key_id", ""), secret.get("secret_access_key", "")
 
     async def call(region: str, host: str, service: str, method: str, path: str, payload: Any = None) -> Any:
+        """A SigV4-signed call to an AWS API in one region."""
         url = f"https://{host}{path}"
         body = json.dumps(payload).encode() if payload is not None else b""
         headers = _sigv4(method, url, body, region, service, key_id, key, secret.get("session_token", ""))
@@ -537,6 +562,9 @@ async def _bedrock(cfg: dict[str, Any], secret: dict[str, str], client: httpx.As
 
 # ------------------------------------------------------------------ Google Vertex AI
 async def _google_token(sa: dict[str, Any], client: httpx.AsyncClient) -> str:
+    """An access token for a Google service account from its JSON key (a signed JWT
+    exchanged at the token URI).
+    """
     import jwt as pyjwt
 
     uri = sa.get("token_uri") or "https://oauth2.googleapis.com/token"
@@ -565,6 +593,9 @@ async def _google_token(sa: dict[str, Any], client: httpx.AsyncClient) -> str:
 
 
 async def _vertex(cfg: dict[str, Any], secret: dict[str, str], client: httpx.AsyncClient) -> list[dict[str, Any]]:
+    """Vertex AI agents (Agent Engine reasoning engines) in each location of a Google
+    Cloud project.
+    """
     try:
         sa = json.loads(secret.get("service_account_json") or "")
     except ValueError as exc:
@@ -615,6 +646,7 @@ async def _vertex(cfg: dict[str, Any], secret: dict[str, str], client: httpx.Asy
 
 # ------------------------------------------------------------------ Azure AI Foundry
 async def _foundry(cfg: dict[str, Any], secret: dict[str, str], client: httpx.AsyncClient) -> list[dict[str, Any]]:
+    """Agents in each Azure AI Foundry project, signed in as the app registration."""
     projects = [p.strip().rstrip("/") for p in cfg.get("projects") or [] if str(p).strip()]
     if not projects:
         raise DiscoveryError(
@@ -699,6 +731,9 @@ PULLERS = {
 
 
 async def discover(platform: str, cfg: dict[str, Any], secret: dict[str, str]) -> list[dict[str, Any]]:
+    """Read the agents on a platform; DiscoveryError for platforms Posterra can't read
+    yet.
+    """
     if platform not in PULLERS:
         raise DiscoveryError(f"Posterra can't read agents from {platform} yet. Import an export instead.")
     async with httpx.AsyncClient(transport=_transport) as client:

@@ -17,10 +17,14 @@ TOOL_INPUTS = {"tools", "tool"}
 
 
 def _object(value: Any) -> dict:
+    """The value if it is a dict, otherwise an empty dict."""
     return value if isinstance(value, dict) else {}
 
 
 def saved_workflow(flow: dict, aliases: set[str]) -> dict:
+    """A saved Studio flow as the steps and links Agent Fleet draws: notes left out,
+    model components marked with their alias when it is a known one.
+    """
     graph = _object(flow.get("data"))
     ids = {}
     nodes = []

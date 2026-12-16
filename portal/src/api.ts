@@ -3,6 +3,7 @@
 
 import { DEMO_BLOCKED, DEMO_ONLY, DEMO_ONLY_BLOCKED, DEMO_PASSTHROUGH, isDemo } from "./demo";
 
+/** An error from the Platform API, with its HTTP status and the message to show. */
 export class ApiError extends Error {
   status: number;
   /** Each problem found, when the API lists them (for example a skill's checks). */
@@ -59,6 +60,10 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   return data as T;
 }
 
+/**
+ * GET, POST, PUT, PATCH and DELETE against the Platform API. In the demo, calls are answered from demo
+ * data.
+ */
 export const api = {
   get: <T>(path: string) => call<T>("GET", path),
   post: <T>(path: string, body?: unknown) => call<T>("POST", path, body ?? {}),
@@ -83,6 +88,7 @@ export interface Me {
   version: string;
 }
 
+/** A model Posterra knows, on a local server or a cloud provider (GET /api/models). */
 export interface ModelEntry {
   id: string;
   source: string;
@@ -104,6 +110,7 @@ export interface ModelEntry {
   };
 }
 
+/** A model server: Ollama, an OpenAI-compatible server, a vLLM server Posterra runs, or a cloud provider. */
 export interface ModelServer {
   id: string;
   name: string;
@@ -116,6 +123,7 @@ export interface ModelServer {
   untracked: string[];
 }
 
+/** A gateway alias with its models, fallbacks and live deployments (GET /api/gateway). */
 export interface AliasEntry {
   name: string;
   type: "chat" | "embedding";
@@ -125,6 +133,7 @@ export interface AliasEntry {
   live_deployments: number;
 }
 
+/** One recent gateway call (GET /api/gateway/spend). */
 export interface SpendRow {
   at: string;
   alias: string;
@@ -136,6 +145,7 @@ export interface SpendRow {
   api_base: string;
 }
 
+/** A person in Keycloak with their roles and workspaces (GET /api/users). */
 export interface UserEntry {
   id: string;
   username: string;
@@ -148,6 +158,7 @@ export interface UserEntry {
   workspaces: string[];
 }
 
+/** One pod on the Health page. */
 export interface HealthPod {
   name: string;
   component: string;
@@ -159,8 +170,10 @@ export interface HealthPod {
   started?: string | null;
 }
 
+/** How a service is doing, from its replicas and health probe. */
 export type ServiceStatus = "healthy" | "degraded" | "down" | "restarting" | "stopped";
 
+/** A Posterra service on the Health page, with what it does and whether it can be restarted. */
 export interface ServiceEntry {
   id: string;
   component: string;
@@ -183,6 +196,7 @@ export interface ServiceEntry {
   actions: { restart: { allowed: boolean; why: string } };
 }
 
+/** A service action (such as a restart) from the audit log. */
 export interface ServiceAction {
   id: number;
   at: string;
@@ -196,6 +210,7 @@ export interface ServiceAction {
   trace_id: string;
 }
 
+/** A recent Kubernetes event for a service or its pods. */
 export interface ServiceEvent {
   at: string;
   type: string;
@@ -205,6 +220,7 @@ export interface ServiceEvent {
   count: number;
 }
 
+/** Everything on the Health page (GET /api/health). */
 export interface HealthData {
   collected_at?: string;
   services: ServiceEntry[];
@@ -229,6 +245,7 @@ export interface HealthData {
   kubernetes: { available: boolean; error: string; namespace: string };
 }
 
+/** One audit log entry (GET /api/audit). */
 export interface AuditEntry {
   id: number;
   at: string;
@@ -254,6 +271,7 @@ export interface ConnectorSetting {
   when?: { setting: string; values: string[] };
 }
 
+/** One action a connector offers, with its parameters' JSON Schema. */
 export interface ConnectorAction {
   name: string;
   title: string;
@@ -262,6 +280,10 @@ export interface ConnectorAction {
   write: boolean;
 }
 
+/**
+ * A kind of business system Posterra can connect to, with its form fields and actions (GET
+ * /api/connectors).
+ */
 export interface ConnectorType {
   type: string;
   name: string;
@@ -274,6 +296,7 @@ export interface ConnectorType {
   docs: string;
 }
 
+/** A configured connection to a business system (GET /api/connections). */
 export interface ConnectionEntry {
   id: string;
   name: string;
@@ -300,6 +323,7 @@ export interface ConnectionEntry {
   calls_24h?: number;
 }
 
+/** One Connector Hub action call, with who made it and the outcome (GET /api/connector-calls). */
 export interface ConnectorCallEntry {
   id: number;
   at: string;
@@ -317,6 +341,9 @@ export interface ConnectorCallEntry {
   trace_id: string;
 }
 
+/**
+ * Sign-in with Microsoft Entra ID: whether it is set up, and its group mappings (GET /api/identity/entra).
+ */
 export interface EntraStatus {
   configured: boolean;
   alias: string;
@@ -341,6 +368,7 @@ export interface ProviderField {
   secret: boolean;
 }
 
+/** A cloud model provider Posterra supports, with the fields its account needs. */
 export interface ProviderCatalogEntry {
   id: string;
   name: string;
@@ -353,6 +381,7 @@ export interface ProviderCatalogEntry {
   tags: string[];
 }
 
+/** A configured cloud provider account (POST /api/providers). */
 export interface ProviderAccount {
   id: string;
   name: string;
@@ -372,6 +401,7 @@ export interface ProviderAccount {
   created_by: string;
 }
 
+/** The result of testing a provider account, and how many models it found. */
 export interface ProviderTest {
   ok: boolean;
   message: string;
@@ -379,6 +409,7 @@ export interface ProviderTest {
   steps: { step: string; ok: boolean; message: string }[];
 }
 
+/** A model found on a provider account, ready to add. */
 export interface DiscoveredModel {
   id: string;
   type: "chat" | "embedding";
@@ -390,6 +421,7 @@ export interface DiscoveredModel {
 // ---- central key management
 export type KeyKind = "user" | "workspace" | "service" | "agent";
 
+/** A gateway key with its owner, models, budget and status. The secret is never included. */
 export interface KeyEntry {
   access_reasons?: string[];
   id: string;
@@ -420,11 +452,13 @@ export interface KeyEntry {
   last_rotated_at?: string | null;
 }
 
+/** A new or rotated key, with its secret shown this once. */
 export interface IssuedKey extends KeyEntry {
   key: string;
   message?: string;
 }
 
+/** A workspace's gateway team, with its models and budget (GET /api/keys/teams). */
 export interface TeamEntry {
   workspace: string;
   team_id: string;
@@ -438,6 +472,7 @@ export interface TeamEntry {
   updated_by: string;
 }
 
+/** A key's recent calls (GET /api/keys/{id}/activity). */
 export interface KeyActivity {
   calls: { at: string; alias: string; model: string; tokens: number; spend_usd: number | null; status: string }[];
   history: { at: string; actor: string; action: string; outcome: string; detail: Record<string, unknown> }[];
@@ -447,6 +482,7 @@ export interface KeyActivity {
 // ---- observability (AIOps destinations)
 export type Signal = "traces" | "metrics" | "logs" | "alerts";
 
+/** One field on an observability destination's form. */
 export interface DestinationField {
   name: string;
   label: string;
@@ -459,6 +495,7 @@ export interface DestinationField {
   options: string[];
 }
 
+/** A kind of observability destination and the signals it can take. */
 export interface DestinationType {
   type: string;
   name: string;
@@ -469,6 +506,7 @@ export interface DestinationType {
   docs: string;
 }
 
+/** A configured observability destination. */
 export interface DestinationEntry {
   id: string;
   name: string;
@@ -484,12 +522,14 @@ export interface DestinationEntry {
   stats?: { sent?: number; failed?: number; queue?: number };
 }
 
+/** Whether the collector took the new destinations (POST /api/observability/apply). */
 export interface ApplyResult {
   applied: boolean;
   message: string;
   hash?: string;
 }
 
+/** Observability destinations, their types and whether the collector is in step (GET /api/observability). */
 export interface ObservabilityStatus {
   enabled: boolean;
   collector?: { ok: boolean; message: string };
@@ -499,6 +539,7 @@ export interface ObservabilityStatus {
   catalog: DestinationType[];
 }
 
+/** One alert Posterra raised or received (GET /api/observability/alerts). */
 export interface AlertEntry {
   id: number;
   at: string;
@@ -510,6 +551,7 @@ export interface AlertEntry {
   delivered: Record<string, string>;
 }
 
+/** One release from CHANGELOG.md. */
 export interface Release {
   version: string;
   date: string;
@@ -518,6 +560,7 @@ export interface Release {
   sections: { name: string; items: string[] }[];
 }
 
+/** The running version and the release notes (GET /api/releases). */
 export interface ReleaseHistory {
   current: string;
   repository: string;
@@ -527,6 +570,7 @@ export interface ReleaseHistory {
 // ---- AI estate (shadow AI discovery)
 export type EstateStatus = "discovered" | "sanctioned" | "onboarded" | "blocked" | "ignored";
 
+/** An AI app seen in the organisation, with its risk, usage and review state. */
 export interface EstateApp {
   id: string;
   name: string;
@@ -555,11 +599,13 @@ export interface EstateApp {
   risk: { score: number; level: "low" | "medium" | "high"; reasons: string[] };
 }
 
+/** An AI app with the people seen using it (GET /api/estate/apps/{id}). */
 export interface EstateAppDetail extends EstateApp {
   people_detail: { user: string; sources: string[]; events: number; bytes: number; first_seen: string | null; last_seen: string | null }[];
   history: { at: string; actor: string; action: string; outcome: string; detail: Record<string, unknown> }[];
 }
 
+/** One Entra ID scan or log import and what it found. */
 export interface EstateScan {
   id: string;
   kind: "entra" | "log";
@@ -574,6 +620,7 @@ export interface EstateScan {
   by: string;
 }
 
+/** The AI estate page (GET /api/estate). */
 export interface EstateOverview {
   summary: { apps: number; people: number; undecided_high_risk: number; onboardable: number; by_status: Record<EstateStatus, number> };
   apps: EstateApp[];
@@ -581,6 +628,7 @@ export interface EstateOverview {
   entra_connections: { id: string; name: string; enabled: boolean; can_block: boolean }[];
 }
 
+/** One step of bringing an app under Posterra. */
 export interface EstateStep {
   title: string;
   text: string;
@@ -589,8 +637,10 @@ export interface EstateStep {
 
 // ---------------------------------------------------------------- AI usage
 export type UsageKind = "openai" | "anthropic" | "otlp" | "csv" | "concur" | "ramp" | "brex" | "expenses_csv";
+/** The usage source kinds that read an expense system. */
 export const EXPENSE_PULL_KINDS: UsageKind[] = ["concur", "ramp", "brex"];
 
+/** A source of AI usage outside Posterra: a provider's admin API, OTLP, a CSV or an expense system. */
 export interface UsageSource {
   id: string;
   name: string;
@@ -614,15 +664,19 @@ export interface UsageSource {
   ingest_token?: string;
 }
 
+/** Requests, tokens and cost for one slice of usage. */
 export interface UsageAmount {
   requests: number;
   tokens: number;
   cost_usd: number;
 }
 
+/** One day of usage, through Posterra and outside it. */
 export type UsageDay = { day: string; loom_tokens: number; loom_cost_usd: number; outside_tokens: number; outside_cost_usd: number };
+/** A day with no usage, to fill gaps in the chart. */
 export const emptyUsageDay = (day: string): UsageDay => ({ day, loom_tokens: 0, loom_cost_usd: 0, outside_tokens: 0, outside_cost_usd: 0 });
 
+/** The AI usage page (GET /api/usage). */
 export interface UsageOverview {
   period: { days: number; from: string };
   totals: {
@@ -642,6 +696,7 @@ export interface UsageOverview {
   kinds: Record<UsageKind, string>;
 }
 
+/** One AI charge found in an expense system or file. */
 export interface ExpenseCharge {
   id: number;
   day: string;
@@ -658,6 +713,7 @@ export interface ExpenseCharge {
   report: string;
 }
 
+/** AI charges from expense systems, with totals by person and app. */
 export interface ExpenseOverview {
   charges: number;
   cost_usd: number;
@@ -673,8 +729,10 @@ export interface ExpenseOverview {
 
 // ---------------------------------------------------------------- AI ledger
 export type LedgerCategory = "gateway" | "gpu" | "outside" | "seats" | "expenses";
+/** What a cost rule, use case or budget matches on. */
 export type LedgerMatch = "workspace" | "user" | "key" | "agent" | "outside_principal" | "outside_source" | "seat_plan" | "expense_vendor";
 
+/** One cost line in the AI ledger. */
 export interface LedgerLine {
   category: LedgerCategory;
   service: string;
@@ -692,6 +750,7 @@ export interface LedgerLine {
   cost_centre: string;
 }
 
+/** A cost centre's totals for the month, by category. */
 export interface LedgerCentreTotals {
   id: string;
   name: string;
@@ -705,6 +764,7 @@ export interface LedgerCentreTotals {
   total_usd: number;
 }
 
+/** A seat-based AI subscription, with seats bought and in use. */
 export interface SeatPlan {
   id: string;
   name: string;
@@ -719,6 +779,7 @@ export interface SeatPlan {
   notes: string;
 }
 
+/** The AI ledger for a month (GET /api/ledger). */
 export interface Ledger {
   month: string;
   period: { from: string; to: string };
@@ -767,6 +828,7 @@ export type PolicyMode = "draft" | "monitor" | "enforce" | "off";
 // ide: what a coding agent is about to do (commands, file writes, MCP tools), checked through /api/ide/actions/check.
 export type PolicyPoint = "gateway" | "connector" | "ide";
 
+/** The result of replaying a policy draft against past calls. */
 export interface PolicyReplay {
   status?: "running" | "done" | "failed";
   message?: string;
@@ -804,6 +866,7 @@ export interface PolicyReplay {
   }[];
 }
 
+/** A policy as the Policies list shows it. */
 export interface PolicySummary {
   id: string;
   name: string;
@@ -822,11 +885,13 @@ export interface PolicySummary {
   last_7_days?: Record<string, number>;
 }
 
+/** A policy with its draft and live Rego (GET /api/policies/{id}). */
 export interface PolicyFull extends PolicySummary {
   draft: string;
   rego: string;
 }
 
+/** One policy decision from the log. */
 export interface PolicyDecisionRow {
   at: string;
   policy_id: string;
@@ -842,6 +907,7 @@ export interface PolicyDecisionRow {
   target: string;
 }
 
+/** The Policies page: the engine, every policy and recent decisions (GET /api/policies). */
 export interface PoliciesOverview {
   engine: "opa" | "rego-cpp";
   policies: PolicySummary[];
@@ -852,6 +918,7 @@ export interface PoliciesOverview {
   ide_example?: Record<string, unknown>;
 }
 
+/** What a policy decides for a test input, with what detection found (POST /api/policies/{id}/try). */
 export interface PolicyTry {
   input: Record<string, unknown> & { detections: { pii: Record<string, number>; secrets: Record<string, number>; jailbreak: { score: number; signals: string[] } } };
   deny: string[];
@@ -878,8 +945,10 @@ export type InventoryKind =
 // How much Posterra knows about an agent: full (its own records), logged (the platform keeps call logs),
 // config (the platform's definition only) or import (an export)
 export type Telemetry = "full" | "logged" | "config" | "import";
+/** The agent platforms Posterra can read an inventory from. */
 export type AgentPlatform = "copilot-studio" | "salesforce" | "databricks" | "servicenow" | "bedrock" | "vertex" | "foundry";
 
+/** A connected agent platform that feeds the inventory. */
 export interface AgentSource {
   id: string;
   name: string;
@@ -894,8 +963,10 @@ export interface AgentSource {
   last_message: string;
   created_by: string;
 }
+/** Whether an agent's owner still works here, from the HR directory. */
 export type OwnerStatus = "active" | "left" | "not_found" | "unknown";
 
+/** One agent in the inventory, from Studio, an app or coding-tool key, or another platform. */
 export interface InventoryAgent {
   id: string;
   kind: InventoryKind;
@@ -942,12 +1013,17 @@ export interface InventoryAgent {
   last_seen: string | null;
 }
 
+/**
+ * Inventory settings: HR connections for leaver checks, the owner email domain and how often owners
+ * confirm.
+ */
 export interface InventorySettings {
   hr_connections: string[];
   owner_domain: string;
   attest_days: number;
 }
 
+/** The Agent inventory page (GET /api/inventory). */
 export interface InventoryOverview {
   agents: InventoryAgent[];
   summary: {
@@ -963,6 +1039,7 @@ export interface InventoryOverview {
   hr_sources: { id: string; name: string; type: string }[];
 }
 
+/** The result of checking agent owners against HR (POST /api/inventory/check-leavers). */
 export interface LeaverCheck {
   checked: number;
   left: number;
@@ -990,6 +1067,7 @@ export interface ShadowResults {
   estimated_saved_since_applied: number;
 }
 
+/** A shadow test of a cheaper model against an alias, with its results. */
 export interface ShadowTest {
   id: string;
   name: string;
@@ -1010,6 +1088,7 @@ export interface ShadowTest {
   results: ShadowResults;
 }
 
+/** One sampled call in a shadow test, with both answers and the judge's verdict. */
 export interface ShadowSampleRow {
   id: number;
   record_id: string;
@@ -1026,6 +1105,7 @@ export interface ShadowSampleRow {
   candidate_answer: string;
 }
 
+/** The Savings page: shadow tests, chat aliases and totals (GET /api/savings). */
 export interface SavingsOverview {
   tests: ShadowTest[];
   aliases: { name: string; location: "local" | "cloud" | ""; providers: string[]; calls_30d: number; cost_30d: number }[];
@@ -1035,6 +1115,7 @@ export interface SavingsOverview {
 // ---------------------------------------------------------------- Compliance (evidence packs)
 export type ControlStatus = "met" | "attested" | "partial" | "gap" | "manual";
 
+/** One control in a framework, with its status and evidence. */
 export interface ComplianceControl {
   id: string;
   ref: string;
@@ -1046,6 +1127,7 @@ export interface ComplianceControl {
   note: { text: string; by: string; at: string } | null;
 }
 
+/** A compliance framework and how many of its controls are met. */
 export interface ComplianceFramework {
   id: string;
   name: string;
@@ -1055,6 +1137,7 @@ export interface ComplianceFramework {
   controls: ComplianceControl[];
 }
 
+/** A signed evidence pack. */
 export interface CompliancePack {
   id: string;
   framework: string;
@@ -1067,12 +1150,14 @@ export interface CompliancePack {
   sha256: string;
 }
 
+/** The Compliance page (GET /api/compliance). */
 export interface ComplianceOverview {
   period: { start: string; end: string; days: number };
   frameworks: ComplianceFramework[];
   packs: CompliancePack[];
 }
 
+/** The result of verifying a downloaded evidence pack (POST /api/compliance/packs/verify). */
 export interface PackCheck {
   content_ok: boolean;
   signature_ok: boolean;
@@ -1089,12 +1174,14 @@ export interface CopilotOverview {
   traces_url: string;
 }
 
+/** An incident the copilot proposes to open in ServiceNow. */
 export interface CopilotIncident {
   short_description: string;
   description: string;
   urgency: "1" | "2" | "3";
 }
 
+/** The copilot's answer, the tools it used and any incident it proposes (POST /api/copilot/ask). */
 export interface CopilotAnswer {
   answer: string;
   steps: { tool: string; args: Record<string, unknown>; summary: string }[];
@@ -1103,7 +1190,7 @@ export interface CopilotAnswer {
   trace_id: string;
 }
 
-// ---------------------------------------------------------------- My AI
+// ---------------------------------------------------------------- My usage & privacy (was My AI)
 export interface MyAi {
   username: string;
   days: number;
@@ -1140,6 +1227,7 @@ export interface AgentReview {
   would_get: { models: string[]; budget_usd: number; budget_duration: string };
 }
 
+/** Agents waiting for approval before publishing (GET /api/agents/reviews). */
 export interface ReviewQueue {
   required: boolean;
   can_change: boolean;
@@ -1151,6 +1239,7 @@ export interface ReviewQueue {
 // Coding tools: a developer requests a key for Cline, Continue, Cursor, Claude
 // Code; a platform admin approves it (with ServiceNow as the record when set).
 export type KeyRequestStatus = "pending" | "approved" | "collected" | "rejected" | "cancelled" | "expired";
+/** A request for a coding-tool key or a change to one. */
 export interface KeyRequest {
   change_request?: boolean;
   id: string;
@@ -1170,6 +1259,10 @@ export interface KeyRequest {
   collected_at: string | null;
   created_at: string;
 }
+/**
+ * A person's Coding tools card: their key, latest request and how to set up each tool (GET /api/my-
+ * ai/coding-tools).
+ */
 export interface CodingTools {
   gateway_url: string;
   openai_base_url: string;
@@ -1195,6 +1288,7 @@ export interface CodingTools {
     spent_30d_usd: number;
   } | null;
 }
+/** A key request as an admin reviews it, with who asked. */
 export interface AdminKeyRequest extends KeyRequest {
   requester: string;
   requester_name: string;
@@ -1208,6 +1302,7 @@ export interface AdminKeyRequest extends KeyRequest {
   can_override?: boolean;
   current_key: { budget_usd?: number; budget_duration?: string; expires_at?: string | null; id: string; hint: string; status: string; models: string[] } | null;
 }
+/** Where key requests are tracked: a ServiceNow connection or Posterra alone. */
 export interface ItsmSettings {
   connection: string;
   connection_id: string;
@@ -1218,6 +1313,7 @@ export interface ItsmSettings {
   problem: string;
   connections: { id: string; name: string; enabled: boolean }[];
 }
+/** Key requests waiting and recently decided (GET /api/key-requests). */
 export interface KeyRequestQueue {
   pending: AdminKeyRequest[];
   recent: AdminKeyRequest[];
@@ -1228,10 +1324,12 @@ export interface KeyRequestQueue {
 
 // ---------------------------------------------------------------- Value
 export type UseCaseMeasure = "manual" | "requests";
+/** A rule that assigns costs to a use case. */
 export interface UseCaseRule {
   match: LedgerMatch;
   pattern: string;
 }
+/** A use case with its cost, outcomes and value for the month. */
 export interface UseCase {
   id: string;
   name: string;
@@ -1252,6 +1350,7 @@ export interface UseCase {
   roi: number | null;
   has_value: boolean;
 }
+/** The Value page (GET /api/value). */
 export interface ValueOverview {
   month: string;
   period: { from: string; to: string };
@@ -1270,6 +1369,7 @@ export interface ValueOverview {
   matches: Record<LedgerMatch, string>;
   measures: Record<UseCaseMeasure, string>;
 }
+/** One recorded outcome for a use case. */
 export interface UseCaseOutcomeRow {
   id: number;
   use_case_id: string;
@@ -1281,6 +1381,7 @@ export interface UseCaseOutcomeRow {
 
 // ---------------------------------------------------------------- FinOps
 export type BudgetScope = "total" | "cost_centre" | "use_case" | LedgerMatch;
+/** A budget with what was spent, the forecast and its status. */
 export interface BudgetRow {
   id: string;
   name: string;
@@ -1298,6 +1399,7 @@ export interface BudgetRow {
   status: "ok" | "near" | "will_exceed" | "over";
   alerted: string[];
 }
+/** A day's spend well above its usual level. */
 export interface SpendAnomaly {
   day: string;
   match: LedgerMatch;
@@ -1307,6 +1409,7 @@ export interface SpendAnomaly {
   usual_usd: number;
   times: number | null;
 }
+/** The Budgets page: forecast, budgets and anomalies (GET /api/finops). */
 export interface FinOpsOverview {
   month: string;
   forecast: { month_to_date_usd: number; forecast_usd: number; elapsed: number; days_left: number };
@@ -1317,6 +1420,7 @@ export interface FinOpsOverview {
   scopes: Record<BudgetScope, string>;
   min_anomaly_usd: number;
 }
+/** One way to save money, with its estimated or measured saving. */
 export interface SavingSuggestion {
   id: string;
   kind: "switch_model" | "test_model" | "idle_seats" | "paid_twice" | "team_plan" | "idle_gpu" | "repeated_calls" | "failed_calls";
@@ -1329,6 +1433,7 @@ export interface SavingSuggestion {
   action: string;
   dismissed: boolean;
 }
+/** Every way to save found, with totals (GET /api/finops/suggestions). */
 export interface SavingSuggestions {
   suggestions: SavingSuggestion[];
   totals: { monthly_saving_usd: number; measured_usd: number; count: number; dismissed: number };
@@ -1348,8 +1453,11 @@ export interface OpsStats {
   failed_calls?: number;
   last_run?: string;
 }
+/** What a health target watches. */
 export type HealthMetric = "error_rate" | "p95_ms" | "cost_per_run_usd";
+/** What a health target covers. */
 export type HealthScope = "all" | "agent" | "alias" | "key" | "workspace";
+/** A reliability target with its current value and state. */
 export interface HealthTargetRow {
   id: string;
   name: string;
@@ -1366,6 +1474,7 @@ export interface HealthTargetRow {
   last_value: number | null;
   checked_at: string | null;
 }
+/** A recent failed agent run, with its trace. */
 export interface FailedRun {
   trace_id: string;
   agent: string;
@@ -1376,6 +1485,7 @@ export interface FailedRun {
   tool_calls: number;
   failed_calls: number;
 }
+/** The AI operations page (GET /api/aiops). */
 export interface OpsOverview {
   hours: number;
   totals: {
@@ -1406,12 +1516,14 @@ export type KeyFindingCode =
   | "person_key_in_agent"
   | "shared_by_people"
   | "unused";
+/** One problem with a key, such as leaked or no expiry. */
 export interface KeyFinding {
   code: KeyFindingCode;
   label: string;
   severity: "critical" | "high" | "medium" | "low";
   detail: string;
 }
+/** A gateway key with its hygiene findings. */
 export interface KeyHygieneRow {
   id: string;
   record_id: string;
@@ -1430,6 +1542,7 @@ export interface KeyHygieneRow {
   agents_30d: string[];
   findings: KeyFinding[];
 }
+/** The key policy: age, idle and expiry limits, leak blocking and prompt scanning. */
 export interface KeyPolicy {
   max_age_days: number;
   warn_days: number;
@@ -1439,6 +1552,7 @@ export interface KeyPolicy {
   auto_block_leaked: boolean;
   scan_prompts: boolean;
 }
+/** A leaked key that was found or reported. */
 export interface KeyLeakRow {
   id: number;
   key_id: string;
@@ -1451,6 +1565,7 @@ export interface KeyLeakRow {
   resolved_at: string | null;
   resolved_by: string;
 }
+/** The Key governance page (GET /api/key-governance). */
 export interface KeyGovernance {
   policy: KeyPolicy;
   keys: KeyHygieneRow[];
@@ -1461,6 +1576,7 @@ export interface KeyGovernance {
 
 // Coding agents (docs/ide-api.md): the admin view of GET /api/ide/settings.
 export type IdeRole = "plan" | "act" | "fast";
+/** What a model behind an alias can do, as coding agents need to know. */
 export interface IdeCapabilities {
   context_window: number | null;
   max_output_tokens: number | null;
@@ -1470,12 +1586,14 @@ export interface IdeCapabilities {
   input_cost_per_mtok: number | null;
   output_cost_per_mtok: number | null;
 }
+/** The last check that an alias works for coding agents. */
 export interface IdeAgentCheck {
   ok: boolean;
   at: string;
   latency_ms: number;
   steps: { name: string; ok: boolean; detail?: string }[];
 }
+/** An alias offered to coding agents, with its capabilities and last check. */
 export interface IdeAlias {
   alias: string;
   description: string;
@@ -1483,6 +1601,7 @@ export interface IdeAlias {
   set: Partial<IdeCapabilities>;
   agent_check: IdeAgentCheck | null;
 }
+/** A coding agent seen recently: who used it, with which client and model. */
 export interface IdeClientRow {
   agent: string;
   user: string;
@@ -1493,7 +1612,12 @@ export interface IdeClientRow {
   checks: number;
   denied: number;
 }
+/** The most a coding agent may do without asking the developer. */
 export type GuidanceLevel = "guided" | "standard" | "expert";
+/**
+ * Coding agent settings: shared rules, default aliases per role, and what happens when Posterra can't be
+ * reached.
+ */
 export interface IdeSettings {
   rules: string;
   defaults: Record<IdeRole, string>;
@@ -1503,6 +1627,7 @@ export interface IdeSettings {
   /** Where Posterra Code may take skills from besides the organisation's library. */
   skill_sources?: { built_in: boolean; repository: boolean; user: boolean };
 }
+/** The Coding agents page (GET /api/ide/settings). */
 export interface IdeAdmin {
   settings: IdeSettings;
   /** Groups seen on live coding-tools keys. */
@@ -1527,6 +1652,7 @@ export interface SkillSettings {
   ask: { id: string; question: string }[];
   cost_hint_usd: [number, number] | null;
 }
+/** One version of a skill, with its review state. */
 export interface SkillVersionView {
   version: number;
   title: string;
@@ -1548,6 +1674,7 @@ export interface SkillVersionView {
   reviewed_at: string | null;
   review_note: string;
 }
+/** A skill in the library with its versions. */
 export interface SkillView {
   name: string;
   owner: string;
@@ -1561,16 +1688,19 @@ export interface SkillView {
   can_change: boolean;
   message?: string;
 }
+/** The Skills page (GET /api/skills). */
 export interface SkillLibrary {
   me: string;
   is_admin: boolean;
   can_review: boolean;
   skills: SkillView[];
 }
+/** A skill version with its files. */
 export interface SkillVersionFiles extends SkillVersionView {
   name: string;
   contents: { path: string; size: number; text: string | null }[];
 }
+/** A skill version waiting for review, with its SKILL.md. */
 export interface SkillReview extends SkillVersionView {
   name: string;
   owner: string;
@@ -1580,6 +1710,7 @@ export interface SkillReview extends SkillVersionView {
   changed: string[];
   mine: boolean;
 }
+/** Skill versions waiting for review and recently decided (GET /api/skills/reviews/queue). */
 export interface SkillReviewQueue {
   me: string;
   pending: SkillReview[];

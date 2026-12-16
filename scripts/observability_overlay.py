@@ -26,6 +26,7 @@ SAMPLE = {
 
 
 def sample(f: O.Field) -> str:
+    """A sample value for a destination field, good enough for the CI check."""
     if f.options:
         return f.default or f.options[0]
     if f.name in SAMPLE:
@@ -36,6 +37,9 @@ def sample(f: O.Field) -> str:
 
 
 def main(out: Path) -> None:
+    """Render one destination of every type with sample values and write the collector
+    overlay and its environment, so CI can check the collector accepts them.
+    """
     dests = [
         O.Dest(
             id=f"ci-{t.type}",

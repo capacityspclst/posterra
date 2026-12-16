@@ -70,6 +70,7 @@ function CheckResult({ check }: { check: IdeAgentCheck | null | "running" }) {
   );
 }
 
+/** The Coding agents page. */
 export function CodingAgents({ go }: { go: (id: PageId, hash?: string) => void }) {
   const { data, error, reload, loading } = useLoad(() => api.get<IdeAdmin>("/api/ide/settings"));
   const [form, setForm] = useState<IdeSettings | null>(null);

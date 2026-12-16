@@ -1,3 +1,8 @@
+{{- /*
+Langfuse, the traces UI: ClickHouse, optional S3-compatible storage (SeaweedFS),
+the web app and its worker, and a job that frees disk from log tables older
+installs kept.
+*/}}
 {{- if .Values.langfuse.enabled }}
 {{- $lf := .Values.langfuse }}
 {{- $web := include "loom.name" (dict "root" . "component" "langfuse-web") }}

@@ -20,6 +20,7 @@ type MessageParam = Anthropic.Beta.Messages.BetaMessageParam;
 type BlockParam = Anthropic.Beta.Messages.BetaContentBlockParam;
 type StreamParams = Anthropic.Beta.Messages.MessageCreateParamsStreaming;
 
+/** Anthropic's API address, always set so an environment variable can't send the key elsewhere. */
 export const ANTHROPIC_URL = "https://api.anthropic.com";
 const NAME = "Anthropic";
 const THINKING_BETA = "thinking-binding-controls-2026-08-01";
@@ -27,6 +28,7 @@ const FALLBACK_BETA = "server-side-fallback-2026-07-01";
 /** Output room for models the catalog doesn't know. */
 const UNKNOWN_MAX_TOKENS = 16_000;
 
+/** The developer's Anthropic key and, for tests, a fetch and address. */
 export interface AnthropicOptions {
   key: string;
   fetcher?: Fetch;
@@ -35,6 +37,10 @@ export interface AnthropicOptions {
   maxRetries?: number;
 }
 
+/**
+ * An Anthropic client for personal mode, with OpenTelemetry and logging off so conversations stay out
+ * of other extensions' traces and the log.
+ */
 export function anthropicClient(o: AnthropicOptions): Anthropic {
   return new Anthropic({
     apiKey: o.key,
@@ -109,6 +115,7 @@ export function toAnthropic(messages: ChatMessage[], thinking: boolean): { syste
   return { system: system.join("\n\n"), messages: out };
 }
 
+/** Tool specs in Anthropic's format. */
 export function toAnthropicTools(tools: ToolSpec[]): Anthropic.Beta.Messages.BetaTool[] {
   return tools.map((t) => ({
     name: t.function.name,

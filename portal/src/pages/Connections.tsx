@@ -1,3 +1,7 @@
+// Connections: business systems the Connector Hub reaches (Entra ID,
+// ServiceNow, Workday, Salesforce, REST and MCP), their actions, who may use
+// them, and the call log.
+
 import { useEffect, useMemo, useState } from "react";
 import {
   api,

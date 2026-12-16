@@ -38,6 +38,7 @@ const summaryMoney = (amount: number) => amount > 0 && amount < 0.01
 
 const month = () => new Date().toISOString().slice(0, 7);
 
+/** The Home page: the setup checklist, what needs attention and the headline numbers. */
 export default function Home({ me, go, accessRequests, skillRequests }: {
   me: Me | null;
   go: (id: PageId, hash?: string) => void;

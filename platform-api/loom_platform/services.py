@@ -23,6 +23,10 @@ RESTART_COOLDOWN_S = 60
 
 @dataclass(frozen=True)
 class Info:
+    """What a service is for and what restarting it does, in plain words for the Health
+    page.
+    """
+
     name: str
     role: str
     impact: str
@@ -114,6 +118,9 @@ _KIND_COMPONENT = {
 
 
 def info(component: str) -> Info:
+    """The description of a service by its component name. Sign-in proxies are named
+    after their app; unknown services get a plain default.
+    """
     if component in COMPONENTS:
         return COMPONENTS[component]
     if component.startswith("oauth2-proxy"):
@@ -126,6 +133,7 @@ def info(component: str) -> Info:
 
 
 def _parse_time(value: str | None) -> datetime | None:
+    """A datetime from an ISO string, or None."""
     if not value:
         return None
     try:
@@ -148,6 +156,7 @@ def rolling_out(w: dict[str, Any]) -> bool:
 
 
 def restarted_at(w: dict[str, Any]) -> str:
+    """When the console last restarted this workload, from its pod template annotation."""
     ann = (w.get("spec", {}).get("template", {}).get("metadata") or {}).get("annotations") or {}
     return ann.get(RESTARTED_AT, "")
 
@@ -160,6 +169,9 @@ def pod_belongs(pod: dict[str, Any], w: dict[str, Any]) -> bool:
 
 
 def status_of(ready: int, desired: int, rolling: bool, probe: dict[str, Any] | None) -> str:
+    """stopped, restarting, down, degraded or healthy, from the replica counts and the
+    health probe.
+    """
     if desired == 0:
         return "stopped"
     if rolling:
@@ -272,11 +284,15 @@ def build(
 
 
 def _args(w: dict[str, Any]) -> list[str]:
+    """The model names a model server deployment serves, from its --served-model-name
+    arguments.
+    """
     args = ((w["spec"]["template"]["spec"].get("containers") or [{}])[0]).get("args") or []
     return [args[i + 1] for i, a in enumerate(args[:-1]) if a == "--served-model-name"]
 
 
 def _probe_view(p: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The health probe result as the Health page shows it."""
     if not p:
         return None
     return {"status": p["status"], "latency_ms": p.get("latency_ms"), "detail": p.get("detail", "")}
@@ -293,7 +309,12 @@ def _restart_allowed(
 ) -> dict[str, Any]:
     # `code`: the HTTP status for a refusal. 403 = never allowed here,
     # 409 = not right now.
+    """Whether the console may restart this service now, and if not why, with the HTTP
+    status to answer with.
+    """
+
     def no(why: str, code: int) -> dict[str, Any]:
+        """A refusal with its reason and status code."""
         return {"allowed": False, "why": why, "code": code}
 
     if not actions_enabled:

@@ -60,6 +60,10 @@ CATEGORIES = ("gateway", "gpu", "outside", "seats", "expenses")
 
 @dataclass(frozen=True)
 class Month:
+    """A calendar month in UTC: its YYYY-MM key, first instant, the first instant of
+    the next month, and its length in days.
+    """
+
     key: str  # YYYY-MM
     start: datetime
     end: datetime  # first instant of the next month
@@ -67,14 +71,19 @@ class Month:
 
     @property
     def first_day(self) -> str:
+        """The first day as YYYY-MM-DD."""
         return self.start.strftime("%Y-%m-%d")
 
     @property
     def last_day(self) -> str:
+        """The last day as YYYY-MM-DD."""
         return (self.end - timedelta(days=1)).strftime("%Y-%m-%d")
 
 
 def parse_month(value: str | None) -> Month:
+    """The month for a YYYY-MM string, or the current month when none is given. Raises
+    ValueError for anything else.
+    """
     if value:
         try:
             y, m = (int(x) for x in value.split("-", 1))
@@ -99,6 +108,7 @@ def elapsed_fraction(month: Month, now: datetime | None = None) -> float:
 
 
 def _day(value: str) -> date | None:
+    """The date at the start of an ISO string, or None if it isn't one."""
     try:
         return date.fromisoformat(value[:10]) if value else None
     except ValueError:
@@ -114,10 +124,15 @@ def seat_fraction(plan: SeatPlan, month: Month) -> float:
 
 
 class Rules:
+    """The cost rules whose cost centre still exists, in the order they are checked."""
+
     def __init__(self, rules: list[CostRule], centres: dict[str, CostCentre]):
         self.rules = sorted((r for r in rules if r.cost_centre_id in centres), key=lambda r: (r.position, r.created_at))
 
     def match(self, attrs: dict[str, Any]) -> CostRule | None:
+        """The first rule whose pattern matches the attribute it looks at (case
+        ignored, wildcards allowed), or None.
+        """
         for r in self.rules:
             values = attrs.get(r.match) or ()
             for value in (values,) if isinstance(values, str) else values:
@@ -137,11 +152,18 @@ def _model_server(model: str, served: list[tuple[str, str]]) -> str:
 
 
 async def build(session: AsyncSession, month: Month, now: datetime | None = None) -> dict[str, Any]:
+    """The AI ledger for a month: every cost line (gateway calls, GPU time, outside
+    tools, seats and expenses), each charged to a cost centre, then summarised and
+    reconciled against the invoices entered.
+    """
     centres = {c.id: c for c in (await session.scalars(select(CostCentre))).all()}
     rules = Rules(list((await session.scalars(select(CostRule))).all()), centres)
     lines: list[dict[str, Any]] = []
 
     def charge(line: dict[str, Any], attrs: dict[str, Any], direct: str = "") -> None:
+        """Charge a line to a cost centre: the one given directly if it exists,
+        otherwise the first matching rule's.
+        """
         rule = None if direct in centres else rules.match(attrs)
         line["cost_centre"] = direct if direct in centres else (rule.cost_centre_id if rule else "")
         line["rule"] = rule.id if rule else ""
@@ -443,6 +465,9 @@ def _summarise(
     seats: list[dict[str, Any]],
     reconciliation: list[dict[str, Any]],
 ) -> dict[str, Any]:
+    """Totals by category and by cost centre, the cost per million tokens, GPU and seat
+    details and the reconciliation, as the ledger API returns them.
+    """
     by_centre: dict[str, dict[str, Any]] = {}
     totals = {c: 0.0 for c in CATEGORIES}
     tokens = {c: 0 for c in ("gateway", "gpu", "outside")}
@@ -484,6 +509,7 @@ def _summarise(
     unallocated = by_centre.get("", {}).get("total_usd", 0.0)
 
     def per_m(cost: float, toks: int) -> float | None:
+        """The cost per million tokens, or None with no tokens."""
         return round(cost / toks * 1e6, 4) if toks else None
 
     return {

@@ -57,6 +57,9 @@ async def _lock_review(session: AsyncSession, flow_id: str) -> None:
 def _flow_revision(flow: dict[str, Any], owner_sub: str, workspace: str) -> str:
     # Hash the saved graph, including node parameters and edges, without
     # retaining another copy of the graph or disclosing it to the reviewer.
+    """A hash of the flow as saved (owner, workspace, name, description and graph), so
+    a review approves exactly what was submitted.
+    """
     saved = [owner_sub, workspace, flow.get("name"), flow.get("description"), flow.get("data")]
     return hashlib.sha256(json.dumps(saved, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
@@ -81,16 +84,26 @@ def _flow_summary(flow: dict[str, Any]) -> dict[str, Any]:
 
 
 async def _default_models(session: AsyncSession, settings: Settings) -> list[str]:
+    """The aliases a new agent's key may use: the chart's defaults that exist, else
+    every alias.
+    """
     aliases = {a.name for a in (await session.scalars(select(Alias))).all()}
     return [m for m in settings.agent_default_models if m in aliases] or sorted(aliases)
 
 
 class PublishIn(BaseModel):
+    """Publish options: the workspace (one of the builder's), and whether to create the
+    agent's gateway key.
+    """
+
     workspace: str | None = Field(default=None, max_length=60)
     create_api_key: bool = True
 
 
 def _workspace(who: Principal, wanted: str | None) -> str:
+    """The workspace to publish in: the one asked for if the builder is a member, else
+    their first, else default.
+    """
     spaces = sorted(g.split("/", 1)[1] for g in who.groups if g.startswith("workspaces/"))
     if wanted:
         if wanted not in spaces and wanted != "default":
@@ -100,6 +113,9 @@ def _workspace(who: Principal, wanted: str | None) -> str:
 
 
 def _agent_out(a: Agent, settings: Settings, info: dict[str, Any] | None = None) -> dict[str, Any]:
+    """A published or in-review agent for the console and Studio: owner, workspace,
+    status, endpoint and review state.
+    """
     return {
         "flow_id": a.flow_id,
         "name": a.name,
@@ -121,6 +137,9 @@ def _agent_out(a: Agent, settings: Settings, info: dict[str, Any] | None = None)
 
 
 def _embed_snippet(settings: Settings, flow_id: str, api_key: str) -> str:
+    """HTML that embeds the agent as a chat window on a web page (Langflow's embedded
+    chat).
+    """
     return (
         '<script src="https://cdn.jsdelivr.net/gh/langflow-ai/langflow-embedded-chat@v1.0.7/dist/build/static/js/bundle.min.js"></script>\n'
         f'<langflow-chat host_url="{settings.studio_public_url}" flow_id="{flow_id}" '
@@ -136,6 +155,10 @@ async def publish(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(require_builder),
 ) -> dict[str, Any]:
+    """Publish a Studio flow as an agent: an endpoint and a gateway key of its own.
+    When approval is required, a builder's publish becomes a review request instead.
+    Audited, failures too.
+    """
     body = body or PublishIn()
     if not UUID_RE.match(flow_id):
         raise HTTPException(400, "That does not look like an agent id.")
@@ -246,6 +269,9 @@ async def _request_review(
     workspace: str,
     revision: str,
 ) -> dict[str, Any]:
+    """Send a draft for review, or update a pending request with a newer draft.
+    Reviewers are told when a request is new.
+    """
     if agent is None:
         agent = Agent(flow_id=flow_id, name=name, owner=who.username, owner_sub=who.sub)
         session.add(agent)
@@ -280,15 +306,22 @@ async def _request_review(
 
 # ---------------------------------------------------------------- review
 class DecisionIn(BaseModel):
+    """A reviewer's note and the revision they reviewed, so a decision can't apply to a
+    newer draft.
+    """
+
     note: str = Field(default="", max_length=2000)
     revision: str = Field(default="", max_length=64)
 
 
 class ApprovalSettingIn(BaseModel):
+    """Whether agents need a reviewer's approval before they go live."""
+
     required: bool
 
 
 def _review_out(a: Agent, settings: Settings, models: list[str]) -> dict[str, Any]:
+    """An agent in review: the draft's details and the aliases its key would get."""
     review = a.review or {}
     return {
         **_agent_out(a, settings),
@@ -312,6 +345,7 @@ async def reviews(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(require_reviewer),
 ) -> dict[str, Any]:
+    """Agents waiting for review and recent decisions (reviewers and admins)."""
     rows = (
         await session.scalars(select(Agent).where(Agent.status.in_(IN_REVIEW)).order_by(Agent.requested_at.desc()))
     ).all()
@@ -336,6 +370,10 @@ async def reviews(
 async def _decide(
     flow_id: str, approve: bool, body: DecisionIn, session: AsyncSession, settings: Settings, who: Principal
 ) -> dict[str, Any]:
+    """Approve or send back a pending agent. Reviewers can't decide on their own
+    agents, sending back needs a reason, and the revision must still be the one
+    submitted. Audited.
+    """
     await _lock_review(session, flow_id)
     agent = await session.get(Agent, flow_id)
     if agent is None:
@@ -373,6 +411,7 @@ async def approve(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(require_reviewer),
 ) -> dict[str, Any]:
+    """Approve a pending agent; the builder can then publish it."""
     return await _decide(flow_id, True, body or DecisionIn(), session, settings, who)
 
 
@@ -384,6 +423,7 @@ async def reject(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(require_reviewer),
 ) -> dict[str, Any]:
+    """Send a pending agent back to its builder with a reason."""
     return await _decide(flow_id, False, body, session, settings, who)
 
 
@@ -393,6 +433,7 @@ async def set_approval(
     session: AsyncSession = Depends(get_session),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Turn approval before publishing on or off. Audited."""
     row = await session.get(Setting, APPROVAL_KEY)
     if row is None:
         row = Setting(key=APPROVAL_KEY)
@@ -410,6 +451,9 @@ async def retire(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(current_principal),
 ) -> dict[str, Any]:
+    """Retire an agent (its key is deleted) or withdraw its review request. Only its
+    owner or a platform admin. Audited.
+    """
     await _lock_review(session, flow_id)
     agent = await session.get(Agent, flow_id)
     if agent is None or agent.status not in ("published", *IN_REVIEW):
@@ -441,6 +485,7 @@ async def list_agents(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(current_principal),
 ) -> list[dict[str, Any]]:
+    """Published agents: the caller's own, or every agent for a platform admin."""
     q = select(Agent).order_by(Agent.published_at.desc())
     if mine or not who.has(settings.admin_role):
         q = q.where(Agent.owner_sub == who.sub)
@@ -454,6 +499,9 @@ async def get_agent(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(current_principal),
 ) -> dict[str, Any]:
+    """An agent's publishing state for Studio's Publish button. Someone else's agent
+    looks like an unpublished draft.
+    """
     agent = await session.get(Agent, flow_id)
     is_admin = who.has(settings.admin_role)
     needs_review = not is_admin and await approval_required(session, settings)
@@ -499,6 +547,7 @@ async def agent_gateway(
 
 @router.get("/internal/aliases", dependencies=[Depends(require_internal)])
 async def internal_aliases(session: AsyncSession = Depends(get_session)) -> list[dict[str, Any]]:
+    """Aliases with at least one model, for Studio's model picker (internal)."""
     return [
         {"name": a.name, "type": a.type, "description": a.description}
         for a in (await session.scalars(select(Alias).order_by(Alias.name))).all()
@@ -514,6 +563,10 @@ async def internal_agents(session: AsyncSession = Depends(get_session)) -> list[
 
 
 class RunIn(BaseModel):
+    """One run of a published agent by another agent: the input, the calling flow and a
+    session id.
+    """
+
     input: str = Field(min_length=1, max_length=50_000)
     caller_flow_id: str = ""
     session_id: str = Field(default="", max_length=200)
@@ -526,6 +579,9 @@ async def internal_run(
     session: AsyncSession = Depends(get_session),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
+    """Run a published agent for another agent (Agent team template), with its own key.
+    An agent can't call itself (internal).
+    """
     agent = await session.get(Agent, flow_id) if UUID_RE.match(flow_id) else None
     if agent is None or agent.status != "published" or not agent.endpoint_key_encrypted:
         raise HTTPException(404, "That agent is not published.")

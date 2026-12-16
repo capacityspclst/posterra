@@ -20,8 +20,10 @@ const CHOICE_SOURCES: readonly ChoiceSource[] = ["failing-tests", "open-files", 
 const ICONS: readonly SkillIcon[] = ["book", "search", "beaker", "wrench", "plus", "sparkle", "eye", "commit"];
 /** What the runner can gather and attach before the first model call. */
 export const ATTACHMENTS = ["git-diff"] as const;
+/** Something a skill can ask to have attached before it starts. */
 export type Attachment = (typeof ATTACHMENTS)[number];
 
+/** A SKILL.md split into its front matter and instructions. */
 export interface SkillMd {
   meta: Record<string, unknown>;
   body: string;
@@ -97,6 +99,7 @@ export function titleFromName(name: string): string {
   return words ? words[0].toUpperCase() + words.slice(1) : name;
 }
 
+/** The Posterra settings a skill gets when its SKILL.md sets none. */
 export function defaultSettings(name: string): PosterraSettings {
   return {
     title: titleFromName(name),

@@ -1,7 +1,7 @@
 // What the agent needs from wherever it runs, as five small interfaces
 // (docs/posterra-code-next.md, ADR-0023). Organisation mode gets all five
-// from Posterra (./organisation.ts). Personal mode will get them from the
-// developer's own provider key and files on their machine.
+// from Posterra (./organisation.ts). Personal mode gets them from the
+// developer's own provider key and files on their machine (./personal.ts).
 //
 // No Node or VS Code imports, so tests can build a backend with fakes.
 
@@ -12,12 +12,14 @@ import type { ActionCheck, CheckResult } from "../posterra";
 import type { IdeConfig } from "../protocol";
 import type { OrgSkillFiles } from "../skills/org";
 
+/** Organisation mode (through Posterra) or personal mode (the developer's own key). */
 export type BackendKind = "organisation" | "personal";
 
 /**
  * Everything the agent and the panel read about models, roles, rules, checks
  * and the budget. Organisation mode reads it from GET /api/ide/config.
- * Personal mode will build the same shape from local files.
+ * Personal mode builds the same shape from the provider's model list, the
+ * catalog and the local budget.
  */
 export type Setup = IdeConfig;
 
@@ -53,6 +55,7 @@ export interface ToolSource {
   load(setup: Setup): Promise<Hub | null>;
 }
 
+/** Everything the agent needs from wherever it runs. */
 export interface Backend {
   readonly kind: BackendKind;
   readonly setup: SetupSource;

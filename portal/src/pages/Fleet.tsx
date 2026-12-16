@@ -1,3 +1,6 @@
+// Agent fleet: every agent in the inventory with its usage, owner and what
+// needs attention, and a detail view with its workflow (./AgentFlow.tsx).
+
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { api, type InventoryAgent, type InventoryOverview, type KeyActivity, type KeyEntry, type Me } from "../api";
 import { BarChart, BarList, SERIES, STATUS, Stat } from "../charts";
@@ -113,6 +116,7 @@ function FleetDrawer({ title, onClose, children }: { title: string; onClose: () 
   );
 }
 
+/** The Agent fleet page. */
 export default function Fleet() {
   const { data, error, loading, reload } = useLoad(loadFleet, [], 30_000);
   const [selected, select] = useState("");

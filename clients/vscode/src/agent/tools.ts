@@ -15,13 +15,16 @@ import { allowed, isSafeCommand } from "../skills/levels";
 import { applyEdits, diffStats, listFiles, readForModel, readText, resolvePath, searchFiles, type Edit } from "./files";
 import { clip, stripAnsi, type RunResult } from "./run";
 
+/** A tool call as the panel shows it. */
 export type ToolItem = Extract<Item, { kind: "tool" }>;
 
+/** The developer's answer to an approval, with feedback for the agent. */
 export interface Decision {
   approved: boolean;
   feedback?: string;
 }
 
+/** A file before and after a change, for the diff the developer approves. */
 export interface EditPreview {
   abs: string;
   rel: string;
@@ -29,6 +32,7 @@ export interface EditPreview {
   after: string;
 }
 
+/** The connector tools the agent may use, from the Connector Hub or the developer's own MCP servers. */
 export interface Hub {
   /** Where the tools come from: the Connector Hub (default), or the developer's own MCP servers. */
   kind?: "hub" | "local";
@@ -69,6 +73,10 @@ export interface ToolScope {
 /** No skill, and the developer's own settings: today's behaviour. */
 export const OPEN_SCOPE: ToolScope = { level: "expert", readOnly: false, skillTools: null };
 
+/**
+ * What a tool call needs from its task: the mode, the scope, cancellation, a way to show progress and a
+ * way to keep a file's state for undo.
+ */
 export interface ToolContext {
   mode: Mode;
   scope: ToolScope;
@@ -78,6 +86,7 @@ export interface ToolContext {
   checkpoint(abs: string, before: string | null): void;
 }
 
+/** What a tool gives back to the model, and whether it ends the agent's turn. */
 export interface ToolResult {
   content: string;
   /** Ends the agent's turn: the task is done, a plan is ready or the developer was asked. */
@@ -192,6 +201,10 @@ function hubSpecs(tools: McpTool[], mode: Mode, scope: ToolScope): ToolSpec[] {
     );
 }
 
+/**
+ * The tools the model may call: the read tools, the mode's own tools (act: edit, run and finish; plan:
+ * present a plan) unless the scope is read-only, and the connector tools.
+ */
 export function toolSpecs(mode: Mode, hub: Hub | null, scope: ToolScope = OPEN_SCOPE): ToolSpec[] {
   const own = scope.readOnly ? [] : mode === "act" ? ACT_TOOLS : PLAN_TOOLS;
   return [...READ_TOOLS, ...own, ...hubSpecs(hub?.tools ?? [], mode, scope)];
@@ -243,6 +256,10 @@ export function commandLine(v: unknown): string {
   return s(v).trim();
 }
 
+/**
+ * Runs the agent's tool calls: asks for approval, checks with Posterra, then reads, edits, runs commands
+ * or calls connector tools.
+ */
 export class Tools {
   constructor(private readonly host: Host) {}
 

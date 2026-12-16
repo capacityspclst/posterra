@@ -1,3 +1,6 @@
+// Tests for the developer's own MCP servers: mcp.json, variables, approvals
+// by fingerprint, environment and tool names.
+
 import assert from "node:assert/strict";
 import { mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";

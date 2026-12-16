@@ -30,12 +30,19 @@ SERVER_KINDS = {"ollama", "vllm-managed", "openai"}
 
 
 class ServerIn(BaseModel):
+    """A model server to add: an Ollama or OpenAI-compatible server by address."""
+
     name: str = Field(min_length=1, max_length=120)
     kind: str = Field(pattern="^(ollama|openai)$")
     url: str = Field(min_length=8, max_length=500)
 
 
 class ModelIn(BaseModel):
+    """A model to add: the server, its Ollama tag or Hugging Face repo, the name it is
+    served as and its type. The other fields only apply when Posterra deploys it on
+    vLLM.
+    """
+
     server_id: str
     source: str = Field(min_length=1, max_length=300, description="Ollama tag or Hugging Face repo id")
     served_name: str = ""
@@ -51,12 +58,16 @@ class ModelIn(BaseModel):
 
 
 def _spawn(coro: Any) -> None:
+    """Run a background task and keep a reference so it isn't garbage-collected."""
     task = asyncio.create_task(coro)
     _tasks.add(task)
     task.add_done_callback(_tasks.discard)
 
 
 async def _set_status(model_id: str, status: str, detail: str = "") -> None:
+    """Set a model's status and detail; when it becomes ready, sync the gateway so its
+    aliases can use it.
+    """
     async with sessions()() as s:
         m = await s.get(Model, model_id)
         if m is None:
@@ -71,7 +82,12 @@ async def _set_status(model_id: str, status: str, detail: str = "") -> None:
 
 
 async def _pull(server_url: str, model_id: str, tag: str, actor: str) -> None:
+    """Pull a model onto an Ollama server, reporting progress on the model's status.
+    Audited.
+    """
+
     async def progress(text: str) -> None:
+        """Report pull progress on the model."""
         await _set_status(model_id, "pulling", text)
 
     try:
@@ -123,6 +139,9 @@ async def track_deployments() -> None:
 
 
 async def _pod_detail(model_id: str) -> str:
+    """What a vLLM model's pod is doing, in words: waiting, the container's reason,
+    loading the model, or its phase.
+    """
     pods = await adapters().kube.pods(f"loom.ai/model-id={model_id}")
     if not pods:
         return "Waiting for a pod"
@@ -177,6 +196,9 @@ async def _vllm_memory(base_url: str) -> dict[str, Any]:
 
 @router.get("")
 async def list_models(_: Principal = Depends(require_admin)) -> dict[str, Any]:
+    """Every model server with its models, their status and the aliases using them, and
+    whether Posterra can deploy vLLM models here (admins only).
+    """
     async with sessions()() as s:
         servers = (await s.scalars(select(ModelServer).options(selectinload(ModelServer.models)))).all()
         aliases = (await s.scalars(select(Alias))).all()
@@ -235,6 +257,7 @@ async def list_models(_: Principal = Depends(require_admin)) -> dict[str, Any]:
 
 @router.post("/servers")
 async def add_server(body: ServerIn, who: Principal = Depends(require_admin)) -> dict[str, Any]:
+    """Add an Ollama or OpenAI-compatible model server and check it answers. Audited."""
     async with sessions()() as s:
         server = ModelServer(id=new_id(), name=body.name, kind=body.kind, url=body.url.rstrip("/"))
         s.add(server)
@@ -246,6 +269,9 @@ async def add_server(body: ServerIn, who: Principal = Depends(require_admin)) ->
 
 @router.delete("/servers/{server_id}")
 async def remove_server(server_id: str, who: Principal = Depends(require_admin)) -> dict[str, Any]:
+    """Remove a model server once its models are removed. The managed vLLM server can't
+    be removed. Audited.
+    """
     async with sessions()() as s:
         server = await s.get(ModelServer, server_id, options=[selectinload(ModelServer.models)])
         if server is None:
@@ -264,6 +290,9 @@ async def remove_server(server_id: str, who: Principal = Depends(require_admin))
 async def add_model(
     body: ModelIn, who: Principal = Depends(require_admin), settings: Settings = Depends(get_settings)
 ) -> dict[str, Any]:
+    """Add a model: deploy it on vLLM in Kubernetes, pull it onto an Ollama server, or
+    register one an OpenAI-compatible server already serves. Audited.
+    """
     async with sessions()() as s:
         server = await s.get(ModelServer, body.server_id)
         if server is None:
@@ -351,6 +380,9 @@ async def add_model(
 
 @router.post("/{model_id}/{action}")
 async def model_action(model_id: str, action: str, who: Principal = Depends(require_admin)) -> dict[str, Any]:
+    """Stop or start a vLLM model (scale its deployment to 0 or 1), or retry an Ollama
+    pull. Audited.
+    """
     if action not in {"stop", "start", "retry"}:
         raise HTTPException(404)
     async with sessions()() as s:
@@ -377,6 +409,9 @@ async def model_action(model_id: str, action: str, who: Principal = Depends(requ
 
 @router.delete("/{model_id}")
 async def remove_model(model_id: str, who: Principal = Depends(require_admin)) -> dict[str, Any]:
+    """Remove a model once no alias uses it, and delete it from its server where
+    Posterra deployed or pulled it. Audited.
+    """
     async with sessions()() as s:
         m = await s.get(Model, model_id, options=[selectinload(Model.server)])
         if m is None:

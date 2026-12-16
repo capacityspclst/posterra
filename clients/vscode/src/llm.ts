@@ -6,6 +6,7 @@
 
 import type { Fetch } from "./posterra";
 
+/** A tool call the model asked for, in OpenAI's format. */
 export interface ToolCall {
   id: string;
   type: "function";
@@ -23,17 +24,22 @@ export interface NativeTurn {
   content: unknown[];
 }
 
+/**
+ * A chat message in OpenAI's format. An assistant message may carry the provider's own record of the turn.
+ */
 export type ChatMessage =
   | { role: "system"; content: string }
   | { role: "user"; content: string }
   | { role: "assistant"; content: string | null; tool_calls?: ToolCall[]; native?: NativeTurn }
   | { role: "tool"; tool_call_id: string; content: string };
 
+/** A tool the model may call, in OpenAI's format. */
 export interface ToolSpec {
   type: "function";
   function: { name: string; description: string; parameters: Record<string, unknown> };
 }
 
+/** Token counts for one model call. */
 export interface Usage {
   /** All input tokens, cached or not. */
   prompt_tokens: number;
@@ -44,6 +50,7 @@ export interface Usage {
   cache_write_tokens?: number;
 }
 
+/** What the model said in one call: its text, reasoning, tool calls, usage and why it stopped. */
 export interface Turn {
   content: string;
   reasoning: string;
@@ -54,6 +61,7 @@ export interface Turn {
   native?: NativeTurn;
 }
 
+/** One streamed chat call: where, with which key, model, messages and tools. */
 export interface ChatRequest {
   baseUrl: string;
   key: string;
@@ -71,6 +79,10 @@ export interface ChatRequest {
   fetcher?: Fetch;
 }
 
+/**
+ * A model call that failed, with a kind the panel can explain: budget, sign-in, switched off, rate limit,
+ * context, model, refused, network or cancelled.
+ */
 export class ModelError extends Error {
   constructor(
     readonly kind: "budget" | "auth" | "switched-off" | "rate" | "context" | "model" | "refused" | "network" | "cancelled",
@@ -225,6 +237,7 @@ export class TurnBuilder {
   }
 }
 
+/** Stream one chat completion and return the whole turn. Errors become ModelError with a plain message. */
 export async function chat(req: ChatRequest): Promise<Turn> {
   const fetcher = req.fetcher ?? fetch;
   const who = req.provider ?? "The gateway";

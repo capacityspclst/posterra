@@ -1,3 +1,6 @@
+// Tests for skills: SKILL.md checks, posterra.yaml, built-in skills,
+// precedence, levels, safe commands, suggestions and failing tests.
+
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";

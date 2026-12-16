@@ -1,3 +1,6 @@
+// Tests for organisation mode's backend: setup, model calls, policy checks,
+// spend and Connector Hub tools.
+
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { organisationBackend, ReportedSpend } from "../src/backend/organisation";

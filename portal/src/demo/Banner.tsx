@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { DEMO_BLOCKED, DEMO_ONLY, DEMO_ONLY_BLOCKED, DEMO_ROLES, STUDIO_DEMO_NOTE, demoRole, setDemo, setDemoRole } from ".";
 import { startTour } from "./Tour";
 
+/** The banner across the demo: who the demo shows Posterra as, a way to switch, and the tour. */
 export function DemoBanner() {
   const [note, setNote] = useState("");
   const role = demoRole();

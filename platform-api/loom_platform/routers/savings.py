@@ -23,6 +23,7 @@ router = APIRouter(prefix="/api/savings", tags=["savings"])
 
 
 async def _get(session: AsyncSession, test_id: str) -> ShadowTest:
+    """A shadow test by id, or a 404."""
     t = await session.get(ShadowTest, test_id)
     if t is None:
         raise HTTPException(404, "That shadow test doesn't exist.")
@@ -30,6 +31,7 @@ async def _get(session: AsyncSession, test_id: str) -> ShadowTest:
 
 
 async def _full(session: AsyncSession, t: ShadowTest) -> dict[str, Any]:
+    """A test with its results."""
     return {**shadow.test_out(t), "results": await shadow.summary(session, t)}
 
 
@@ -37,6 +39,10 @@ async def _full(session: AsyncSession, t: ShadowTest) -> dict[str, Any]:
 async def overview(
     session: AsyncSession = Depends(get_session), _: Principal = Depends(require_admin)
 ) -> dict[str, Any]:
+    """Every shadow test with its results, the chat aliases with where their models
+    run, and totals: tests running and applied, projected monthly saving and saved
+    since applied (admins only).
+    """
     tests = (await session.scalars(select(ShadowTest).order_by(ShadowTest.created_at.desc()))).all()
     out = [await _full(session, t) for t in tests]
     aliases = []
@@ -90,6 +96,11 @@ async def overview(
 
 
 class TestIn(BaseModel):
+    """A shadow test: the alias to test, the cheaper or local alias to try, the judge,
+    the share of calls to sample, how many samples, which workspaces, the quality
+    bar, and how many past days to replay for quick results.
+    """
+
     name: str = Field(default="", max_length=200)
     source_alias: str = Field(min_length=1, max_length=100)
     candidate_alias: str = Field(min_length=1, max_length=100)
@@ -106,6 +117,9 @@ class TestIn(BaseModel):
 async def create_test(
     body: TestIn, session: AsyncSession = Depends(get_session), who: Principal = Depends(require_admin)
 ) -> dict[str, Any]:
+    """Start a shadow test. All three aliases must be chat aliases the policies let a
+    test use. Audited.
+    """
     if body.candidate_alias == body.source_alias:
         raise HTTPException(400, "Pick a different alias to try.")
     for name in (body.source_alias, body.candidate_alias, body.judge_alias):
@@ -141,6 +155,7 @@ async def create_test(
 async def get_test(
     test_id: str, session: AsyncSession = Depends(get_session), _: Principal = Depends(require_admin)
 ) -> dict[str, Any]:
+    """A test with its latest 200 samples."""
     t = await _get(session, test_id)
     rows = (
         await session.scalars(
@@ -171,6 +186,8 @@ async def get_test(
 
 
 class StatusIn(BaseModel):
+    """Run or pause a test."""
+
     status: str = Field(pattern="^(running|paused)$")
 
 
@@ -178,6 +195,9 @@ class StatusIn(BaseModel):
 async def set_status(
     test_id: str, body: StatusIn, session: AsyncSession = Depends(get_session), who: Principal = Depends(require_admin)
 ) -> dict[str, Any]:
+    """Run or pause a test; running a finished test again allows 100 more samples.
+    Audited.
+    """
     t = await _get(session, test_id)
     if body.status == "running" and t.samples >= t.max_samples:
         t.max_samples = t.samples + 100
@@ -203,6 +223,9 @@ async def run_now(
 async def delete_test(
     test_id: str, session: AsyncSession = Depends(get_session), who: Principal = Depends(require_admin)
 ) -> dict[str, Any]:
+    """Delete a test and its samples. An applied route change must be undone first.
+    Audited.
+    """
     t = await _get(session, test_id)
     if t.applied_at:
         raise HTTPException(409, "Undo the route change before deleting this test.")
@@ -217,10 +240,15 @@ async def delete_test(
 # ------------------------------------------------------------------ route change
 class ApplyIn(BaseModel):
     # Switch even though Posterra doesn't recommend it yet (recorded in the audit log)
+    """Switch even though Posterra doesn't recommend it yet (recorded in the audit
+    log).
+    """
+
     anyway: bool = False
 
 
 def _snap(a: Alias | None) -> dict[str, Any] | None:
+    """An alias's models and fallbacks, kept so a route change can be undone."""
     return None if a is None else {"model_ids": list(a.model_ids or []), "fallbacks": list(a.fallbacks or [])}
 
 
@@ -286,6 +314,7 @@ async def apply(
 async def undo(
     test_id: str, session: AsyncSession = Depends(get_session), who: Principal = Depends(require_admin)
 ) -> dict[str, Any]:
+    """Put the alias back as it was before the route change. Audited."""
     t = await _get(session, test_id)
     if not t.applied_at:
         raise HTTPException(409, "This route change isn't applied.")

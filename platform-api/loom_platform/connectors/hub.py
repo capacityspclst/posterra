@@ -43,6 +43,12 @@ class Denied(ConnectorError):
 class Caller:
     # flow | mcp | console | platform (Posterra itself, for example the ITSM
     # hand-off of key requests that an admin pointed at this connection)
+    """Who is running a connector action, which decides what they may do: by what route
+    (a Studio flow, MCP, the console or Posterra itself), their name and workspaces,
+    the agent and whether it is published, whether they are an admin, and the trace
+    context to continue.
+    """
+
     via: str
     name: str
     workspaces: frozenset[str] = field(default_factory=frozenset)
@@ -58,11 +64,13 @@ class Caller:
 
     @property
     def trace_id(self) -> str:
+        """The trace id from the incoming traceparent, or an empty string."""
         parts = self.trace.get("traceparent", "").split("-")
         return parts[1] if len(parts) == 4 and len(parts[1]) == 32 else ""
 
     @property
     def workspace(self) -> str:
+        """The caller's workspaces as one comma-separated value, for records."""
         return ",".join(sorted(self.workspaces))
 
 
@@ -73,6 +81,9 @@ def set_transport(transport: httpx.AsyncBaseTransport | None) -> None:
 
 
 def client() -> httpx.AsyncClient:
+    """The shared HTTP client connectors use (no redirects; tests can swap its
+    transport).
+    """
     global _client
     if _client is None:
         _client = httpx.AsyncClient(transport=_transport, follow_redirects=False)
@@ -81,6 +92,7 @@ def client() -> httpx.AsyncClient:
 
 # ------------------------------------------------------------- connections
 def connector_of(conn: Connection) -> Connector:
+    """The connector type of a connection, or ConnectorError."""
     c = catalog.get(conn.type)
     if c is None:
         raise ConnectorError(f"Posterra has no {conn.type} connector.")
@@ -88,6 +100,9 @@ def connector_of(conn: Connection) -> Connector:
 
 
 def actions_of(conn: Connection) -> list[Action]:
+    """A connection's actions: the connector's own, or for an MCP server the tools
+    discovered when it was last tested.
+    """
     c = connector_of(conn)
     if c.dynamic:
         return mcp_remote.actions_from(conn.discovered or [])
@@ -95,12 +110,17 @@ def actions_of(conn: Connection) -> list[Action]:
 
 
 def secrets_of(conn: Connection, key: str) -> dict[str, str]:
+    """A connection's decrypted secrets."""
     if not conn.secrets_encrypted:
         return {}
     return json.loads(decrypt(key, conn.secrets_encrypted))
 
 
 def store_secrets(conn: Connection, key: str, values: dict[str, str]) -> None:
+    """Merge secrets into a connection and encrypt them: None leaves a secret alone, an
+    empty string removes it. Cached tokens are dropped, so the next call signs in
+    with the new secrets.
+    """
     current = secrets_of(conn, key)
     for k, v in values.items():
         if v is None:
@@ -137,10 +157,15 @@ FORWARDED_TRACE_HEADERS = ("traceparent", "tracestate")
 
 
 def trace_headers(headers: Any) -> dict[str, str]:
+    """The W3C trace headers present in a request."""
     return {h: headers[h] for h in TRACE_HEADERS if headers.get(h)}
 
 
 def context(conn: Connection, key: str, secret_dir: str, trace: dict[str, str] | None = None) -> ActionContext:
+    """Everything an action needs to run: the connection's settings with defaults, its
+    secrets (with file references read), the HTTP client and the trace headers it
+    may forward.
+    """
     c = connector_of(conn)
     config = {s.name: s.default for s in c.settings if s.default and not s.secret} | (conn.config or {})
     secrets = {k: resolve_secret(v, secret_dir) for k, v in secrets_of(conn, key).items()}
@@ -152,10 +177,18 @@ def context(conn: Connection, key: str, secret_dir: str, trace: dict[str, str] |
 
 # ------------------------------------------------------------------- rules
 def _workspace_ok(conn: Connection, caller: Caller) -> bool:
+    """True when the connection is shared with everyone or with one of the caller's
+    workspaces.
+    """
     return not conn.workspaces or bool(set(conn.workspaces) & set(caller.workspaces))
 
 
 def check(conn: Connection, action: Action | None, caller: Caller) -> Action:
+    """The action if this caller may run it, else Denied with a reason they can act on:
+    the action must exist and be on, the connection on and shared with them, writes
+    allowed for writing actions, and draft agents limited to what draft access
+    allows. Posterra itself and admins in the console skip the sharing rules.
+    """
     if action is None:
         raise Denied("That action doesn't exist on this connection.", 404)
     if not conn.enabled:
@@ -215,6 +248,9 @@ def policy_request(conn: Connection, action: Action, caller: Caller, args: dict[
 
 
 async def _decide_remote(url: str, body: dict[str, Any], trace: dict[str, str]) -> dict[str, Any]:
+    """Ask the Platform API's policy check about a connector action (from the Connector
+    Hub's own pod).
+    """
     settings = get_settings()
     headers = {"X-Loom-Internal-Token": settings.internal_token, **trace_headers(trace)}
     async with httpx.AsyncClient(timeout=5) as client:
@@ -224,6 +260,7 @@ async def _decide_remote(url: str, body: dict[str, Any], trace: dict[str, str]) 
 
 
 async def _decide_here(session: AsyncSession, body: dict[str, Any]) -> dict[str, Any]:
+    """Check a connector action against the live connector policies in this process."""
     from ..policy import service
 
     live = await service.sync(session)
@@ -287,6 +324,9 @@ async def switched_off(session: AsyncSession, caller: Caller) -> None:
 
 
 def _rate(conn: Connection) -> None:
+    """Count a call against the connection's limit per minute; Denied (429) when it is
+    reached.
+    """
     if not conn.rate_limit:
         return
     window = _windows.setdefault(conn.id, deque())
@@ -348,6 +388,11 @@ async def invoke(
     key: str,
     secret_dir: str,
 ) -> Any:
+    """Run a connector action for a caller: check access, the rate limit and policies,
+    run it with the connection's credentials, record the call and trace it as an
+    OpenTelemetry execute_tool span (never with arguments or results). Connector
+    errors pass through; anything else becomes a generic 502.
+    """
     started = time.monotonic()
     action = next((a for a in actions_of(conn) if a.name == action_name), None)
     # OTel GenAI execute_tool span (docs/observability.md §3). The SaaS calls

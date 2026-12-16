@@ -18,10 +18,12 @@ DATA_SCOPES = ("Mail.", "Calendars.", "Files.", "Sites.", "Notes.", "Chat.", "Ch
 
 
 def _aware(dt: datetime | None) -> datetime | None:
+    """The datetime in UTC when it has no time zone, as SQLite returns them."""
     return dt.replace(tzinfo=UTC) if dt is not None and dt.tzinfo is None else dt
 
 
 def _parse(value: Any) -> datetime | None:
+    """A UTC datetime from a datetime or an ISO string, or None."""
     if isinstance(value, datetime):
         return _aware(value)
     if not value:
@@ -105,6 +107,9 @@ async def ingest(
 
 
 def _tenant_key(connection: Connection) -> str:
+    """Which Microsoft tenant a connection reads: its Graph URL, sign-in URL and tenant
+    id.
+    """
     cfg = connection.config
     return json.dumps(
         [
@@ -122,6 +127,11 @@ async def _reconcile_consent(
     connection: Connection,
     started_at: datetime,
 ) -> None:
+    """Replace one tenant's OAuth consent snapshot with this sync's, then set each
+    app's scopes and org-wide consent from every tenant's latest snapshot. An older
+    sync never overwrites a newer one. Consent saved before snapshots were kept per
+    tenant stays until every tenant has synced once.
+    """
     setting = await session.get(Setting, "estate.entra_consent_snapshots")
     if setting is None:
         setting = Setting(key="estate.entra_consent_snapshots")
@@ -199,6 +209,9 @@ def risk(app: EstateApp, people: int) -> dict[str, Any]:
 
 
 async def views(session: AsyncSession) -> list[dict[str, Any]]:
+    """Every AI app with the number of people, events and bytes seen and where it was
+    seen, as the AI estate page lists them.
+    """
     apps = (await session.scalars(select(EstateApp))).all()
     totals = await session.execute(
         select(
@@ -216,6 +229,7 @@ async def views(session: AsyncSession) -> list[dict[str, Any]]:
 
 
 def view(app: EstateApp, uses: list[EstateUse]) -> dict[str, Any]:
+    """One AI app as the console shows it, from its usage rows."""
     return _view(
         app,
         len({u.user for u in uses if u.user}),
@@ -226,6 +240,9 @@ def view(app: EstateApp, uses: list[EstateUse]) -> dict[str, Any]:
 
 
 def _view(app: EstateApp, people: int, events: int, size: int, sources: set[str]) -> dict[str, Any]:
+    """An AI app with its catalog details, usage totals, sources, risk and review
+    state.
+    """
     known = catalog.get(app.id)
     return {
         "id": app.id,
@@ -257,5 +274,6 @@ def _view(app: EstateApp, people: int, events: int, size: int, sources: set[str]
 
 
 def _iso(dt: datetime | None) -> str | None:
+    """An ISO string in UTC, or None."""
     dt = _aware(dt)
     return dt.isoformat() if dt else None

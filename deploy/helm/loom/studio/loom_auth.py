@@ -44,6 +44,7 @@ class LoomAuthError(_Base):
 
 
 def _setting(name: str) -> str:
+    """A required environment variable. Raises LoomAuthError when it isn't set."""
     value = os.environ.get(name, "").strip()
     if not value:
         raise LoomAuthError(f"{name} is not set")
@@ -51,11 +52,15 @@ def _setting(name: str) -> str:
 
 
 def _allowed_groups() -> set[str]:
+    """The Keycloak groups allowed into Studio, from LOOM_STUDIO_ALLOWED_GROUPS."""
     raw = os.environ.get("LOOM_STUDIO_ALLOWED_GROUPS", "")
     return {g.strip().lstrip("/") for g in raw.split(",") if g.strip()}
 
 
 async def _fetch_jwks(force: bool = False) -> list[dict[str, Any]]:
+    """Keycloak's signing keys, cached for 5 minutes. A forced refresh (for an unknown
+    key id) happens at most every 30 seconds.
+    """
     now = time.monotonic()
     age = now - _jwks["fetched"]
     if _jwks["keys"] and (age < _CACHE_TTL) and (not force or age < _MIN_REFRESH):
@@ -69,6 +74,9 @@ async def _fetch_jwks(force: bool = False) -> list[dict[str, Any]]:
 
 
 def _find_key(keys: list[dict[str, Any]], kid: str | None) -> dict[str, Any] | None:
+    """The signing key with this key id; with no key id, the only signing key if there
+    is just one.
+    """
     signing = [k for k in keys if k.get("use", "sig") == "sig"]
     if kid:
         return next((k for k in signing if k.get("kid") == kid), None)

@@ -86,6 +86,10 @@ type Block =
   | { t: "hr" }
   | { t: "table"; rows: string[][] };
 
+/**
+ * The block structure of a small Markdown subset: code, headings, paragraphs, lists, quotes, rules and
+ * tables.
+ */
 export function parse(src: string): Block[] {
   const lines = src.replace(/\r\n/g, "\n").split("\n");
   const blocks: Block[] = [];
@@ -176,6 +180,7 @@ function ListItem({ text }: { text: string }) {
   );
 }
 
+/** Markdown rendered as React elements, never as raw HTML. */
 export function Markdown({ text, nested = false }: { text: string; nested?: boolean }) {
   const blocks = parse(text);
   return (

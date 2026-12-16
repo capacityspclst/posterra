@@ -48,6 +48,7 @@ function why(item: ToolItem): string {
   return "";
 }
 
+/** A tool call in the conversation, with its status, output, diff counts and why it asked or was blocked. */
 export function ToolRow({ item, latest }: { item: ToolItem; latest: boolean }) {
   const isCommand = item.tool === "execute_command";
   const isEdit = item.tool === "write_to_file" || item.tool === "replace_in_file";
@@ -147,6 +148,7 @@ function Reasoning({ text, streaming }: { text: string; streaming: boolean }) {
   );
 }
 
+/** One entry in the conversation. */
 export function ItemView({ item, latest, mode, running }: { item: Item; latest: boolean; mode: Mode; running: boolean }) {
   switch (item.kind) {
     case "user":

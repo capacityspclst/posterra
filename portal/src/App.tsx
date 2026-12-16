@@ -1,3 +1,6 @@
+// The console shell: navigation by role, the page router, the header with
+// search, alerts and the account menu, and the counts that badge the menu.
+
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { api, type AlertEntry, type InventoryOverview, type KeyRequestQueue, type Me, type ReviewQueue, type SkillReviewQueue } from "./api";
 import Activity from "./pages/Activity";
@@ -36,6 +39,7 @@ import Studio from "./pages/Studio";
 import Users from "./pages/Users";
 import { Alert } from "./ui";
 
+/** Every page in the console, as used in its address. */
 export type PageId =
   | "home"
   | "report"
@@ -75,6 +79,7 @@ const icon = (d: string) => (
   </svg>
 );
 
+/** The console's line icons, by name. */
 export const ICONS = {
   search: icon("M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-3.5-3.5"),
   bell: icon("M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 0 0 4 0"),
@@ -459,6 +464,7 @@ function AccountMenu({ me, go }: { me: Me; go: (id: PageId) => void }) {
   );
 }
 
+/** The console: who is signed in, the menu they see, and the page they are on. */
 export default function App() {
   const dark = useDarkMode();
   const [page, setPage] = useState<PageId>(() => {

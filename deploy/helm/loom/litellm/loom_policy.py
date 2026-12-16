@@ -30,6 +30,8 @@ except ImportError:  # unit tests run without LiteLLM
     CustomLogger = object  # type: ignore[assignment,misc]
 
     class HTTPException(Exception):  # type: ignore[no-redef]
+        """Stands in for FastAPI's HTTPException in tests."""
+
         def __init__(self, status_code: int, detail: Any = None):
             super().__init__(detail)
             self.status_code, self.detail = status_code, detail
@@ -56,6 +58,7 @@ CHECKED = {
 
 
 def _get(obj: Any, name: str) -> Any:
+    """A field from a dict or an object."""
     return obj.get(name) if isinstance(obj, dict) else getattr(obj, name, None)
 
 
@@ -121,6 +124,10 @@ def apply(data: dict[str, Any], verdict: dict[str, Any]) -> dict[str, Any]:
 
 
 class LoomPolicy(CustomLogger):
+    """A LiteLLM hook that asks Posterra's policies about every call before it goes to
+    a model.
+    """
+
     def __init__(self) -> None:
         super().__init__()
         self.client: httpx.AsyncClient | None = None
@@ -128,6 +135,10 @@ class LoomPolicy(CustomLogger):
     async def async_pre_call_hook(
         self, user_api_key_dict: Any, cache: Any, data: dict[str, Any], call_type: str
     ) -> Any:
+        """Check a call with Posterra and deny it, redact it or let it through. When
+        the check can't be reached, the call goes through if LOOM_POLICY_FAIL_OPEN
+        is true (the default) and gets a 503 if not.
+        """
         body = request_body(user_api_key_dict, data, call_type)
         if body is None:
             return data

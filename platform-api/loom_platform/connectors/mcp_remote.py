@@ -23,6 +23,9 @@ _SESSIONS: dict[str, str] = {}
 
 
 def _parse(r: httpx.Response) -> dict[str, Any]:
+    """The JSON-RPC message in a response, whether it came as JSON or as a server-sent
+    event stream (the last message wins).
+    """
     ctype = r.headers.get("content-type", "")
     if "text/event-stream" in ctype:
         last: dict[str, Any] = {}
@@ -42,6 +45,7 @@ def _parse(r: httpx.Response) -> dict[str, Any]:
 
 
 async def _post(ctx: ActionContext, body: dict[str, Any], session: str = "") -> httpx.Response:
+    """POST a JSON-RPC message to the MCP server, with the session id if there is one."""
     ctx.require("url")
     headers = {
         "Accept": "application/json, text/event-stream",
@@ -59,6 +63,9 @@ async def _post(ctx: ActionContext, body: dict[str, Any], session: str = "") -> 
 
 
 async def _session(ctx: ActionContext, fresh: bool = False) -> str:
+    """The MCP session for this connection, starting one (initialize, then initialized)
+    when there is none or a fresh one is asked for.
+    """
     key = ctx.connection_id
     if not fresh and key in _SESSIONS:
         return _SESSIONS[key]
@@ -87,6 +94,9 @@ async def _session(ctx: ActionContext, fresh: bool = False) -> str:
 
 
 async def _rpc(ctx: ActionContext, method: str, params: dict[str, Any]) -> dict[str, Any]:
+    """Call an MCP method and return its result. Starts a new session once if the
+    server has dropped the old one.
+    """
     for attempt in (1, 2):
         session = await _session(ctx, fresh=attempt == 2)
         r = await _post(ctx, {"jsonrpc": "2.0", "id": 2, "method": method, "params": params}, session)
@@ -102,6 +112,9 @@ async def _rpc(ctx: ActionContext, method: str, params: dict[str, Any]) -> dict[
 
 
 async def discover(ctx: ActionContext) -> list[dict[str, Any]]:
+    """Every tool the MCP server lists, following pages up to 20. Tools without a
+    read-only hint count as writes.
+    """
     tools: list[dict[str, Any]] = []
     cursor = None
     for _ in range(20):
@@ -124,6 +137,9 @@ async def discover(ctx: ActionContext) -> list[dict[str, Any]]:
 
 
 def _content(result: dict[str, Any]) -> Any:
+    """A tool's result: its structured content, or its text parts parsed as JSON where
+    they can be. Raises ConnectorError when the tool reports an error.
+    """
     if result.get("structuredContent") is not None:
         out: Any = result["structuredContent"]
     else:
@@ -143,8 +159,13 @@ def _content(result: dict[str, Any]) -> Any:
 
 
 def actions_from(tools: list[dict[str, Any]]) -> list[Action]:
+    """Connector actions for the tools found, each calling the tool on the MCP server."""
+
     def runner(name: str):  # noqa: ANN202
+        """The function that runs the tool with this name."""
+
         async def run(ctx: ActionContext, a: dict[str, Any]) -> Any:
+            """Call the tool with the action's arguments."""
             return _content(await _rpc(ctx, "tools/call", {"name": name, "arguments": a}))
 
         return run
@@ -163,6 +184,9 @@ def actions_from(tools: list[dict[str, Any]]) -> list[Action]:
 
 
 async def test(ctx: ActionContext) -> str:
+    """List the server's tools, keep them on the connection, and say how many there
+    are.
+    """
     tools = await discover(ctx)
     ctx.extra["tools"] = tools
     return f"Connected and found {len(tools)} tools."

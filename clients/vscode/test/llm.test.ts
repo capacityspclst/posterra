@@ -1,3 +1,6 @@
+// Tests for the gateway chat client: streaming, tool calls, errors and
+// stopping.
+
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chat, classify, sseData, TurnBuilder } from "../src/llm";

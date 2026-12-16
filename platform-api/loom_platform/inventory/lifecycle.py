@@ -29,6 +29,9 @@ CHECK_HOURS = 24
 
 
 def _keys(session_rows: tuple[Agent | None, list[ApiKey]]) -> list[str]:
+    """The gateway keys to block for an inventory entry: a published Studio agent's
+    key, or an app's active and blocked keys.
+    """
     agent, keys = session_rows
     if agent is not None:
         return [agent.key_token] if agent.key_token and agent.status == "published" else []
@@ -36,6 +39,7 @@ def _keys(session_rows: tuple[Agent | None, list[ApiKey]]) -> list[str]:
 
 
 async def _targets(session: AsyncSession, r: InventoryAgent) -> tuple[Agent | None, list[ApiKey]]:
+    """The Studio agent or the keys behind an inventory entry."""
     ref = r.id.split(":", 1)[1]
     if r.kind == "studio":
         return await session.get(Agent, ref), []
@@ -112,6 +116,9 @@ async def switch_on(session: AsyncSession, r: InventoryAgent, *, by: str, unfree
 
 # ---------------------------------------------------------------- leavers
 async def _people(conn: Connection, emails: list[str], by: str, session: AsyncSession) -> dict[str, dict[str, str]]:
+    """Whether each owner still works here, from a directory connection, through the
+    Connector Hub when there is a separate one.
+    """
     from ..connectors import hub
 
     settings = get_settings()

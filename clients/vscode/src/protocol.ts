@@ -3,6 +3,7 @@
 
 import type { BudgetView } from "./budget";
 
+/** Plan looks and proposes; act makes changes and runs commands. */
 export type Mode = "plan" | "act";
 
 /** What a step asks of the model. Each role maps to a model alias (ADR-0023). */
@@ -16,11 +17,13 @@ export type Role = "plan" | "act" | "fast";
  */
 export type Level = "guided" | "standard" | "expert";
 
+/** Where a skill was found. */
 export type SkillSource = "organisation" | "repository" | "user" | "built-in";
 
 /** Where a skill question's choices come from, when they aren't listed. */
 export type ChoiceSource = "failing-tests" | "open-files" | "changed-files";
 
+/** A question a skill asks before it runs. */
 export interface AskSpec {
   id: string;
   question: string;
@@ -31,6 +34,7 @@ export interface AskSpec {
   placeholder?: string;
 }
 
+/** The icons a skill card may use. */
 export type SkillIcon = "book" | "search" | "beaker" | "wrench" | "plus" | "sparkle" | "eye" | "commit";
 
 /** A skill as the panel shows it: no instructions, which load only when it runs. */
@@ -68,6 +72,7 @@ export interface ModelInfo {
   agent_check: { ok: boolean | null; at: string | null } | null;
 }
 
+/** The key's budget as Posterra reports it. */
 export interface Budget {
   limit_usd: number | null;
   period: string;
@@ -75,6 +80,10 @@ export interface Budget {
   resets_at: string | null;
 }
 
+/**
+ * What GET /api/ide/config returns: the gateway, models, defaults, rules, action checks, budget, key and,
+ * when the organisation sets them, the guidance level and skills.
+ */
 export interface IdeConfig {
   version: number;
   user: string;
@@ -104,8 +113,10 @@ export interface OrgSkillRef {
   url: string;
 }
 
+/** Where a tool call is: waiting for approval, being checked, running, or how it ended. */
 export type ToolStatus = "approval" | "checking" | "running" | "done" | "denied" | "blocked" | "error";
 
+/** One entry in a task's conversation: a message, a tool call, a question, a plan or a notice. */
 export type Item =
   | { id: string; kind: "user"; text: string; files?: string[] }
   | { id: string; kind: "assistant"; text: string; reasoning: string; streaming: boolean }
@@ -136,6 +147,7 @@ export type Item =
   /** Which model a step uses, and why, in one line. */
   | { id: string; kind: "step"; text: string };
 
+/** A task as the panel shows it. */
 export interface TaskView {
   id: string;
   title: string;
@@ -153,6 +165,7 @@ export interface TaskView {
   level: Level;
 }
 
+/** A past task in the history list. */
 export interface HistoryEntry {
   id: string;
   title: string;
@@ -161,6 +174,7 @@ export interface HistoryEntry {
   mode: Mode;
 }
 
+/** What the agent may do without asking, as the developer set it. */
 export interface AutoApprove {
   readFiles: boolean;
   editFiles: boolean;
@@ -168,6 +182,7 @@ export interface AutoApprove {
   connectorReads: boolean;
 }
 
+/** Whether Posterra Code is connected to Posterra (or the developer's provider), and if not why. */
 export type Connection =
   | { state: "signed-out"; gatewayUrl: string; problem?: string }
   | { state: "connecting"; gatewayUrl: string }
@@ -189,6 +204,7 @@ export interface McpServerView {
   problem?: string;
 }
 
+/** Everything the panel shows apart from the current task. */
 export interface PanelState {
   connection: Connection;
   budget: BudgetView;

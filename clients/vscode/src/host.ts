@@ -9,6 +9,7 @@ import { runCommand } from "./agent/run";
 import type { ActionCheck, CheckResult } from "./posterra";
 import type { AutoApprove } from "./protocol";
 
+/** The URI scheme of the diff view's before and after documents. */
 export const DIFF_SCHEME = "posterra-diff";
 
 /** Serves the "before" and "after" sides of a proposed change to the diff editor. */
@@ -35,6 +36,7 @@ interface Pending<T> {
   resolve(value: T): void;
 }
 
+/** What the host needs from the controller: settings, action checks and connector tools. */
 export interface HostOptions {
   autoApprove(): AutoApprove;
   commandTimeoutMs(): number;
@@ -45,6 +47,10 @@ export interface HostOptions {
   waiting(): void;
 }
 
+/**
+ * The agent's tools' view of VS Code: approvals with a diff, file writes that keep open editors in step,
+ * commands, questions and checks.
+ */
 export class VsHost implements Host {
   readonly root: string;
   readonly workspace: string;
