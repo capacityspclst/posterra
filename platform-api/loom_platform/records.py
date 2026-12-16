@@ -72,6 +72,7 @@ HASH_VERSION = "loom-prompt-record/v1"
 
 
 def _ts(value: datetime | None) -> str:
+    """A timestamp as ISO 8601 in UTC, or an empty string."""
     if value is None:
         return ""
     if value.tzinfo is None:  # SQLite returns naive datetimes; they were stored as UTC
@@ -80,6 +81,9 @@ def _ts(value: datetime | None) -> str:
 
 
 def canonical(rec: PromptRecord) -> dict[str, Any]:
+    """The hashed fields of a record as plain values, timestamps in UTC, in the form
+    the hash covers.
+    """
     out: dict[str, Any] = {}
     for name in HASHED_FIELDS:
         v = getattr(rec, name)
@@ -88,6 +92,9 @@ def canonical(rec: PromptRecord) -> dict[str, Any]:
 
 
 def content_hash(rec: PromptRecord) -> str:
+    """SHA-256 of a record's canonical JSON with the hash version. Changing any hashed
+    field changes it.
+    """
     body = json.dumps(
         {"v": HASH_VERSION, **canonical(rec)}, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str
     )
@@ -95,6 +102,9 @@ def content_hash(rec: PromptRecord) -> str:
 
 
 def chain_hash(prev: str, content: str) -> str:
+    """The chain link: SHA-256 of the previous link followed by this record's content
+    hash.
+    """
     return hashlib.sha256(f"{prev}{content}".encode()).hexdigest()
 
 
@@ -123,6 +133,9 @@ def _text_of(content: Any) -> str:
 
 
 def flatten_prompt(messages: Any) -> str:
+    """Chat messages as plain text, one 'role: text' line each, with tool calls as
+    JSON, for the record and for search.
+    """
     if isinstance(messages, str):
         return messages
     if not isinstance(messages, list):
@@ -141,6 +154,9 @@ def flatten_prompt(messages: Any) -> str:
 
 
 def _parse_time(value: Any) -> datetime | None:
+    """A datetime from an ISO string or a Unix timestamp, or None when it can't be
+    read.
+    """
     if value in (None, ""):
         return None
     try:
@@ -153,10 +169,12 @@ def _parse_time(value: Any) -> datetime | None:
 
 
 def _s(v: Any, n: int) -> str:
+    """A value as text, cut to n characters."""
     return ("" if v is None else str(v))[:n]
 
 
 def _int(v: Any) -> int:
+    """A value as an int, 0 when it isn't one."""
     try:
         return int(v or 0)
     except (TypeError, ValueError):
@@ -164,6 +182,7 @@ def _int(v: Any) -> int:
 
 
 def _float(v: Any) -> float:
+    """A value as a finite float, 0.0 when it isn't one."""
     try:
         f = float(v or 0)
         return f if math.isfinite(f) else 0.0
@@ -253,6 +272,10 @@ async def append(session: AsyncSession, events: Sequence[dict[str, Any]]) -> lis
 
 @dataclass
 class Criteria:
+    """Filters on the prompt record, shared by search, holds and exports. Empty
+    criteria match everything, so holds refuse them.
+    """
+
     users: list[str] = field(default_factory=list)
     keys: list[str] = field(default_factory=list)  # alias, LiteLLM hash or Posterra key id
     agents: list[str] = field(default_factory=list)  # flow id or agent name
@@ -265,7 +288,12 @@ class Criteria:
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> Criteria:
+        """Criteria from request or stored JSON; a single string counts as a one-item
+        list.
+        """
+
         def lst(v: Any) -> list[str]:
+            """A cleaned list of non-empty strings from a string, a list or nothing."""
             if not v:
                 return []
             if isinstance(v, str):
@@ -285,6 +313,7 @@ class Criteria:
         )
 
     def to_dict(self) -> dict[str, Any]:
+        """Only the filters that are set, as stored with a hold or an export."""
         out: dict[str, Any] = {}
         for k in ("users", "keys", "agents", "workspaces", "models"):
             if getattr(self, k):
@@ -300,6 +329,7 @@ class Criteria:
         return out
 
     def is_empty(self) -> bool:
+        """True when no filter is set."""
         return not self.to_dict()
 
 
@@ -314,6 +344,9 @@ def terms(q: str) -> list[str]:
 
 
 def _keyword(q: str, dialect: str) -> ColumnElement[bool]:
+    """A full-text condition: PostgreSQL text search, or the same query meaning by
+    substring on SQLite (OR groups, all words of a group, -word excluded).
+    """
     if dialect == "postgresql":
         return func.to_tsvector("simple", PromptRecord.search_text).op("@@")(func.websearch_to_tsquery("simple", q))
     # Same meaning as websearch_to_tsquery, by substring: groups separated by
@@ -329,6 +362,9 @@ def _keyword(q: str, dialect: str) -> ColumnElement[bool]:
 
 
 def conditions(c: Criteria, dialect: str) -> list[ColumnElement[bool]]:
+    """The SQL conditions for criteria; users, models and workspaces compare
+    case-insensitively.
+    """
     R = PromptRecord
     out: list[ColumnElement[bool]] = []
     if c.users:
@@ -364,10 +400,12 @@ def hold_condition(hold: LegalHold, dialect: str) -> ColumnElement[bool]:
 
 
 async def active_holds(session: AsyncSession) -> list[LegalHold]:
+    """Every legal hold that hasn't been released."""
     return list((await session.scalars(select(LegalHold).where(LegalHold.status == "active"))).all())
 
 
 def dialect_of(session: AsyncSession) -> str:
+    """The session's database dialect name (postgresql or sqlite)."""
     return session.bind.dialect.name if session.bind is not None else "sqlite"
 
 
@@ -421,14 +459,19 @@ async def prepare_store(dims: int) -> None:
 
 
 def pgvector_ready() -> bool:
+    """True when the pgvector extension is available for topic search in the database."""
     return bool(_pgvector)
 
 
 def _vec_literal(v: Sequence[float]) -> str:
+    """A vector in pgvector's text form."""
     return "[" + ",".join(f"{float(x):.7g}" for x in v) + "]"
 
 
 async def store_embedding(session: AsyncSession, record_id: str, model: str, vector: Sequence[float]) -> None:
+    """Store a record's embedding for topic search: in the pgvector table when it is
+    available, otherwise as JSON.
+    """
     if pgvector_ready():
         await session.execute(
             text(
@@ -443,6 +486,7 @@ async def store_embedding(session: AsyncSession, record_id: str, model: str, vec
 
 
 def cosine(a: Sequence[float], b: Sequence[float]) -> float:
+    """Cosine similarity of two vectors, 0.0 when either is all zeros."""
     dot = sum(x * y for x, y in zip(a, b, strict=False))
     na = math.sqrt(sum(x * x for x in a))
     nb = math.sqrt(sum(y * y for y in b))
@@ -457,6 +501,9 @@ SLOW_TOPIC_LIMIT = 5000
 
 
 def snippet(body: str, query: str, width: int = 160) -> str:
+    """About width characters either side of the first search term in the text, with
+    ellipses, or the start of the text when no term is found.
+    """
     if not body:
         return ""
     low = body.lower()
@@ -591,6 +638,9 @@ async def verify_chain(session: AsyncSession, batch: int = 2000) -> dict[str, An
 
 
 async def retention_preview(session: AsyncSession, days: int) -> dict[str, int]:
+    """What a purge would do now: records past retention, how many of them are held,
+    and how many would be purged.
+    """
     if days <= 0:
         return {"expired": 0, "held": 0, "to_purge": 0}
     dialect = dialect_of(session)
@@ -650,6 +700,9 @@ _PII = [
 
 
 def mask_pii(value: Any) -> Any:
+    """A copy with email addresses, card or account numbers, US social security numbers
+    and phone numbers replaced by placeholders, through nested lists and dicts.
+    """
     if isinstance(value, str):
         for pat, repl in _PII:
             value = pat.sub(repl, value)
@@ -662,6 +715,9 @@ def mask_pii(value: Any) -> Any:
 
 
 def record_dict(r: PromptRecord, full: bool = True) -> dict[str, Any]:
+    """A record for the API with its hashes; with full, the prompt, response, error and
+    metadata too.
+    """
     out: dict[str, Any] = {
         "record_id": r.record_id,
         "seq": r.id,

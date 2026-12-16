@@ -22,6 +22,10 @@ import httpx
 
 @dataclass(frozen=True)
 class FieldSpec:
+    """One field of a provider account form: how it shows, whether it is secret or
+    required, and the LiteLLM parameter it becomes.
+    """
+
     name: str
     label: str
     # text | secret | textarea-secret | select | url
@@ -36,9 +40,11 @@ class FieldSpec:
 
     @property
     def secret(self) -> bool:
+        """True for fields that are stored encrypted and never shown again."""
         return self.kind in {"secret", "textarea-secret"}
 
     def out(self) -> dict[str, Any]:
+        """This field for the console's form."""
         return {
             "name": self.name,
             "label": self.label,
@@ -54,6 +60,8 @@ class FieldSpec:
 
 @dataclass(frozen=True)
 class Suggested:
+    """A model to offer for a provider that can't list its own."""
+
     id: str
     type: str = "chat"
     label: str = ""
@@ -61,6 +69,10 @@ class Suggested:
 
 @dataclass(frozen=True)
 class Provider:
+    """A cloud model provider Posterra supports: its LiteLLM prefix, the fields an
+    account needs, how its models are discovered, suggested models and its docs.
+    """
+
     id: str
     name: str
     description: str
@@ -75,6 +87,7 @@ class Provider:
     tags: tuple[str, ...] = field(default_factory=tuple)
 
     def out(self) -> dict[str, Any]:
+        """This provider for the console's Add provider form."""
         return {
             "id": self.id,
             "name": self.name,
@@ -296,10 +309,13 @@ CATALOG: dict[str, Provider] = {
 
 
 class ProviderError(RuntimeError):
-    pass
+    """An unknown provider or a provider account that can't be used. The message is
+    shown to the admin.
+    """
 
 
 def get(provider_id: str) -> Provider:
+    """A provider by id, or ProviderError."""
     p = CATALOG.get(provider_id)
     if p is None:
         raise ProviderError(f"Unknown provider {provider_id!r}.")
@@ -320,6 +336,7 @@ def split_fields(provider: Provider, values: dict[str, Any]) -> tuple[dict[str, 
 
 
 def missing_fields(provider: Provider, config: dict[str, Any], secrets: dict[str, Any]) -> list[str]:
+    """The labels of required fields that have no value and no default."""
     have = {**config, **secrets}
     return [f.label for f in provider.fields if f.required and not have.get(f.name) and not f.default]
 
@@ -344,6 +361,9 @@ def litellm_params(
 
 
 def hint(secret: str) -> str:
+    """The last four characters of a long secret, for recognising it; nothing for short
+    ones.
+    """
     return secret[-4:] if len(secret) >= 12 else ""
 
 
@@ -353,6 +373,7 @@ _SKIP = re.compile(r"whisper|tts|dall-e|image|audio|moderation|realtime|transcri
 
 
 def guess_type(model_id: str) -> str:
+    """Whether a model id looks like an embedding model or a chat model."""
     return "embedding" if _EMBED.search(model_id) else "chat"
 
 

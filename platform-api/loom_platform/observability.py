@@ -51,6 +51,10 @@ ENV_PREFIX = "LOOM_DEST_"
 
 @dataclass(frozen=True)
 class Field:
+    """One setting of a destination type, as the console's form shows it: label, help,
+    whether it is secret or required, its default and the kind of input.
+    """
+
     name: str
     label: str
     help: str = ""
@@ -63,6 +67,7 @@ class Field:
     options: tuple[str, ...] = ()
 
     def public(self) -> dict[str, Any]:
+        """This field for the console's form."""
         return {
             "name": self.name,
             "label": self.label,
@@ -78,6 +83,11 @@ class Field:
 
 @dataclass(frozen=True)
 class DestinationType:
+    """A kind of place Posterra sends telemetry or alerts to (OTLP, Grafana Cloud,
+    Azure Monitor, Datadog, Dynatrace, Splunk, ServiceNow, PagerDuty, Teams or a
+    webhook): which signals it takes and the fields it needs.
+    """
+
     type: str
     name: str
     vendor: str
@@ -87,6 +97,7 @@ class DestinationType:
     docs: str = ""
 
     def public(self) -> dict[str, Any]:
+        """This type for the console's Add destination form."""
         return {
             "type": self.type,
             "name": self.name,
@@ -291,14 +302,16 @@ TYPES: dict[str, DestinationType] = {
 
 
 class DestinationError(ValueError):
-    pass
+    """A destination's settings are wrong. The message is shown to the admin."""
 
 
 def catalog() -> list[dict[str, Any]]:
+    """Every destination type for the console."""
     return [t.public() for t in TYPES.values()]
 
 
 def get_type(type_: str) -> DestinationType:
+    """A destination type by name, or DestinationError."""
     t = TYPES.get(type_)
     if t is None:
         raise DestinationError(f"Posterra has no {type_} destination.")
@@ -316,6 +329,7 @@ class Dest:
     enabled: bool = True
 
     def v(self, name: str) -> str:
+        """A setting's value, falling back to the field's default, trimmed."""
         t = get_type(self.type)
         default = next((f.default for f in t.fields if f.name == name), "")
         return str(self.values.get(name) or default or "").strip()
@@ -354,10 +368,14 @@ def check(d: Dest) -> None:
 
 # ------------------------------------------------------------------ render
 def _ident(d: Dest) -> str:
+    """A destination id that is safe in collector component names."""
     return re.sub(r"[^a-z0-9-]", "-", d.id.lower())
 
 
 def _env_name(d: Dest, key: str) -> str:
+    """The environment variable that carries one secret of a destination into the
+    collector.
+    """
     return ENV_PREFIX + re.sub(r"[^A-Z0-9]", "_", f"{d.id}_{key}".upper())
 
 
@@ -369,6 +387,10 @@ class _Secrets:
         self.env: dict[str, str] = {}
 
     def ref(self, d: Dest, key: str, value: str) -> str:
+        """Keep a secret out of the collector config: store it under an environment
+        variable and return the ${env:...} reference. Values that are already
+        references are kept.
+        """
         if value.startswith("${env:"):
             # Already an env reference (from chart values / External Secrets)
             return value
@@ -378,6 +400,7 @@ class _Secrets:
 
 
 def _headers(text: str) -> dict[str, str]:
+    """Header lines ('Name: value', one per line) as a dict."""
     out = {}
     for line in (text or "").splitlines():
         if ":" in line:
@@ -388,6 +411,9 @@ def _headers(text: str) -> dict[str, str]:
 
 
 def _queue(persistent: bool) -> dict[str, Any]:
+    """An exporter's sending queue, kept on disk when persistent so telemetry survives
+    a collector restart.
+    """
     q: dict[str, Any] = {"enabled": True}
     if persistent:
         q["storage"] = "file_storage"
@@ -395,6 +421,9 @@ def _queue(persistent: bool) -> dict[str, Any]:
 
 
 def _tls(d: Dest) -> dict[str, Any]:
+    """TLS settings for a destination: skip certificate checks only when the admin
+    chose that.
+    """
     return {"insecure_skip_verify": True} if d.v("insecure_tls") == "yes" else {}
 
 
@@ -408,6 +437,7 @@ def _exporters(d: Dest, sec: _Secrets, persistent: bool) -> tuple[dict[str, Any]
     by_signal: dict[str, list[str]] = {}
 
     def otlphttp(name: str, cfg: dict[str, Any]) -> None:
+        """Add an OTLP/HTTP exporter and send every telemetry signal to it."""
         exporters[f"otlp_http/{name}"] = {**cfg, **common}
         for s in TELEMETRY:
             by_signal[s] = [f"otlp_http/{name}"]
@@ -525,6 +555,9 @@ def render(dests: list[Dest], persistent_queue: bool = False) -> tuple[dict[str,
 
 
 def config_hash(overlay: dict[str, Any], env: dict[str, str]) -> str:
+    """A short hash of the collector overlay and its environment, so the collector
+    restarts only when either changes.
+    """
     blob = json.dumps({"o": overlay, "e": env}, sort_keys=True).encode()
     return hashlib.sha256(blob).hexdigest()[:16]
 
@@ -540,10 +573,14 @@ def set_transport(transport: httpx.AsyncBaseTransport | None) -> None:
 
 
 def _client(insecure: bool = False) -> httpx.AsyncClient:
+    """An HTTP client for destination tests and alert delivery (15 s timeout, no
+    redirects).
+    """
     return httpx.AsyncClient(transport=_transport, timeout=15.0, verify=not insecure, follow_redirects=False)
 
 
 def _test_span() -> dict[str, Any]:
+    """One test span in OTLP JSON, sent when an admin tests a destination."""
     now_ns = time.time_ns()
     return {
         "resourceSpans": [
@@ -575,15 +612,20 @@ def _test_span() -> dict[str, Any]:
 
 
 def _ok(r: httpx.Response) -> bool:
+    """True for a 2xx response."""
     return 200 <= r.status_code < 300
 
 
 def _why(r: httpx.Response) -> str:
+    """A response's status and the start of its body, for a failed test."""
     text = r.text.strip().replace("\n", " ")[:200]
     return f"HTTP {r.status_code}{': ' + text if text else ''}"
 
 
 def parse_connection_string(cs: str) -> dict[str, str]:
+    """An Azure Monitor (Application Insights) connection string as lower-case
+    key/value pairs.
+    """
     out = {}
     for part in cs.split(";"):
         if "=" in part:
@@ -608,6 +650,10 @@ async def probe(d: Dest) -> tuple[bool, str]:
 
 
 async def _probe(c: httpx.AsyncClient, d: Dest) -> tuple[bool, str]:  # noqa: C901
+    """Test a destination for real: send a test trace, event or log where the
+    destination takes one, else check it accepts connections. Returns whether it
+    worked and what happened.
+    """
     t = d.type
     if t in ("otlp", "grafana-cloud"):
         if t == "otlp" and d.v("protocol") == "grpc":
@@ -696,6 +742,10 @@ async def _probe(c: httpx.AsyncClient, d: Dest) -> tuple[bool, str]:  # noqa: C9
 # ------------------------------------------------------------------ alerts
 @dataclass
 class Alert:
+    """One alert in the shape Posterra sends on: name, firing or resolved, severity,
+    summary, labels and a link back.
+    """
+
     name: str
     status: str  # firing | resolved
     severity: str
@@ -708,6 +758,7 @@ class Alert:
 
     @classmethod
     def from_alertmanager(cls, a: dict[str, Any], external_url: str = "") -> Alert:
+        """An alert from an Alertmanager webhook payload."""
         labels = {str(k): str(v) for k, v in (a.get("labels") or {}).items()}
         ann = a.get("annotations") or {}
         name = labels.get("alertname", "LoomAlert")
@@ -738,6 +789,9 @@ PD_SEVERITY = {
 
 
 async def _deliver(c: httpx.AsyncClient, d: Dest, a: Alert) -> tuple[bool, str]:
+    """Send one alert to one alert destination (a ServiceNow event, PagerDuty, Teams or
+    a webhook). Returns whether it was accepted and the reason when not.
+    """
     t = d.type
     if t == "servicenow":
         resource = a.labels.get("loom_agent") or a.labels.get("service_name") or a.labels.get("job") or ""
@@ -875,6 +929,9 @@ def exporter_stats(metrics_text: str) -> dict[str, dict[str, float]]:
 
 
 def stats_for(d: Dest, stats: dict[str, dict[str, float]]) -> dict[str, float]:
+    """A destination's sending figures from the collector's exporter stats, summed over
+    its exporters.
+    """
     suffix = "/" + _ident(d)
     total: dict[str, float] = {}
     for name, s in stats.items():
@@ -909,15 +966,20 @@ def spend_points(keys: list[dict[str, Any]]) -> list[tuple[float, float, dict[st
 
 
 def install_spend_gauges() -> None:
+    """Publish gateway key spend and budgets as OpenTelemetry gauges
+    (loom.gateway.key.spend_usd and budget_usd), read from the latest snapshot.
+    """
     from opentelemetry import metrics
     from opentelemetry.metrics import CallbackOptions, Observation
 
     meter = metrics.get_meter("loom")
 
     def spend(_: CallbackOptions) -> list[Observation]:
+        """Spend per key, from the latest snapshot."""
         return [Observation(s, a) for s, _, a in _spend]
 
     def budget(_: CallbackOptions) -> list[Observation]:
+        """Budget per key, for keys that have one."""
         return [Observation(b, a) for _, b, a in _spend if b > 0]
 
     meter.create_observable_gauge(
@@ -927,6 +989,9 @@ def install_spend_gauges() -> None:
 
 
 async def spend_loop(list_keys: Any, interval: int) -> None:
+    """Background task: snapshot every key's spend from the gateway for the gauges,
+    every interval seconds (at least 15).
+    """
     global _spend
     install_spend_gauges()
     while True:

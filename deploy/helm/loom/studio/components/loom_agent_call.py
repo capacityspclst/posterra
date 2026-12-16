@@ -10,6 +10,10 @@ NONE = "No published agents yet"
 
 
 class LoomAgentCallComponent(Component):
+    """A Studio component that asks another published agent and returns its answer. As
+    a tool, it lets agents work as a team.
+    """
+
     display_name = "Posterra Agent Call"
     description = "Ask another published agent. Give it to an agent as a tool to build a team of agents."
     icon = "users"
@@ -36,6 +40,7 @@ class LoomAgentCallComponent(Component):
     outputs = [Output(display_name="Answer", name="answer", method="call_agent")]
 
     def update_build_config(self, build_config: dict, field_value: Any, field_name: str | None = None) -> dict:
+        """Offer the published agents to call."""
         if field_name in (None, "agent"):
             try:
                 agents = published_agents()
@@ -49,6 +54,7 @@ class LoomAgentCallComponent(Component):
         return build_config
 
     def _loom_target(self) -> str:
+        """The flow id of the agent picked, if it is still published."""
         choice = (self.agent or "").strip()
         if not choice or choice == NONE:
             raise ValueError("Pick a published agent to call.")
@@ -59,6 +65,9 @@ class LoomAgentCallComponent(Component):
         raise ValueError(f"{choice} is no longer published.")
 
     def call_agent(self) -> Message:
+        """Send the message to the agent picked and return its answer. An agent can't
+        call itself.
+        """
         text = (self.message or "").strip()
         if not text:
             raise ValueError("There is no message to send.")

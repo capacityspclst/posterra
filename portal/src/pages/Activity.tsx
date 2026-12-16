@@ -1,3 +1,6 @@
+// Activity: the audit log of every change made through Posterra, filtered
+// by area, with charts of who did what.
+
 import { Fragment, useMemo, useState } from "react";
 import { api, type AuditEntry } from "../api";
 import { Alert, Badge, Button, Card, Empty, PageHeader, useLoad, when } from "../ui";
@@ -139,6 +142,7 @@ function describe(e: AuditEntry): string {
   return `${e.actor} ${verbs[e.action] ?? e.action.replace(/[._]/g, " ")} ${e.target}`.trim();
 }
 
+/** The Activity page. */
 export default function Activity() {
   const [area, setArea] = useState("");
   const { data, error, reload, loading } = useLoad(() => api.get<AuditEntry[]>(`/api/audit?limit=200${area ? `&action=${area}` : ""}`), [area]);

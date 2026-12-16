@@ -50,6 +50,7 @@ JUDGE_SYSTEM = (
 
 # ---------------------------------------------------------------- guard rails
 async def reach(session: AsyncSession, alias: str) -> tuple[str, set[str]]:
+    """Where an alias's models run (local, cloud or mixed) and their providers."""
     from ..policy import service as policy
 
     where, providers = await policy.model_location(session, alias)
@@ -77,6 +78,7 @@ def sampled(record_id: str, test_id: str, rate: float) -> bool:
 
 
 def _text(messages: Any) -> str:
+    """The text of chat messages, for the judge."""
     out = []
     for m in messages or []:
         if not isinstance(m, dict):
@@ -89,6 +91,7 @@ def _text(messages: Any) -> str:
 
 
 def _answer(body: dict[str, Any]) -> str:
+    """A completion's answer text, with any tool calls as JSON."""
     msg = ((body.get("choices") or [{}])[0].get("message")) or {}
     text = msg.get("content") or ""
     if msg.get("tool_calls"):
@@ -97,6 +100,9 @@ def _answer(body: dict[str, Any]) -> str:
 
 
 def parse_verdict(text: str) -> tuple[float, str]:
+    """The judge's score (0 to 1) and reason from its JSON answer, or ValueError when
+    it didn't answer in range.
+    """
     m = re.search(r"\{.*\}", text or "", re.S)
     if not m:
         raise ValueError("the judge didn't answer in JSON")
@@ -108,11 +114,17 @@ def parse_verdict(text: str) -> tuple[float, str]:
 
 
 def verdict_of(score: float) -> str:
+    """A score as a verdict: better or the same from 0.75, acceptable from 0.4, else
+    worse.
+    """
     return "better_or_same" if score >= 0.75 else "acceptable" if score >= 0.4 else "worse"
 
 
 # ---------------------------------------------------------------- one sample
 async def _cost(session: AsyncSession, alias: str, headers: dict[str, str], usage: dict[str, Any]) -> float:
+    """A call's cost: the gateway's own figure when it gives one, else tokens at the
+    local price for local models, else 0.
+    """
     raw = headers.get("x-litellm-response-cost")
     try:
         if raw not in (None, "", "None"):
@@ -126,10 +138,16 @@ async def _cost(session: AsyncSession, alias: str, headers: dict[str, str], usag
 
 
 def _meta(t: ShadowTest, role: str) -> dict[str, Any]:
+    """Gateway metadata that marks a shadow call, so the prompt record leaves it out:
+    replays and judge calls aren't usage.
+    """
     return {"loom_shadow": True, "loom_shadow_test": t.id, "tags": ["loom-shadow", f"loom-shadow-{role}"]}
 
 
 async def run_one(session: AsyncSession, t: ShadowTest, r: PromptRecord) -> ShadowSample:
+    """Replay one recorded call on the test's candidate alias, have the judge compare
+    the two answers, and keep the sample with both costs, latencies and the verdict.
+    """
     gw = adapters().gateway
     s = ShadowSample(
         test_id=t.id,
@@ -239,6 +257,9 @@ async def tick(session: AsyncSession, t: ShadowTest, limit: int | None = None) -
 
 
 async def run_all() -> int:
+    """Run the next batch of samples for every running test. A failing test is logged
+    and the others go on. Returns how many samples ran.
+    """
     total = 0
     async with sessions()() as session:
         tests = (await session.scalars(select(ShadowTest).where(ShadowTest.status == "running"))).all()
@@ -252,6 +273,7 @@ async def run_all() -> int:
 
 
 async def loop() -> None:
+    """Background task: run shadow tests every minute."""
     while True:
         await asyncio.sleep(TICK_SECONDS)
         try:
@@ -262,6 +284,7 @@ async def loop() -> None:
 
 # ---------------------------------------------------------------- results
 def _pct(values: list[float], p: float) -> float:
+    """The p-th percentile of a list of values (0 for none)."""
     if not values:
         return 0.0
     values = sorted(values)
@@ -269,6 +292,10 @@ def _pct(values: list[float], p: float) -> float:
 
 
 async def summary(session: AsyncSession, t: ShadowTest) -> dict[str, Any]:
+    """A test's results: samples scored and failed, verdicts and quality, average cost
+    on both aliases and the change, the projected monthly saving, a recommendation,
+    and what was saved since it was applied.
+    """
     rows = (await session.scalars(select(ShadowSample).where(ShadowSample.test_id == t.id))).all()
     scored = [r for r in rows if r.score is not None]
     errors = sum(1 for r in rows if r.verdict == "error")
@@ -324,6 +351,7 @@ async def summary(session: AsyncSession, t: ShadowTest) -> dict[str, Any]:
 
 
 def test_out(t: ShadowTest) -> dict[str, Any]:
+    """A shadow test's settings and state for the console."""
     return {
         "id": t.id,
         "name": t.name,

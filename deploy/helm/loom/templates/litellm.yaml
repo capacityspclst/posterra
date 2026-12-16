@@ -1,3 +1,8 @@
+{{- /*
+The model gateway (LiteLLM): its config with Posterra's policy and prompt
+record hooks, and a job after each install or upgrade that registers Studio's
+gateway key.
+*/}}
 {{- if .Values.litellm.enabled }}
 {{- $name := include "loom.name" (dict "root" . "component" "litellm") }}
 {{- $m := .Values.models }}

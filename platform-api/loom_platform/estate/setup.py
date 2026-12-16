@@ -6,6 +6,9 @@ from typing import Any
 
 
 def steps(setup: str, gateway_url: str, key: str, models: list[str]) -> list[dict[str, str]]:
+    """How to point a tool at Posterra, step by step with the gateway URL, the key and
+    the models: for Anthropic-style tools, Cursor, or any OpenAI-compatible tool.
+    """
     gw = gateway_url.rstrip("/")
     model = models[0] if models else "agent-default"
     names = ", ".join(models) or model
@@ -54,6 +57,9 @@ def steps(setup: str, gateway_url: str, key: str, models: list[str]) -> list[dic
 
 
 def _remove_old(vendor: str) -> dict[str, str]:
+    """The last step: revoke the team's own vendor key once traffic shows on the
+    Posterra key.
+    """
     return {
         "title": "Then retire the old key",
         "text": f"Once traffic shows on the Posterra key, revoke the team's own {vendor} key "
@@ -63,6 +69,9 @@ def _remove_old(vendor: str) -> dict[str, str]:
 
 
 def sanction_steps(app: dict[str, Any]) -> list[dict[str, str]]:
+    """What to do about an app Posterra can't route: move people to a company plan with
+    the right data terms and mark it sanctioned.
+    """
     return [
         {
             "title": "Sanction a company plan",

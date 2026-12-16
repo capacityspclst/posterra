@@ -11,6 +11,7 @@ import type { PageId } from "../App";
 
 type Step = { page: PageId; hash?: string; stage: string; title: string; body: string };
 
+/** The organisation tour's steps. */
 export const TOUR: Step[] = [
   {
     page: "home",
@@ -107,6 +108,7 @@ const SEEN = "posterra.tour.seen";
 const TOUR_EVENT = "posterra:tour";
 type TourName = "organization" | "builder";
 
+/** Start a tour from anywhere in the console. */
 export function startTour(name: TourName = "organization") {
   window.dispatchEvent(new CustomEvent<TourName>(TOUR_EVENT, { detail: name }));
 }
@@ -132,6 +134,7 @@ function markSeen() {
   }
 }
 
+/** The tour card: shows each step on its page, with back, next and close. */
 export function Tour({ go }: { go: (id: PageId, hash?: string) => void }) {
   const [position, setPosition] = useState(() => {
     const name = firstVisit();

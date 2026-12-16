@@ -1,6 +1,6 @@
 # Coding agents API
 
-Coding agents and IDE extensions use this API to read their setup from Posterra and ask before they act. The clients include the Posterra VS Code extension ([Posterra Code](posterra-code.md)), the Claude Code hook, Posterra's own agent harness and any other agent. They sign in with one thing: the developer's Posterra **coding-tools key** (requested on **My AI**, see [Coding tools](coding-tools.md)).
+Coding agents and IDE extensions use this API to read their setup from Posterra and ask before they act. The clients include the Posterra VS Code extension ([Posterra Code](posterra-code.md)), the Claude Code hook, Posterra's own agent harness and any other agent. They sign in with one thing: the developer's Posterra **coding-tools key** (requested in **My workspace › Access & requests**, see [Coding tools](coding-tools.md)).
 
 The API is **vendor-agnostic** ([ADR-0022](adr/0022-vendor-agnostic-coding-agents.md)). Whatever model provider is behind the gateway (a local vLLM model, a cloud provider or several), clients see the same things:
 

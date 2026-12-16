@@ -1,16 +1,19 @@
-// My AI: what Posterra records about your own AI use, for everyone who signs in.
+// My usage & privacy (My workspace; was My AI): what Posterra records about your own AI use, for everyone who signs in.
 // Your calls and spend, your keys and limits, the policies that apply to you
 // and what they did on your calls, the AI apps Posterra found you using, and how
 // long your prompts are kept. Metadata only, never prompt text.
 import { useState } from "react";
 import { api, type KeyRequest, type MyAi as MyAiData } from "../api";
-import { Alert, Badge, Button, Card, Empty, Meter, PageHeader, tokens, useLoad, usd, when } from "../ui";
+import { Alert, Badge, Button, Card, Empty, Meter, tokens, useLoad, usd, when } from "../ui";
 import { AreaChart, money } from "../charts";
-import { CodingTools } from "./CodingTools";
 
 const APP_TONE: Record<string, "ok" | "warn" | "bad" | "muted"> = { onboarded: "ok", sanctioned: "ok", blocked: "bad", discovered: "warn" };
 const POINTS: Record<string, string> = { gateway: "model calls", connector: "connector actions" };
 
+/**
+ * My usage & privacy, in My workspace: a person's own usage, keys, the policies that apply to them and
+ * what is recorded.
+ */
 export function MyAiPanel() {
   const data = useLoad(() => api.get<MyAiData>("/api/my-ai"), []);
   const [selected, setSelected] = useState("");
@@ -211,17 +214,6 @@ export function MyAiPanel() {
     </div>
   );
 }
-
-export default function MyAi() {
-  return (
-    <div className="stack">
-      <PageHeader title="My AI" lead="Your own AI use through Posterra, the limits and policies that apply to you, and what Posterra keeps about it." />
-      <MyAiPanel />
-      <CodingTools />
-    </div>
-  );
-}
-
 
 function OwnerKey({item}: {item: MyAiData["keys"][number]}) {
   const [notices, setNotices] = useState(() => localStorage.getItem("posterra.key.notices") !== "off");

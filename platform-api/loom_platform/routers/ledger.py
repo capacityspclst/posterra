@@ -40,6 +40,7 @@ MAX_LINES = 500
 
 
 def _month(value: str | None) -> compute.Month:
+    """The ledger month from the query string, or a 400 the console can show."""
     try:
         return compute.parse_month(value)
     except ValueError as exc:
@@ -47,6 +48,9 @@ def _month(value: str | None) -> compute.Month:
 
 
 def _slug(text: str) -> str:
+    """A cost centre id from its code or name: lower case, hyphens, at most 50
+    characters.
+    """
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:50] or "cost-centre"
 
 
@@ -83,6 +87,11 @@ async def ledger(
     session: AsyncSession = Depends(get_session),
     _: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """The AI ledger for a month: every cost line (gateway, local GPU, outside
+    Posterra, seats, cards and expenses) charged to cost centres, with the cost
+    centres, allocation rules, seat plans, GPU costs and invoice checks the page
+    edits (admins only).
+    """
     m = _month(month)
     data = await compute.build(session, m)
     centres = (await session.scalars(select(CostCentre).order_by(CostCentre.name))).all()
@@ -135,6 +144,9 @@ async def export_month(
     session: AsyncSession = Depends(get_session),
     who: Principal = Depends(require_admin),
 ) -> PlainTextResponse:
+    """The month as a CSV download: FOCUS lines for FinOps tools, or a chargeback per
+    cost centre. Audited.
+    """
     m = _month(month)
     data = await compute.build(session, m)
     body = export.focus_csv(data) if format == "focus" else export.chargeback_csv(data)
@@ -147,12 +159,16 @@ async def export_month(
 
 # ------------------------------------------------------------------ cost centres
 class CentreIn(BaseModel):
+    """A new cost centre: name, finance code and owner."""
+
     name: str = Field(min_length=1, max_length=200)
     code: str = Field(default="", max_length=100)
     owner: str = Field(default="", max_length=200)
 
 
 class CentrePatch(BaseModel):
+    """Changes to a cost centre. Fields left out stay as they are."""
+
     name: str | None = Field(default=None, min_length=1, max_length=200)
     code: str | None = Field(default=None, max_length=100)
     owner: str | None = Field(default=None, max_length=200)
@@ -162,6 +178,9 @@ class CentrePatch(BaseModel):
 async def create_centre(
     body: CentreIn, session: AsyncSession = Depends(get_session), who: Principal = Depends(require_admin)
 ) -> dict[str, Any]:
+    """Create a cost centre. Its id comes from the code (or name), with a number added
+    if taken. Audited.
+    """
     base = _slug(body.code or body.name)
     cid, n = base, 2
     while await session.get(CostCentre, cid):
@@ -179,6 +198,7 @@ async def update_centre(
     session: AsyncSession = Depends(get_session),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Rename a cost centre or change its code or owner. Audited."""
     c = await session.get(CostCentre, centre_id)
     if c is None:
         raise HTTPException(404, "That cost centre doesn't exist.")
@@ -194,6 +214,9 @@ async def update_centre(
 async def delete_centre(
     centre_id: str, session: AsyncSession = Depends(get_session), who: Principal = Depends(require_admin)
 ) -> dict[str, Any]:
+    """Delete a cost centre and its rules; seat plans that named it become unallocated.
+    Audited.
+    """
     c = await session.get(CostCentre, centre_id)
     if c is None:
         raise HTTPException(404, "That cost centre doesn't exist.")
@@ -208,12 +231,18 @@ async def delete_centre(
 
 # ------------------------------------------------------------------ rules
 class RuleIn(BaseModel):
+    """An allocation rule: calls whose field (one of compute.MATCHES) matches the
+    pattern are charged to the cost centre.
+    """
+
     cost_centre_id: str
     match: str = Field(pattern="^(" + "|".join(compute.MATCHES) + ")$")
     pattern: str = Field(min_length=1, max_length=300)
 
 
 class RuleMove(BaseModel):
+    """The new place of a rule in the list (0 is tried first)."""
+
     position: int = Field(ge=0)
 
 
@@ -221,6 +250,7 @@ class RuleMove(BaseModel):
 async def create_rule(
     body: RuleIn, session: AsyncSession = Depends(get_session), who: Principal = Depends(require_admin)
 ) -> dict[str, Any]:
+    """Add an allocation rule at the end of the list. Audited."""
     if await session.get(CostCentre, body.cost_centre_id) is None:
         raise HTTPException(400, "Choose a cost centre that exists.")
     last = await session.scalar(select(func.max(CostRule.position)))
@@ -243,6 +273,9 @@ async def move_rule(
     session: AsyncSession = Depends(get_session),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Move a rule to a new place; rules are tried in order and the first match wins.
+    Audited.
+    """
     rules = list((await session.scalars(select(CostRule).order_by(CostRule.position, CostRule.created_at))).all())
     r = next((x for x in rules if x.id == rule_id), None)
     if r is None:
@@ -260,6 +293,7 @@ async def move_rule(
 async def delete_rule(
     rule_id: str, session: AsyncSession = Depends(get_session), who: Principal = Depends(require_admin)
 ) -> dict[str, Any]:
+    """Delete an allocation rule. Audited."""
     r = await session.get(CostRule, rule_id)
     if r is None:
         raise HTTPException(404, "That rule doesn't exist.")
@@ -271,6 +305,10 @@ async def delete_rule(
 
 # ------------------------------------------------------------------ seats
 class PlanIn(BaseModel):
+    """A seat plan: a per-seat subscription (such as ChatGPT Enterprise), its seats and
+    price, the dates it runs, its cost centre and the AI estate app it is for.
+    """
+
     name: str = Field(min_length=1, max_length=200)
     vendor: str = Field(default="", max_length=100)
     estate_app_id: str = Field(default="", max_length=100)
@@ -284,6 +322,7 @@ class PlanIn(BaseModel):
 
 
 def _plan(p: SeatPlan) -> dict[str, Any]:
+    """A seat plan as the console shows it."""
     return {
         "id": p.id,
         "name": p.name,
@@ -300,6 +339,9 @@ def _plan(p: SeatPlan) -> dict[str, Any]:
 
 
 async def _check_plan(session: AsyncSession, body: PlanIn) -> None:
+    """Refuse a seat plan with an unknown cost centre, an end before its start, or more
+    active seats than seats.
+    """
     if body.cost_centre_id and await session.get(CostCentre, body.cost_centre_id) is None:
         raise HTTPException(400, "Choose a cost centre that exists.")
     if body.starts_on and body.ends_on and body.ends_on < body.starts_on:
@@ -312,6 +354,7 @@ async def _check_plan(session: AsyncSession, body: PlanIn) -> None:
 async def create_plan(
     body: PlanIn, session: AsyncSession = Depends(get_session), who: Principal = Depends(require_admin)
 ) -> dict[str, Any]:
+    """Add a seat plan. Audited."""
     await _check_plan(session, body)
     p = SeatPlan(**body.model_dump())
     session.add(p)
@@ -327,6 +370,7 @@ async def update_plan(
     session: AsyncSession = Depends(get_session),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Replace a seat plan's settings. Audited."""
     p = await session.get(SeatPlan, plan_id)
     if p is None:
         raise HTTPException(404, "That seat plan doesn't exist.")
@@ -342,6 +386,7 @@ async def update_plan(
 async def delete_plan(
     plan_id: str, session: AsyncSession = Depends(get_session), who: Principal = Depends(require_admin)
 ) -> dict[str, Any]:
+    """Delete a seat plan. Audited."""
     p = await session.get(SeatPlan, plan_id)
     if p is None:
         raise HTTPException(404, "That seat plan doesn't exist.")
@@ -353,6 +398,10 @@ async def delete_plan(
 
 # ------------------------------------------------------------------ GPU cost
 class GpuIn(BaseModel):
+    """What a model server costs a month (hardware over its life, power, hosting and
+    support), which the ledger divides over the tokens it answered.
+    """
+
     monthly_usd: float = Field(ge=0, le=100_000_000)
     notes: str = Field(default="", max_length=2000)
 
@@ -364,6 +413,7 @@ async def set_gpu_cost(
     session: AsyncSession = Depends(get_session),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Set a model server's monthly cost. Audited."""
     if await session.get(ModelServer, server_id) is None:
         raise HTTPException(404, "That model server doesn't exist.")
     g = await session.get(GpuCost, server_id)
@@ -378,6 +428,8 @@ async def set_gpu_cost(
 
 # ------------------------------------------------------------------ invoices
 class InvoiceIn(BaseModel):
+    """What a vendor billed for a month, to check against what Posterra measured."""
+
     vendor: str = Field(min_length=1, max_length=100)
     month: str = Field(pattern=MONTH)
     amount_usd: float = Field(ge=0, le=1_000_000_000)
@@ -389,6 +441,7 @@ class InvoiceIn(BaseModel):
 async def add_invoice(
     body: InvoiceIn, session: AsyncSession = Depends(get_session), who: Principal = Depends(require_admin)
 ) -> dict[str, Any]:
+    """Record a vendor invoice. Invoices check the bill; they don't add to it. Audited."""
     i = LedgerInvoice(**body.model_dump(), created_by=who.username)
     session.add(i)
     await session.commit()
@@ -400,6 +453,7 @@ async def add_invoice(
 async def delete_invoice(
     invoice_id: str, session: AsyncSession = Depends(get_session), who: Principal = Depends(require_admin)
 ) -> dict[str, Any]:
+    """Delete a vendor invoice. Audited."""
     i = await session.get(LedgerInvoice, invoice_id)
     if i is None:
         raise HTTPException(404, "That invoice doesn't exist.")

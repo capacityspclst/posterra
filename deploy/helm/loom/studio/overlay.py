@@ -25,6 +25,7 @@ from pathlib import Path
 
 
 def langflow_frontend() -> Path:
+    """Where Langflow's built frontend is, found without importing Langflow."""
     import importlib.util
 
     # find_spec does not import Langflow (which is slow and loads ML libraries).
@@ -38,6 +39,9 @@ def langflow_frontend() -> Path:
 
 
 def main() -> None:
+    """Build Studio's branded frontend: copy Langflow's frontend to the output folder,
+    add the Posterra theme, fonts and script, and put the product name in the page.
+    """
     brand, out, product = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
     fonts = Path(sys.argv[4]) if len(sys.argv) > 4 else None
     src = langflow_frontend()
@@ -68,6 +72,9 @@ def main() -> None:
         # A content hash in the URL: index.html is never cached, so browsers
         # fetch a brand file again as soon as it changes (they otherwise keep
         # an old studio.js for hours, since Langflow sends no Cache-Control).
+        """The URL for a brand file with a hash of its content, so browsers fetch it
+        again when it changes.
+        """
         digest = hashlib.sha256((loom / name).read_bytes()).hexdigest()[:12]
         return f"./loom/{name}?v={digest}"
 

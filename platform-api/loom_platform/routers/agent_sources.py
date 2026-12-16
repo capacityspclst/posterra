@@ -52,6 +52,11 @@ REQUIRED = {
 
 
 class SourceIn(BaseModel):
+    """A platform to discover agents on (Copilot Studio, Agentforce, Databricks,
+    ServiceNow, Bedrock, Vertex AI or Foundry), with the settings and credentials
+    that platform needs.
+    """
+
     platform: str = Field(pattern=PLATFORM_PATTERN)
     name: str = Field(default="", max_length=200)
     tenant_id: str = Field(default="", max_length=200)
@@ -77,6 +82,10 @@ class SourceIn(BaseModel):
 
 
 class SourcePatch(BaseModel):
+    """Changes to a discovery source. Fields left out stay as they are; secrets left
+    out are kept.
+    """
+
     name: str | None = Field(default=None, max_length=200)
     enabled: bool | None = None
     tenant_id: str | None = Field(default=None, max_length=200)
@@ -102,12 +111,18 @@ SECRET_FIELDS = ("client_secret", "access_token", "token", "password", "secret_a
 
 
 def _hint(secret: str) -> str:
+    """A hint of a stored secret: 'key file' for a JSON key, else its last four
+    characters.
+    """
     if secret.lstrip().startswith("{"):
         return "key file"
     return f"…{secret[-4:]}" if len(secret) > 8 else "set"
 
 
 def _out(s: AgentSource, agents: int = 0) -> dict[str, Any]:
+    """A discovery source for the console: settings, a secret hint (never the secret),
+    its last sync and how many agents it found.
+    """
     return {
         "id": s.id,
         "name": s.name,
@@ -125,6 +140,9 @@ def _out(s: AgentSource, agents: int = 0) -> dict[str, Any]:
 
 
 def _config(platform: str, given: dict[str, Any], old: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The platform's settings from the request over the old ones, checked: required
+    fields, https:// addresses, AWS regions and Google Cloud locations.
+    """
     cfg = dict(old or {})
     for k in CONFIG_FIELDS[platform]:
         v = given.get(k)
@@ -154,6 +172,9 @@ def _config(platform: str, given: dict[str, Any], old: dict[str, Any] | None = N
 
 
 def _secret(platform: str, given: dict[str, Any], old: dict[str, str] | None = None) -> dict[str, str]:
+    """The platform's credentials from the request over the stored ones; 400 naming
+    what is missing.
+    """
     secret = {**(old or {}), **{k: str(v).strip() for k, v in given.items() if k in SECRET_FIELDS and v}}
     ok = {
         "copilot-studio": bool(secret.get("client_secret")),
@@ -179,6 +200,7 @@ def _secret(platform: str, given: dict[str, Any], old: dict[str, str] | None = N
 
 
 def _read_secret(settings: Settings, s: AgentSource) -> dict[str, str]:
+    """A source's decrypted credentials, or an empty dict."""
     if not s.secret_encrypted:
         return {}
     try:
@@ -189,10 +211,12 @@ def _read_secret(settings: Settings, s: AgentSource) -> dict[str, str]:
 
 
 def _slug(text: str) -> str:
+    """A source id from its name: lower case, hyphens, at most 50 characters."""
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:50] or "source"
 
 
 async def _counts(session: AsyncSession) -> dict[str, int]:
+    """How many active inventory agents each source brought in."""
     from ..db import InventoryAgent
 
     out: dict[str, int] = {}
@@ -204,6 +228,7 @@ async def _counts(session: AsyncSession) -> dict[str, int]:
 
 
 async def _get(session: AsyncSession, source_id: str) -> AgentSource:
+    """A discovery source by id, or a 404."""
     s = await session.get(AgentSource, source_id)
     if s is None:
         raise HTTPException(404, "That discovery source doesn't exist.")
@@ -214,6 +239,7 @@ async def _get(session: AsyncSession, source_id: str) -> AgentSource:
 async def list_sources(
     session: AsyncSession = Depends(get_session), _: Principal = Depends(require_admin)
 ) -> dict[str, Any]:
+    """Every discovery source and the platforms Posterra can read (admins only)."""
     counts = await _counts(session)
     sources = (await session.scalars(select(AgentSource).order_by(AgentSource.name))).all()
     return {"sources": [_out(s, counts.get(s.id, 0)) for s in sources], "platforms": discovery.PLATFORMS}
@@ -226,6 +252,7 @@ async def create_source(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Add a discovery source with its credentials encrypted. Audited."""
     given = body.model_dump()
     cfg = _config(body.platform, given)
     secret = _secret(body.platform, given)
@@ -257,6 +284,7 @@ async def update_source(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Change a discovery source. Audited."""
     s = await _get(session, source_id)
     given = body.model_dump()
     if body.name is not None and body.name.strip():
@@ -289,6 +317,9 @@ async def delete_source(
 
 
 async def sync_source(session: AsyncSession, s: AgentSource, settings: Settings) -> tuple[bool, str]:
+    """Read a source's agents into the inventory, retiring its agents that are gone,
+    and keep the result on the source. Errors are kept, not raised.
+    """
     try:
         found = await discovery.discover(s.platform, s.config or {}, _read_secret(settings, s))
         domain = (await service.get_config(session))["owner_domain"]
@@ -313,6 +344,7 @@ async def sync(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Read a source now. Audited; 502 with the reason when it fails."""
     s = await _get(session, source_id)
     ok, msg = await sync_source(session, s, settings)
     await audit.record(who.username, "inventory.source.sync", source_id, {"message": msg}, "ok" if ok else "failed")

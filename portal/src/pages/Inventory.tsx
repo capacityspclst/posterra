@@ -85,6 +85,7 @@ function Owner({ a }: { a: InventoryAgent }) {
   );
 }
 
+/** The Agent inventory page: Agent fleet by default, or the list with ?view=list. */
 export default function Inventory() {
   return new URLSearchParams(window.location.search).get("view") === "list" ? <InventoryList /> : <Fleet />;
 }
@@ -926,6 +927,7 @@ function OwnerChecks({
   );
 }
 
+/** The Studio address that opens the first-agent guide. */
 export function firstAgentGuideUrl(studioUrl: string) {
   const url = new URL(studioUrl, window.location.href);
   url.searchParams.set("guide", "first-agent");

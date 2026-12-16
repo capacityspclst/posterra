@@ -48,6 +48,7 @@ function needsInvoiceReview({ difference_pct, difference_usd }: LedgerData["reco
   return difference_pct == null ? difference_usd !== 0 : Math.abs(difference_pct) > 0.05;
 }
 
+/** The AI ledger page. */
 export default function Ledger() {
   const [month, setMonth] = useState(months()[0]);
   return (

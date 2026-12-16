@@ -18,6 +18,9 @@ router = APIRouter(tags=["misc"])
 
 @router.get("/api/me")
 async def me(who: Principal = Depends(current_principal), settings: Settings = Depends(get_settings)) -> dict[str, Any]:
+    """Who is signed in: their name, roles, what they may do in the console, and the
+    installation's version and links.
+    """
     return {
         "username": who.username,
         "name": who.name,
@@ -41,6 +44,7 @@ def tools(settings: Settings) -> list[dict[str, str]]:
     more than the console offers. Only those installed (with a public URL)."""
 
     def url(base: str, path: str = "") -> str:
+        """A tool's URL, or empty when it has no public URL."""
         return base.rstrip("/") + path if base else ""
 
     out = [
@@ -101,6 +105,10 @@ async def audit_log(
 ) -> list[dict[str, Any]]:
     # Admins see that legal discovery happened and by whom, but not what was
     # searched or viewed: the subject of an investigation may be an admin.
+    """The latest audit events, filtered by action prefix if given (admins only). Legal
+    discovery events keep their target and details from anyone who isn't a
+    compliance officer.
+    """
     sees_discovery = is_compliance(who, settings)
     q = select(AuditEvent).order_by(AuditEvent.id.desc()).limit(limit)
     if action:

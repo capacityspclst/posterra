@@ -4,8 +4,10 @@
 import type { IdeConfig } from "./protocol";
 import type { OrgSkillFiles } from "./skills/org";
 
+/** How Posterra Code names itself to Posterra (X-Posterra-Client). */
 export const CLIENT_NAME = "posterra-vscode";
 
+/** The fetch function, so tests can pass a fake. */
 export type Fetch = typeof fetch;
 
 /** What went wrong talking to Posterra, in words the developer can act on. */
@@ -19,6 +21,7 @@ export class PosterraError extends Error {
   }
 }
 
+/** An action the agent is about to take, for Posterra's policies to check. */
 export interface ActionCheck {
   kind: "command" | "read" | "write" | "mcp" | "fetch" | "browser";
   command?: string;
@@ -32,6 +35,7 @@ export interface ActionCheck {
   auto?: boolean;
 }
 
+/** What Posterra decided about an action, and why. */
 export interface CheckResult {
   /** "ask": local guidance in personal mode wants the developer to approve, even if they let the agent run on its own. */
   decision: "allow" | "deny" | "ask";
@@ -68,6 +72,7 @@ async function detail(res: Response): Promise<string> {
   return "";
 }
 
+/** The coding agents API with the developer's Posterra key: config, organisation skills and action checks. */
 export class Posterra {
   constructor(
     private readonly url: () => string,
@@ -121,7 +126,7 @@ export class Posterra {
     if (res.status === 404) {
       throw new PosterraError(
         "bad-response",
-        `Posterra Code found no coding agents API at ${normalizeUrl(this.url())}. Check the gateway address (My AI shows it under Posterra Code); if it's right, ask your admin to upgrade Posterra.`,
+        `Posterra Code found no coding agents API at ${normalizeUrl(this.url())}. Check the gateway address (Posterra shows it under My workspace, Access & requests, Posterra Code); if it's right, ask your admin to upgrade Posterra.`,
         404,
       );
     }

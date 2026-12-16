@@ -21,15 +21,20 @@ PARAM_NAME = re.compile(r"^[A-Za-z0-9_]{1,64}$")
 
 
 def _host(ctx: ActionContext) -> str:
+    """The Workday host without a trailing slash. Host and tenant must be set."""
     ctx.require("host", "tenant")
     return ctx.get("host").rstrip("/")
 
 
 def _tenant(ctx: ActionContext) -> str:
+    """The tenant name, made safe for a URL path."""
     return quote(ctx.get("tenant"), safe="")
 
 
 async def _call(ctx: ActionContext, path: str, params: dict[str, Any] | None = None) -> Any:
+    """GET a Workday API path, signed with an OAuth token from the tenant's token
+    endpoint.
+    """
     token_url = f"{_host(ctx)}/ccx/oauth2/{_tenant(ctx)}/token"
     headers = await sign(ctx, token_url)
     return await ctx.request(
@@ -38,6 +43,7 @@ async def _call(ctx: ActionContext, path: str, params: dict[str, Any] | None = N
 
 
 def _worker_id(a: dict[str, Any]) -> str:
+    """The worker ID from the action's arguments, checked so it can go in a URL."""
     wid = (a.get("worker_id") or "").strip()
     if not WID.match(wid):
         raise ConnectorError("Give the worker's Workday ID (find it with Find workers).")
@@ -45,6 +51,7 @@ def _worker_id(a: dict[str, Any]) -> str:
 
 
 async def find_workers(ctx: ActionContext, a: dict[str, Any]) -> Any:
+    """Search workers by name or other text: 10 results by default, at most 50."""
     q = (a.get("query") or "").strip()
     if not q:
         raise ConnectorError("Say who to look for.")
@@ -53,18 +60,24 @@ async def find_workers(ctx: ActionContext, a: dict[str, Any]) -> Any:
 
 
 async def get_worker(ctx: ActionContext, a: dict[str, Any]) -> Any:
+    """One worker's record."""
     return await _call(ctx, f"/ccx/api/v1/{_tenant(ctx)}/workers/{_worker_id(a)}")
 
 
 async def time_off_balances(ctx: ActionContext, a: dict[str, Any]) -> Any:
+    """A worker's time-off balances."""
     return await _call(ctx, f"/ccx/api/absenceManagement/v1/{_tenant(ctx)}/balances", {"worker": _worker_id(a)})
 
 
 def _reports(ctx: ActionContext) -> list[str]:
+    """The custom reports this connection may run, as owner/name."""
     return [r.strip() for r in ctx.get("allowed_reports").replace("\n", ",").split(",") if r.strip()]
 
 
 async def run_report(ctx: ActionContext, a: dict[str, Any]) -> Any:
+    """Run one of the allowed custom reports as JSON, with any prompts given. Report
+    prompt names are checked before they go in the URL.
+    """
     report = (a.get("report") or "").strip()
     allowed = _reports(ctx)
     if report not in allowed:
@@ -101,6 +114,7 @@ async def person_status(ctx: ActionContext, email: str, today: str) -> tuple[str
 
 
 async def test(ctx: ActionContext) -> str:
+    """Sign in and read one worker to prove the connection works."""
     await _call(ctx, f"/ccx/api/v1/{_tenant(ctx)}/workers", {"limit": "1"})
     return f"Signed in to tenant {ctx.get('tenant')} and read the worker directory."
 

@@ -33,6 +33,9 @@ MATCHES = ledger.MATCHES
 
 
 def _matches(rules: list[dict[str, Any]], attrs: dict[str, Any]) -> bool:
+    """Whether any rule's wildcard pattern matches the attribute it looks at, case
+    ignored.
+    """
     for r in rules:
         values = attrs.get(r.get("match") or "") or ()
         pattern = str(r.get("pattern") or "").lower()
@@ -43,10 +46,16 @@ def _matches(rules: list[dict[str, Any]], attrs: dict[str, Any]) -> bool:
 
 
 def _ratio(a: float, b: float) -> float | None:
+    """a over b, or None when b is 0."""
     return round(a / b, 4) if b else None
 
 
 async def build(session: AsyncSession, month: ledger.Month) -> dict[str, Any]:
+    """The month's use cases with their cost from the ledger, requests, outcomes, value
+    and hours saved, the totals and return on spend, and the biggest costs not yet
+    assigned to a use case. Return counts only spend whose use case has outcomes and
+    a value set.
+    """
     cases = (await session.scalars(select(UseCase).order_by(UseCase.position, UseCase.created_at))).all()
     data = await ledger.build(session, month)
     lines = data["lines"]

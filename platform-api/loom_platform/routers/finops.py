@@ -41,6 +41,11 @@ CHECK_EVERY_SECONDS = 3600
 
 
 class BudgetIn(BaseModel):
+    """A monthly budget: what it covers (all spend, a cost centre, a workspace, a
+    provider and so on, see compute.SCOPES), the amount, the shares of it that
+    alert, whether to alert on the forecast, and its owner.
+    """
+
     name: str = Field(default="", max_length=200)
     scope: str
     target: str = Field(default="", max_length=300)
@@ -52,6 +57,7 @@ class BudgetIn(BaseModel):
     @field_validator("scope")
     @classmethod
     def known(cls, v: str) -> str:
+        """Refuse a scope the budget calculation doesn't know."""
         if v not in compute.SCOPES:
             raise ValueError(f"scope must be one of {', '.join(compute.SCOPES)}")
         return v
@@ -59,16 +65,22 @@ class BudgetIn(BaseModel):
     @field_validator("thresholds")
     @classmethod
     def shares(cls, v: list[float]) -> list[float]:
+        """Thresholds are shares of the budget between 0 and 2 (0.8 is 80%), sorted and
+        deduplicated.
+        """
         if any(t <= 0 or t > 2 for t in v):
             raise ValueError("thresholds are shares of the budget, like 0.8 for 80%")
         return sorted(set(round(t, 4) for t in v))
 
 
 class SettingsIn(BaseModel):
+    """The smallest day's spend, in dollars, that can count as unusual."""
+
     min_anomaly_usd: float = Field(ge=1, le=1_000_000)
 
 
 def _month(value: str | None) -> ledger.Month:
+    """The month from the query string, or a 400 the console can show."""
     try:
         return ledger.parse_month(value)
     except ValueError as exc:
@@ -76,10 +88,14 @@ def _month(value: str | None) -> ledger.Month:
 
 
 def _slug(text: str) -> str:
+    """A budget id from its name: lower case, hyphens, at most 50 characters."""
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:50] or "budget"
 
 
 async def min_anomaly(session: AsyncSession) -> float:
+    """The smallest unusual day's spend worth an alert: the admin's setting, else the
+    default.
+    """
     row = await session.get(Setting, SETTINGS_KEY)
     return row.number if row and row.number > 0 else compute.MIN_ANOMALY_USD
 
@@ -90,6 +106,9 @@ async def overview(
     session: AsyncSession = Depends(get_session),
     _: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Budgets for the month with spend so far and forecasts to month end, and days of
+    unusual spend (admins only).
+    """
     return await compute.overview(session, _month(month), await min_anomaly(session))
 
 
@@ -97,6 +116,7 @@ async def overview(
 async def create_budget(
     body: BudgetIn, session: AsyncSession = Depends(get_session), who: Principal = Depends(require_admin)
 ) -> dict[str, Any]:
+    """Create a budget; it needs a target unless it covers all spend. Audited."""
     if body.scope != "total" and not body.target.strip():
         raise HTTPException(400, "Say what the budget is for.")
     name = body.name.strip() or (body.target.strip() if body.scope != "total" else "All AI spend")
@@ -118,6 +138,7 @@ async def update_budget(
     session: AsyncSession = Depends(get_session),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Replace a budget's settings. Audited."""
     b = await session.get(Budget, budget_id)
     if b is None:
         raise HTTPException(404, "That budget doesn't exist.")
@@ -134,6 +155,7 @@ async def update_budget(
 async def delete_budget(
     budget_id: str, session: AsyncSession = Depends(get_session), who: Principal = Depends(require_admin)
 ) -> dict[str, Any]:
+    """Delete a budget. Audited."""
     b = await session.get(Budget, budget_id)
     if b is None:
         raise HTTPException(404, "That budget doesn't exist.")
@@ -147,6 +169,7 @@ async def delete_budget(
 async def update_settings(
     body: SettingsIn, session: AsyncSession = Depends(get_session), who: Principal = Depends(require_admin)
 ) -> dict[str, Any]:
+    """Set the smallest unusual day's spend. Audited."""
     row = await session.get(Setting, SETTINGS_KEY) or Setting(key=SETTINGS_KEY)
     row.number = body.min_anomaly_usd
     session.add(row)
@@ -166,6 +189,8 @@ async def suggestions(
 
 
 class DismissIn(BaseModel):
+    """Hide (or show again) an unusual-spend finding."""
+
     dismissed: bool = True
 
 
@@ -203,10 +228,14 @@ async def check_now(
 
 # ------------------------------------------------------------------ alerts
 def _money(n: float) -> str:
+    """Dollars for an alert: whole dollars from $100, cents below."""
     return f"${n:,.0f}" if n >= 100 else f"${n:,.2f}"
 
 
 async def _send(session: AsyncSession, settings: Settings, a: O.Alert) -> dict[str, str]:
+    """Send an alert to every enabled alert destination. Returns where it went and what
+    happened; an unreadable destination list is logged, not raised.
+    """
     from .observability import _all
 
     try:
@@ -230,6 +259,10 @@ async def _send(session: AsyncSession, settings: Settings, a: O.Alert) -> dict[s
 
 
 async def check(session: AsyncSession, settings: Settings, now: datetime | None = None) -> list[dict[str, Any]]:
+    """The hourly budget check: alert once per budget and threshold crossed this month,
+    once when the forecast says a budget will be exceeded, and once per unusual
+    day's spend. Returns the alerts sent.
+    """
     now = now or datetime.now(UTC)
     month = ledger.parse_month(now.strftime("%Y-%m"))
     data = await ledger.build(session, month, now)

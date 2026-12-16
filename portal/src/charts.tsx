@@ -6,7 +6,9 @@ import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState }
 
 // Categorical slots in fixed order. Never cycle past five: fold the rest into "Other".
 export const SERIES = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)", "var(--chart-5)"];
+/** The colour for the "Other" slice. */
 export const OTHER = "var(--chart-other)";
+/** Status colours for charts: ok, warn, bad, info and muted. */
 export const STATUS = {
   ok: "var(--status-ok)",
   warn: "var(--status-warn)",
@@ -17,9 +19,12 @@ export const STATUS = {
 
 // Fills light enough that a label inside them needs near-black ink, not white.
 const LIGHT_FILLS = new Set([SERIES[1], SERIES[2], OTHER, STATUS.warn, STATUS.muted]);
+/** Label colour that reads on this fill: near-black on light fills, white otherwise. */
 export const inkOn = (fill: string) => (LIGHT_FILLS.has(fill) ? "#161b33" : "#fff");
 
+/** Formats a number for an axis or label. */
 export type Fmt = (n: number) => string;
+/** A number shortened to k, M or B. */
 export const compact: Fmt = (n) => {
   const a = Math.abs(n);
   if (a >= 1e9) return `${+(n / 1e9).toFixed(1)}B`;
@@ -27,12 +32,14 @@ export const compact: Fmt = (n) => {
   if (a >= 1e4) return `${+(n / 1e3).toFixed(1)}K`;
   return n.toLocaleString(undefined, { maximumFractionDigits: a < 10 ? 1 : 0 });
 };
+/** Dollars shortened to k or M. */
 export const money: Fmt = (n) => {
   const a = Math.abs(n);
   if (a >= 1e6) return `$${+(n / 1e6).toFixed(1)}M`;
   if (a >= 1e4) return `$${+(n / 1e3).toFixed(1)}K`;
   return `$${n.toLocaleString(undefined, { maximumFractionDigits: a < 100 ? 2 : 0 })}`;
 };
+/** A share as a whole percentage. */
 export const pct: Fmt = (n) => `${Math.round(n * 100)}%`;
 
 function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] {
@@ -61,6 +68,7 @@ function ticks(max: number, count = 4): number[] {
   return out;
 }
 
+/** A chart legend: a swatch, label and optional value per item. */
 export function Legend({ items }: { items: { label: string; color: string; value?: string }[] }) {
   return (
     <ul className="legend">
@@ -94,6 +102,7 @@ function Tooltip({ tip, width }: { tip: Tip; width: number }) {
   );
 }
 
+/** One series in a chart: its data key, label and colour. */
 export interface Series {
   key: string;
   label: string;
@@ -480,6 +489,7 @@ export function SegmentBar({
   );
 }
 
+/** A small line chart with no axes, for a trend next to a number. */
 export function Sparkline({ values, color = SERIES[0], height = 32, label }: { values: number[]; color?: string; height?: number; label?: string }) {
   const [ref, w] = useWidth<HTMLDivElement>();
   const max = Math.max(0, ...values) || 1;
@@ -636,16 +646,19 @@ export function perDay<T>(
   return [...out].map(([day, value]) => ({ day, value }));
 }
 
+/** False on the first render and true after it. */
 export function useMounted() {
   const [m, setM] = useState(false);
   useEffect(() => setM(true), []);
   return m;
 }
 
+/** The top n rows by value, with the rest folded into Other. Memoised. */
 export function useTop<T>(rows: T[], key: (r: T) => string, value: (r: T) => number, n = 5): { label: string; value: number }[] {
   return useMemo(() => top(rows, key, value, n), [rows, key, value, n]);
 }
 
+/** The top n labels by summed value, with the rest folded into Other. */
 export function top<T>(rows: T[], key: (r: T) => string, value: (r: T) => number = () => 1, n = 5): { label: string; value: number }[] {
   const m = new Map<string, number>();
   for (const r of rows) m.set(key(r), (m.get(key(r)) ?? 0) + value(r));

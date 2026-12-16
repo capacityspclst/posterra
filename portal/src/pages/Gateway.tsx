@@ -1,13 +1,18 @@
+// Gateway: the aliases agents and people call, which models answer each one,
+// their fallbacks, a test call, recent spend, and the keys tab (./Keys.tsx).
+
 import { useState } from "react";
 import { type AliasEntry, api, type ModelServer, type SpendRow } from "../api";
 import { Alert, Badge, Button, Card, Empty, Field, Modal, PageHeader, statusTone, usd, useLoad, when } from "../ui";
 import Keys from "./Keys";
 
+/** What GET /api/gateway returns. */
 export interface GatewayData {
   gateway: { reachable: boolean; error: string };
   aliases: AliasEntry[];
 }
 
+/** The result of a test call to an alias. */
 export interface TestResult {
   ok: boolean;
   latency_ms: number;
@@ -16,6 +21,7 @@ export interface TestResult {
   error: string;
 }
 
+/** The Gateway page, with aliases and keys as tabs. */
 export default function Gateway({ keyRequests = 0, openApprovals }: { keyRequests?: number; openApprovals?: () => void }) {
   // /gateway#keys opens the keys tab
   const [tab, setTab] = useState<"aliases" | "keys" | "calls">(() => (window.location.hash === "#keys" ? "keys" : "aliases"));

@@ -18,11 +18,13 @@ function monthName(key: string) {
   return new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString(undefined, { month: "long", year: "numeric", timeZone: "UTC" });
 }
 
+/** Return on investment as a multiple, like 3.2×. */
 export function roiText(r: number | null | undefined) {
   if (r == null) return "–";
   return `${r >= 0 ? "" : "−"}${Math.abs(r) >= 10 ? Math.round(Math.abs(r)) : Math.abs(r).toFixed(1)}×`;
 }
 
+/** A plural of a word for a use case's outcome, in simple English rules. */
 export function pluralOf(word: string, n = 2) {
   if (n === 1 || !word) return word;
   if (/[^aeiou]y$/.test(word)) return word.slice(0, -1) + "ies";
@@ -34,6 +36,7 @@ function plural(n: number, word: string) {
   return `${compact(n)} ${pluralOf(word, n)}`;
 }
 
+/** The Value page. */
 export default function Value() {
   const [month, setMonth] = useState(months()[0]);
   const data = useLoad(() => api.get<ValueOverview>(`/api/value?month=${month}`), [month]);

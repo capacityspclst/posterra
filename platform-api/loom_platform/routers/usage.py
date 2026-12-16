@@ -73,6 +73,11 @@ SYNC_EVERY_SECONDS = 3600
 
 
 class SourceIn(BaseModel):
+    """A new usage source: a provider organisation read with its admin key (OpenAI,
+    Anthropic), OpenTelemetry spans another gateway sends, a CSV import, or an
+    expense system (Concur, Ramp, Brex or an expenses CSV).
+    """
+
     kind: str = Field(pattern="^(openai|anthropic|otlp|csv|concur|ramp|brex|expenses_csv)$")
     name: str = Field(min_length=1, max_length=200)
     admin_key: str = Field(default="", max_length=500)
@@ -88,6 +93,8 @@ class SourceIn(BaseModel):
 
 
 class SourcePatch(BaseModel):
+    """Changes to a usage source. Fields left out stay as they are."""
+
     name: str | None = Field(default=None, min_length=1, max_length=200)
     enabled: bool | None = None
     admin_key: str | None = Field(default=None, max_length=500)
@@ -100,26 +107,38 @@ class SourcePatch(BaseModel):
 
 
 class SyncIn(BaseModel):
+    """How many days back to read (at most 90)."""
+
     days: int = Field(default=30, ge=1, le=90)
 
 
 class ImportIn(BaseModel):
+    """A CSV export to import."""
+
     content: str = Field(min_length=1)
 
 
 def _slug(text: str) -> str:
+    """A source id from its name: lower case, hyphens, at most 50 characters."""
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:50] or "source"
 
 
 def _hint(secret: str) -> str:
+    """The first and last four characters of a secret, or 'set' when it is too short to
+    show any of it.
+    """
     return f"{secret[:4]}…{secret[-4:]}" if len(secret) > 12 else "set"
 
 
 def _ingest_url(settings: Settings, source_id: str) -> str:
+    """The address an OpenTelemetry source sends usage spans to."""
     return f"{settings.console_public_url.rstrip('/')}/ingest/usage/{source_id}"
 
 
 def _out(s: UsageSource, settings: Settings) -> dict[str, Any]:
+    """A usage source for the console: settings, secret hints (never the secrets), its
+    ingest address and its last sync.
+    """
     cfg = s.config or {}
     return {
         "id": s.id,
@@ -143,6 +162,7 @@ def _out(s: UsageSource, settings: Settings) -> dict[str, Any]:
 
 
 async def _source(session: AsyncSession, source_id: str) -> UsageSource:
+    """A usage source by id, or a 404."""
     s = await session.get(UsageSource, source_id)
     if s is None:
         raise HTTPException(404, "That usage source doesn't exist.")
@@ -159,6 +179,7 @@ def _expense_secret(kind: str, given: dict[str, str], old: dict[str, str] | None
 
 
 def _read_secret(settings: Settings, s: UsageSource) -> dict[str, str]:
+    """A source's decrypted secrets as a dict, or an empty dict."""
     if not s.secret_encrypted:
         return {}
     raw = decrypt(settings.encryption_key, s.secret_encrypted)
@@ -170,10 +191,12 @@ def _read_secret(settings: Settings, s: UsageSource) -> dict[str, str]:
 
 
 def _new_token() -> str:
+    """A new ingest token for an OpenTelemetry source."""
     return "loom_ingest_" + pysecrets.token_urlsafe(32)
 
 
 def _sha(token: str) -> str:
+    """SHA-256 of a token; only the hash is stored."""
     return hashlib.sha256(token.encode()).hexdigest()
 
 
@@ -185,6 +208,9 @@ async def overview(
     settings: Settings = Depends(get_settings),
     _: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """AI usage inside and outside Posterra for the last days: by provider, app and
+    person, AI charged on cards and expense reports, and every source (admins only).
+    """
     data = await store.overview(session, days)
     expenses = await expense_store.overview(session, data["period"]["from"])
     totals = data["totals"]
@@ -207,6 +233,9 @@ async def create_source(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Add a usage source. Pull sources need their admin key; an OpenTelemetry source
+    returns its ingest token once. Audited.
+    """
     base = _slug(body.name)
     sid, n = base, 1
     while await session.get(UsageSource, sid) is not None:
@@ -262,6 +291,7 @@ async def update_source(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Change a usage source; secrets left out are kept. Audited."""
     s = await _source(session, source_id)
     cfg = dict(s.config or {})
     if body.name is not None:
@@ -303,6 +333,7 @@ async def update_source(
 async def delete_source(
     source_id: str, session: AsyncSession = Depends(get_session), who: Principal = Depends(require_admin)
 ) -> dict[str, Any]:
+    """Delete a usage source with the usage and expense rows it brought in. Audited."""
     s = await _source(session, source_id)
     await session.execute(delete(UsageRow).where(UsageRow.source_id == source_id))
     await session.execute(delete(ExpenseCharge).where(ExpenseCharge.source_id == source_id))
@@ -319,6 +350,9 @@ async def rotate_token(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Give an OpenTelemetry source a new ingest token, returned once; the old one
+    stops working. Audited.
+    """
     s = await _source(session, source_id)
     if s.kind != "otlp":
         raise HTTPException(400, "Only OpenTelemetry sources have an ingest token.")
@@ -330,6 +364,9 @@ async def rotate_token(
 
 
 async def sync_expenses(session: AsyncSession, s: UsageSource, settings: Settings, days: int) -> tuple[bool, str]:
+    """Read AI charges from an expense system and keep the source's result. A refreshed
+    sign-in token is stored when the system issues one.
+    """
     try:
         res = await expense_pull.pull(s.kind, _read_secret(settings, s), days, (s.config or {}).get("base_url", ""))
         if res.new_secret:
@@ -349,6 +386,9 @@ async def sync_expenses(session: AsyncSession, s: UsageSource, settings: Setting
 
 
 async def sync_source(session: AsyncSession, s: UsageSource, settings: Settings, days: int) -> tuple[bool, str]:
+    """Read usage from a provider organisation (or an expense system) for the last days
+    and keep the source's result. Errors are kept on the source, not raised.
+    """
     if s.kind in EXPENSE_PULL_KINDS:
         return await sync_expenses(session, s, settings, days)
     try:
@@ -374,6 +414,9 @@ async def sync(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Read a provider organisation or expense system now. Audited; 502 with the reason
+    when it fails.
+    """
     s = await _source(session, source_id)
     if s.kind not in PULL_KINDS + EXPENSE_PULL_KINDS:
         raise HTTPException(
@@ -396,6 +439,9 @@ async def import_rows(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Import a CSV export into a CSV or expenses CSV source; only AI charges are kept
+    from expenses. Audited.
+    """
     s = await _source(session, source_id)
     if s.kind == "expenses_csv":
         try:

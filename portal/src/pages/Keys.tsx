@@ -22,6 +22,7 @@ function period(d: string) {
   return PERIODS.find(([v]) => v === d)?.[1].toLowerCase() ?? `per ${d}`;
 }
 
+/** Gateway keys: issue, change, rotate and revoke them, set workspace budgets, and see each key's activity. */
 export default function Keys({ keyRequests = 0, openApprovals }: { keyRequests?: number; openApprovals?: () => void } = {}) {
   const keys = useLoad(() => api.get<{ keys: KeyEntry[]; gateway_error: string; checked_at?: string }>("/api/keys"), [], 20000);
   const aliases = useLoad(() => api.get<{ aliases: AliasEntry[] }>("/api/gateway"));

@@ -8,6 +8,10 @@ const EVENT = "posterra:demo";
 // Platform API behind it. It is always in demo mode and can't leave it.
 export const DEMO_ONLY = import.meta.env.VITE_DEMO_ONLY === "1";
 
+/**
+ * Whether the console is showing demo data: always on the public demo, otherwise when demo mode is
+ * switched on.
+ */
 export function isDemo(): boolean {
   if (DEMO_ONLY) return true;
   try {
@@ -17,6 +21,7 @@ export function isDemo(): boolean {
   }
 }
 
+/** Switch demo mode on or off in this browser and reload. Not possible on the public demo. */
 export function setDemo(on: boolean) {
   if (DEMO_ONLY) return;
   try {
@@ -30,13 +35,16 @@ export function setDemo(on: boolean) {
   window.location.reload();
 }
 
+/** The message when someone tries to change something in demo mode. */
 export const DEMO_BLOCKED = "This is demo data, so changes are turned off. Leave demo mode to make changes.";
 
 // Endpoints that always show this install: who is signed in, and its releases.
 // The public demo has no install behind it, so it answers these too.
 export const DEMO_PASSTHROUGH = DEMO_ONLY ? [] : ["/api/me", "/api/releases"];
 
+/** The message when someone tries to change something on the public demo. */
 export const DEMO_ONLY_BLOCKED = "This is a demo of Posterra with a sample organisation, so nothing here can be changed.";
+/** Why Studio isn't in the public demo. */
 export const STUDIO_DEMO_NOTE = "Posterra Studio, where people build agents, runs in a real install. The demo shows the console only.";
 
 // Who the public demo shows Posterra as. Admins see the console and My
@@ -44,6 +52,7 @@ export const STUDIO_DEMO_NOTE = "Posterra Studio, where people build agents, run
 // sample agents, requests and usage. Kept per browser; ?as=builder or
 // ?as=employee in a link chooses it, and a tour link (?tour) shows the admin.
 export type DemoRole = "admin" | "builder" | "employee";
+/** The people the public demo can show Posterra as. */
 export const DEMO_ROLES: { id: DemoRole; label: string; who: string }[] = [
   { id: "admin", label: "Admin", who: "Alex Morgan, platform admin" },
   { id: "builder", label: "Builder", who: "Priya Shah, builds agents in procurement" },
@@ -73,10 +82,12 @@ function resolveRole(): DemoRole {
 }
 const ROLE = resolveRole();
 
+/** Who the public demo shows Posterra as; admin everywhere else. */
 export function demoRole(): DemoRole {
   return ROLE;
 }
 
+/** Show the public demo as someone else, reloading on the page they would start on. */
 export function setDemoRole(role: DemoRole) {
   if (!DEMO_ONLY) return;
   try {

@@ -3,7 +3,7 @@
 Developers can point the coding agent they already use (Cline, Continue, Cursor, Claude Code or any OpenAI-compatible tool) at Posterra with a key of their own. Developers never create that key themselves: they **request** it, the request goes through your ITSM (ServiceNow), and **only a Posterra platform admin approves it and issues the key**. Their coding then:
 
 - uses only the models the organisation approved, by alias;
-- counts against their own budget, and shows up in **My AI**, **AI usage** and the **AI ledger**;
+- counts against their own budget, and shows up in **My usage & privacy**, **AI usage** and the **AI ledger**;
 - follows the gateway policies, such as blocking secrets or redacting personal data before cloud models;
 - lands in the prompt record, like every other call through Posterra.
 
@@ -11,9 +11,9 @@ The same key also signs them in to the **Connector Hub's MCP server**, so the co
 
 ## For developers
 
-1. Open the console's **My AI** page. In Studio, use the **My AI** link at the top right.
-2. Under **Use Posterra in your coding tools**, click **Request a key**. Say what you'll use it for, pick your tool and the models you need, and optionally the monthly budget you expect. Send it.
-3. Follow the request on My AI. When ServiceNow is set up, it is also a catalog request (or an incident) there, with a link to it.
+1. Open the console and go to **My workspace › Access & requests**. In Studio, the **My agents** link at the top right opens My workspace.
+2. On the **Coding tools** card, click **Connect a coding tool**. Say what you'll use it for, pick your tool and the models you need, and optionally the monthly budget you expect. Send it.
+3. Follow the request on Access & requests. When ServiceNow is set up, it is also a catalog request (or an incident) there, with a link to it.
 4. Once an admin approves it, click **Show my key** within 7 days. Posterra shows the key **once** and then forgets it. Copy it, pick your tool and copy its setup: the snippets already include your key and the gateway address.
 
 | Tool | Models | Organisation tools (MCP) |
@@ -37,8 +37,8 @@ Good to know:
 
 Requests wait on **Governance → Approvals**, under **Coding-tools keys** (the Approvals item in the sidebar counts the ones ready to decide; each ServiceNow ticket links to `/approvals#key-requests`). You never need the LiteLLM admin UI for this. For each one you see who asked, for which tool and why, the models and budget they asked for, their ServiceNow ticket, and any key they already have.
 
-- **Approve and issue key:** choose the models, budget, budget period and how long the key lasts (they start at what the developer asked for, or the defaults below). Posterra issues the key, keeps it encrypted until the developer collects it once on My AI, and closes the ticket with a work note. The key itself never goes into the ticket. A key nobody collects within `collectDays` is revoked.
-- **Don't approve:** say why. The developer sees the note on My AI and the ticket is closed with it.
+- **Approve and issue key:** choose the models, budget, budget period and how long the key lasts (they start at what the developer asked for, or the defaults below). Posterra issues the key, keeps it encrypted until the developer collects it once on Access & requests, and closes the ticket with a work note. The key itself never goes into the ticket. A key nobody collects within `collectDays` is revoked.
+- **Don't approve:** say why. The developer sees the note on Access & requests and the ticket is closed with it.
 - **Approve without waiting…** shows while a catalog request is still waiting for its ServiceNow approval. Give a reason of at least 10 characters (for example, the service desk approved by phone). Posterra issues the key as above, adds *Approved in Posterra before RITM… was approved in ServiceNow. Reason: …* to the ticket's work note, closes the ticket, and records `keys.request_override_itsm` with the reason in the audit log. Use it when ServiceNow is down or slow, not as the normal path.
 - Only platform admins can approve or issue keys. Builders can only request.
 
@@ -46,11 +46,11 @@ Without ServiceNow (ITSM set to *None*), requests wait only for an admin here.
 
 ### Admin console and My workspace
 
-Admins, compliance officers and reviewers switch between two views at the top of the console: **Admin console** (or *Compliance* or *Reviews*, for their role) and **My workspace**. My workspace is exactly what every other user sees: My AI (their own use, coding-tools key and agents), Releases and Docs. The console's pages don't include My AI any more. The browser remembers the last view. Everyone else only has My workspace, with no switch.
+Admins, compliance officers and reviewers switch between two views at the top of the console: **Admin console** (or *Compliance* or *Reviews*, for their role) and **My workspace**. My workspace is exactly what every other user sees: **My agents**, **Access & requests** (coding-tools key and requests), **My usage & privacy**, **Skills** (builders), **Releases** and **Docs**. The admin console's pages don't include them. The browser remembers the last view. Everyone else only has My workspace, with no switch.
 
 ### Changing a key's models and budget
 
-Use **Edit** on the key in the **Keys** table (a user key named *coding tools*). Change its aliases, budget, period, rate limits or expiry and save: the change applies to the same key at the gateway straight away, so the developer doesn't need a new key and doesn't have to set anything up again. My AI shows them the new models and budget. **Block** stops a key at once, at the gateway and on the MCP server; a developer with a blocked key can't request another.
+Use **Edit** on the key in the **Keys** table (a user key named *coding tools*). Change its aliases, budget, period, rate limits or expiry and save: the change applies to the same key at the gateway straight away, so the developer doesn't need a new key and doesn't have to set anything up again. Access & requests shows them the new models and budget. **Block** stops a key at once, at the gateway and on the MCP server; a developer with a blocked key can't request another.
 
 ### ITSM (ServiceNow)
 
@@ -80,7 +80,7 @@ Under `platform.codingTools`:
 
 The ITSM values are the starting point; what an admin saves under **ITSM settings** on Approvals wins. The `dgx-spark` and `personal` profiles point at the mock ServiceNow's *Posterra AI key* item, which approves itself after 30 seconds.
 
-Builders (`loom-builders`) can open the console's My workspace and nothing else: their own My AI page, **Skills**, where they add skills for Posterra Code to be reviewed ([approvals](approvals.md#skills)), Releases and Docs (`platform.selfServiceGroups`).
+Builders (`loom-builders`) can open the console's My workspace and nothing else: their own **My agents**, **Access & requests** and **My usage & privacy** pages, **Skills**, where they add skills for Posterra Code to be reviewed ([approvals](approvals.md#skills)), Releases and Docs (`platform.selfServiceGroups`).
 
 ### Audit
 

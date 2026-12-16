@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 
 const KEY = "posterra.period";
 const EVENT = "posterra:period";
+/** The default reporting period in days. */
 export const DEFAULT_PERIOD = 30;
 
 function read(): number {
@@ -15,6 +16,7 @@ function read(): number {
   }
 }
 
+/** The reporting period shared by Home, AI usage and Compliance, and a setter that updates them all. */
 export function usePeriod(): [number, (days: number) => void] {
   const [days, setDays] = useState(read);
   useEffect(() => {
@@ -34,4 +36,5 @@ export function usePeriod(): [number, (days: number) => void] {
   return [days, set];
 }
 
+/** A period's name, like Last 30 days. */
 export const periodLabel = (days: number) => (days === 365 ? "Last 12 months" : `Last ${days} days`);

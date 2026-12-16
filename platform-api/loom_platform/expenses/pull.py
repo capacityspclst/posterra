@@ -38,7 +38,7 @@ NAMES = {"concur": "SAP Concur", "ramp": "Ramp", "brex": "Brex"}
 
 
 class PullError(RuntimeError):
-    pass
+    """Reading an expense system failed, with a message to show the admin."""
 
 
 def set_transport(transport: httpx.AsyncBaseTransport | None) -> None:
@@ -48,6 +48,10 @@ def set_transport(transport: httpx.AsyncBaseTransport | None) -> None:
 
 
 class Result:
+    """What one pull found: the AI-related charges, how many lines were looked at, and
+    a rotated credential to save if the system issued one.
+    """
+
     def __init__(self) -> None:
         self.charges: list[dict[str, Any]] = []
         self.scanned = 0
@@ -89,6 +93,9 @@ def charge(
 
 
 async def _get(client: httpx.AsyncClient, url: str, system: str, **kw: Any) -> Any:
+    """GET JSON from an expense system, turning network, sign-in and other errors into
+    PullError with a plain message.
+    """
     try:
         r = await client.get(url, timeout=30, **kw)
     except httpx.HTTPError as exc:
@@ -106,6 +113,9 @@ async def _get(client: httpx.AsyncClient, url: str, system: str, **kw: Any) -> A
 
 
 async def _token(client: httpx.AsyncClient, url: str, system: str, **kw: Any) -> dict[str, Any]:
+    """Get an access token from an expense system. Raises PullError if it refuses the
+    credentials.
+    """
     try:
         r = await client.post(url, timeout=30, **kw)
     except httpx.HTTPError as exc:
@@ -120,6 +130,9 @@ async def _token(client: httpx.AsyncClient, url: str, system: str, **kw: Any) ->
 
 # ------------------------------------------------------------------ Concur
 async def _concur(base: str, secret: dict[str, str], start: datetime, client: httpx.AsyncClient) -> Result:
+    """SAP Concur: the expense entries on reports since the start date. If Concur
+    issues a new refresh token, it comes back in new_secret.
+    """
     res = Result()
     tok = await _token(
         client,
@@ -184,6 +197,7 @@ async def _concur(base: str, secret: dict[str, str], start: datetime, client: ht
 
 # ------------------------------------------------------------------ Ramp
 async def _ramp(base: str, secret: dict[str, str], start: datetime, client: httpx.AsyncClient) -> Result:
+    """Ramp: card transactions since the start date."""
     res = Result()
     tok = await _token(
         client,
@@ -231,11 +245,17 @@ async def _ramp(base: str, secret: dict[str, str], start: datetime, client: http
 
 # ------------------------------------------------------------------ Brex
 async def _brex(base: str, secret: dict[str, str], start: datetime, client: httpx.AsyncClient) -> Result:
+    """Brex: card purchases and refunds since the start date, with each card's owner
+    looked up once.
+    """
     res = Result()
     headers = {"Authorization": f"Bearer {secret.get('token', '')}", "Accept": "application/json"}
     owners: dict[str, tuple[str, str]] = {}
 
     async def owner_of(card_id: str) -> tuple[str, str]:
+        """The email and name of a card's owner, cached per card. Empty if Brex won't
+        say.
+        """
         if card_id in owners:
             return owners[card_id]
         email = name = ""
@@ -290,6 +310,9 @@ PULLERS = {"concur": _concur, "ramp": _ramp, "brex": _brex}
 
 
 async def pull(kind: str, secret: dict[str, str], days: int, base_url: str = "") -> Result:
+    """Read the last `days` days of charges from one expense system: concur, ramp or
+    brex.
+    """
     if kind not in PULLERS:
         raise PullError(f"Posterra can't read {kind}.")
     base = (base_url or DEFAULT_URLS[kind]).rstrip("/")

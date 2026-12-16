@@ -5,6 +5,7 @@ import { execFile } from "node:child_process";
 import { promises as fs } from "node:fs";
 import * as path from "node:path";
 
+/** Folders the agent never lists or searches: version control, dependencies and build output. */
 export const SKIP_DIRS = new Set([
   ".git",
   "node_modules",
@@ -24,6 +25,7 @@ export const SKIP_DIRS = new Set([
   "coverage",
 ]);
 
+/** A path the agent gave, resolved against the workspace. */
 export interface Resolved {
   abs: string;
   /** The path relative to the workspace, with forward slashes, or the absolute path if outside. */
@@ -31,6 +33,7 @@ export interface Resolved {
   outside: boolean;
 }
 
+/** Resolve a path against the workspace, and say whether it is outside it. */
 export function resolvePath(root: string, p: string): Resolved {
   const raw = (p || "").trim().replace(/^["']|["']$/g, "");
   const abs = path.resolve(root || process.cwd(), raw || ".");
@@ -105,6 +108,7 @@ export async function listFiles(root: string, dir = ".", recursive = true, limit
   return { files: files.slice(0, limit), truncated: files.length > limit };
 }
 
+/** Whether a file or folder exists. */
 export async function exists(p: string): Promise<boolean> {
   try {
     await fs.access(p);
@@ -114,6 +118,7 @@ export async function exists(p: string): Promise<boolean> {
   }
 }
 
+/** A file's text, or null when it doesn't exist. */
 export async function readText(abs: string): Promise<string | null> {
   try {
     return await fs.readFile(abs, "utf8");
@@ -129,9 +134,15 @@ function looksBinary(buf: Buffer): boolean {
   return false;
 }
 
+/** The most lines read_file returns at once. */
 export const READ_LIMIT_LINES = 2000;
+/** The most bytes read_file returns at once. */
 export const READ_LIMIT_BYTES = 400_000;
 
+/**
+ * A file's text for the model: a range of lines, cut at the limits, with a note saying how to read the
+ * rest. Binary files are described, not shown.
+ */
 export async function readForModel(abs: string, start?: number, end?: number): Promise<string> {
   const stat = await fs.stat(abs);
   if (stat.isDirectory()) throw new Error("That's a folder. Use list_files to see what's in it.");
@@ -181,12 +192,17 @@ export function globToRegExp(glob: string): RegExp {
   return glob.includes("/") ? new RegExp(`^${re}$`) : new RegExp(`(^|/)${re}$`);
 }
 
+/** One line that matched a search. */
 export interface SearchHit {
   file: string;
   line: number;
   text: string;
 }
 
+/**
+ * Search the workspace's text files for a regular expression (case ignored), optionally only files
+ * matching a glob. Files over 1 MB are skipped.
+ */
 export async function searchFiles(
   root: string,
   dir: string,
@@ -228,6 +244,7 @@ export async function searchFiles(
   return { hits, truncated: false, filesSearched: searched };
 }
 
+/** One search-and-replace edit. */
 export interface Edit {
   search: string;
   replace: string;

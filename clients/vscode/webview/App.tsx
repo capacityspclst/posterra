@@ -21,6 +21,7 @@ const LEVEL_TEXT: Record<BudgetView["level"], string> = {
   over: "Budget used up",
 };
 
+/** The spend badge: budget used and this task's cost, with details on click. */
 export function SpendBadge({ budget, taskCost, personal = false }: { budget: BudgetView; taskCost: number | null; personal?: boolean }) {
   const [open, setOpen] = useState(false);
   const pct = budget.percent === null ? null : Math.min(100, budget.percent);
@@ -161,11 +162,11 @@ function Welcome({ state }: { state: PanelState }) {
       <p className="muted small">
         {state.locked ? (
           <>
-            You need your organisation's gateway address and a coding-tools key. Request the key on <strong>My AI</strong> in Posterra.
+            You need your organisation's gateway address and a coding-tools key. Request the key in Posterra under <strong>My workspace › Access &amp; requests</strong>.
           </>
         ) : (
           <>
-            For your organisation's Posterra, you need its gateway address and a coding-tools key from <strong>My AI</strong>. A key of your own
+            For your organisation's Posterra, you need its gateway address and a coding-tools key from <strong>My workspace › Access &amp; requests</strong>. A key of your own
             stays in VS Code's secret storage and goes only to its provider.
           </>
         )}
@@ -672,6 +673,7 @@ interface PickedDraft {
   picked: Picked | null;
 }
 
+/** The agent panel. */
 export function App({ state }: { state: PanelState | null }) {
   const [picked, setPickedState] = useState<Picked | null>(() => saved<PickedDraft>().picked ?? null);
   const setPicked = (p: Picked | null) => {

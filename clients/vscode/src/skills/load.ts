@@ -17,6 +17,7 @@ const MAX_SKILLS_PER_FOLDER = 100;
 const MAX_SKILL_MD = 100_000;
 const MAX_BODY = 40_000;
 
+/** A folder skills are loaded from, and whose they are. */
 export interface SkillFolder {
   source: SkillSource;
   dir: string;
@@ -24,6 +25,7 @@ export interface SkillFolder {
   lenient?: boolean;
 }
 
+/** A skill found and checked, with its Posterra settings. */
 export interface Skill {
   name: string;
   description: string;
@@ -46,6 +48,7 @@ export interface ActiveSkill {
   body: string;
 }
 
+/** How each skill source is named in messages. */
 export const SOURCE_LABEL: Record<SkillSource, string> = {
   organisation: "your organisation",
   repository: "this project",
@@ -138,6 +141,7 @@ export async function loadSkills(folders: readonly SkillFolder[]): Promise<{ ski
   return { skills: [...byName.values()], problems };
 }
 
+/** A skill as the panel's card shows it, without its instructions. */
 export function toCard(s: Skill, matched: boolean): SkillCard {
   return {
     name: s.name,

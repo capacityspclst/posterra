@@ -1,5 +1,6 @@
 // Approvals: agents waiting for a reviewer before they are first published,
-// and (for platform admins) developers' requests for a coding-tools key.
+// developers' requests for a coding-tools key (for platform admins), and
+// skills waiting for review (for those who review skills).
 // Reviewers see what the builder sent (description and components) and what
 // publishing would give it (models and budget), then approve or say what to
 // change. Admins turn the requirement on or off here.
@@ -15,6 +16,7 @@ const DECISION: Record<string, { label: string; tone: "ok" | "bad" | "info" | "m
   rejected: { label: "Not approved", tone: "bad" },
 };
 
+/** The Approvals page: agents waiting to publish, key requests and skills waiting for review. */
 export default function Approvals({ isAdmin = false, onChange }: { isAdmin?: boolean; onChange?: () => void }) {
   const q = useLoad(() => api.get<ReviewQueue>("/api/agents/reviews"));
   const [busy, setBusy] = useState(false);

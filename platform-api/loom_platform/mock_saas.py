@@ -59,6 +59,9 @@ DOMAIN = "acme.example"
 
 
 def _graph_users() -> dict[str, dict[str, Any]]:
+    """The sample people as Microsoft Graph user objects, keyed by id, with each
+    manager kept in a private _manager field.
+    """
     out = {}
     for uid, name, upn, title, dept, mgr, _ in PEOPLE:
         out[uid] = {
@@ -111,6 +114,10 @@ SIGN_INS = [
 
 
 def _initial() -> dict[str, Any]:
+    """The mock's starting data for every system: Entra ID (users, groups, apps,
+    grants, sign-ins), ServiceNow tables, Workday and Salesforce records, and the
+    MCP status board. /_reset puts it back.
+    """
     return {
         "service_principals": {
             sid: {
@@ -293,6 +300,7 @@ def _initial() -> dict[str, Any]:
 
 
 def _inc(n: int, short: str, desc: str, urgency: str, caller: str, state: str) -> dict[str, Any]:
+    """A sample ServiceNow incident row."""
     return {
         "sys_id": f"inc{n}",
         "number": f"INC00{n}",
@@ -317,6 +325,7 @@ DB: dict[str, Any] = _initial()
 
 @app.post("/_reset")
 async def reset() -> dict[str, str]:
+    """Put every mock system back to its starting data (tests call this between runs)."""
     global DB
     DB = _initial()
     return {"status": "reset"}
@@ -324,17 +333,22 @@ async def reset() -> dict[str, str]:
 
 @app.get("/healthz")
 async def healthz() -> dict[str, str]:
+    """Liveness check for the mock's pod."""
     return {"status": "ok"}
 
 
 # ------------------------------------------------------------------ auth
 def _issue(service: str) -> dict[str, Any]:
+    """Issue a one-hour bearer token for one mock service."""
     token = f"mock-{service}-{secrets.token_hex(12)}"
     _tokens[token] = (service, time.time() + 3600)
     return {"access_token": token, "token_type": "Bearer", "expires_in": 3600}
 
 
 def _client_ok(client_id: str, client_secret: str, authorization: str) -> bool:
+    """Whether the OAuth client id and secret are the mock's, given in the form or as
+    HTTP Basic.
+    """
     if authorization.lower().startswith("basic "):
         try:
             cid, _, sec = base64.b64decode(authorization[6:]).decode().partition(":")
@@ -345,6 +359,9 @@ def _client_ok(client_id: str, client_secret: str, authorization: str) -> bool:
 
 
 def _require(service: str, authorization: str, allow_basic: bool = False) -> None:
+    """Refuse the call (401) unless it carries a live token for this service, or, where
+    the real service allows it, the mock's Basic user and password.
+    """
     if allow_basic and authorization.lower().startswith("basic "):
         try:
             user, _, pw = base64.b64decode(authorization[6:]).decode().partition(":")
@@ -361,6 +378,9 @@ def _require(service: str, authorization: str, allow_basic: bool = False) -> Non
 
 @app.exception_handler(HTTPException)
 async def errors(request: Request, exc: HTTPException) -> JSONResponse:
+    """Shape errors the way each real system does (Graph, ServiceNow, Workday,
+    Salesforce), so connector error handling is tested against realistic bodies.
+    """
     path = request.url.path
     if path.startswith("/graph"):
         body: Any = {"error": {"code": "Request_Failed", "message": exc.detail}}
@@ -382,6 +402,9 @@ def _token_endpoint(
     refresh_token: str = "",
     extra: dict[str, Any] | None = None,
 ) -> JSONResponse:
+    """An OAuth token endpoint: client credentials, or a refresh token where the
+    service supports it, for the named mock service.
+    """
     if not _client_ok(client_id, client_secret, authorization):
         return JSONResponse(
             {"error": "invalid_client", "error_description": "Unknown client or wrong secret."}, status_code=401
@@ -405,12 +428,16 @@ async def entra_token(
     scope: str = Form(""),
     authorization: str = Header(default=""),
 ) -> JSONResponse:
+    """Entra ID's token endpoint. Only the Microsoft Graph .default scope is accepted."""
     if scope != "https://graph.microsoft.com/.default":
         return JSONResponse({"error": "invalid_scope"}, status_code=400)
     return _token_endpoint("graph", grant_type, client_id, client_secret, authorization)
 
 
 def _public(obj: dict[str, Any], select: str = "") -> dict[str, Any]:
+    """An object without its private _fields, cut down to the $select fields (plus id)
+    when asked.
+    """
     out = {k: v for k, v in obj.items() if not k.startswith("_")}
     if select:
         fields = set(select.split(",")) | {"id"}
@@ -419,6 +446,7 @@ def _public(obj: dict[str, Any], select: str = "") -> dict[str, Any]:
 
 
 def _find_user(ref: str) -> dict[str, Any]:
+    """A Graph user by id, user principal name or mail, or Graph's 404."""
     for u in DB["users"].values():
         if ref in (u["id"], u["userPrincipalName"], u["mail"]):
             return u
@@ -428,6 +456,7 @@ def _find_user(ref: str) -> dict[str, Any]:
 
 
 def _graph_search(items: list[dict[str, Any]], search: str) -> list[dict[str, Any]]:
+    """Filter by Graph $search terms ("field:text"); with no terms, everything."""
     terms = [t.split(":", 1)[1].lower() for t in re.findall(r'"([^"]+)"', search) if ":" in t]
     if not terms:
         return items
@@ -435,6 +464,9 @@ def _graph_search(items: list[dict[str, Any]], search: str) -> list[dict[str, An
 
 
 def _page(items: list[dict[str, Any]], request: Request) -> dict[str, Any]:
+    """A Graph list response with $search, $top, $select and $count. Like real Graph,
+    $search needs the ConsistencyLevel: eventual header.
+    """
     q = request.query_params
     if q.get("$search") and request.headers.get("consistencylevel", "").lower() != "eventual":
         raise HTTPException(400, "Request with $search query parameter only works with ConsistencyLevel eventual.")
@@ -451,18 +483,21 @@ def _page(items: list[dict[str, Any]], request: Request) -> dict[str, Any]:
 
 @app.get("/graph/v1.0/users")
 async def g_users(request: Request, authorization: str = Header(default="")) -> dict[str, Any]:
+    """Graph: list users."""
     _require("graph", authorization)
     return _page(list(DB["users"].values()), request)
 
 
 @app.get("/graph/v1.0/users/{ref}")
 async def g_user(ref: str, request: Request, authorization: str = Header(default="")) -> dict[str, Any]:
+    """Graph: one user by id, UPN or mail."""
     _require("graph", authorization)
     return _public(_find_user(ref), request.query_params.get("$select", ""))
 
 
 @app.get("/graph/v1.0/users/{ref}/manager")
 async def g_manager(ref: str, request: Request, authorization: str = Header(default="")) -> dict[str, Any]:
+    """Graph: a user's manager, or 404 when they have none."""
     _require("graph", authorization)
     mgr = _find_user(ref).get("_manager")
     if not mgr:
@@ -472,6 +507,7 @@ async def g_manager(ref: str, request: Request, authorization: str = Header(defa
 
 @app.get("/graph/v1.0/users/{ref}/directReports")
 async def g_reports(ref: str, request: Request, authorization: str = Header(default="")) -> dict[str, Any]:
+    """Graph: a user's direct reports."""
     _require("graph", authorization)
     uid = _find_user(ref)["id"]
     return _page([u for u in DB["users"].values() if u.get("_manager") == uid], request)
@@ -479,6 +515,7 @@ async def g_reports(ref: str, request: Request, authorization: str = Header(defa
 
 @app.get("/graph/v1.0/users/{ref}/memberOf")
 async def g_member_of(ref: str, request: Request, authorization: str = Header(default="")) -> dict[str, Any]:
+    """Graph: the groups a user is a member of."""
     _require("graph", authorization)
     uid = _find_user(ref)["id"]
     groups = [{"@odata.type": "#microsoft.graph.group", **g} for g in DB["groups"].values() if uid in g["_members"]]
@@ -487,11 +524,13 @@ async def g_member_of(ref: str, request: Request, authorization: str = Header(de
 
 @app.get("/graph/v1.0/groups")
 async def g_groups(request: Request, authorization: str = Header(default="")) -> dict[str, Any]:
+    """Graph: list groups."""
     _require("graph", authorization)
     return _page(list(DB["groups"].values()), request)
 
 
 def _group(gid: str) -> dict[str, Any]:
+    """A Graph group by id, or Graph's 404."""
     g = DB["groups"].get(gid)
     if not g:
         raise HTTPException(404, f"Resource '{gid}' does not exist.")
@@ -500,12 +539,14 @@ def _group(gid: str) -> dict[str, Any]:
 
 @app.get("/graph/v1.0/groups/{gid}/members")
 async def g_members(gid: str, request: Request, authorization: str = Header(default="")) -> dict[str, Any]:
+    """Graph: a group's members."""
     _require("graph", authorization)
     return _page([DB["users"][m] for m in _group(gid)["_members"]], request)
 
 
 @app.post("/graph/v1.0/groups/{gid}/members/$ref", status_code=204)
 async def g_add_member(gid: str, request: Request, authorization: str = Header(default="")) -> Response:
+    """Graph: add a user to a group (the user is named by an @odata.id reference)."""
     _require("graph", authorization)
     ref = (await request.json()).get("@odata.id", "")
     uid = ref.rstrip("/").rsplit("/", 1)[-1]
@@ -521,6 +562,7 @@ async def g_add_member(gid: str, request: Request, authorization: str = Header(d
 
 @app.delete("/graph/v1.0/groups/{gid}/members/{uid}/$ref", status_code=204)
 async def g_remove_member(gid: str, uid: str, authorization: str = Header(default="")) -> Response:
+    """Graph: remove a user from a group."""
     _require("graph", authorization)
     g = _group(gid)
     if uid not in g["_members"]:
@@ -542,6 +584,9 @@ def _paged(items: list[dict[str, Any]], request: Request, size: int) -> dict[str
 
 @app.get("/graph/v1.0/servicePrincipals")
 async def g_service_principals(request: Request, authorization: str = Header(default="")) -> dict[str, Any]:
+    """Graph: enterprise apps (service principals), in pages of four so connector
+    paging is exercised.
+    """
     _require("graph", authorization)
     items = [_public(sp, request.query_params.get("$select", "")) for sp in DB["service_principals"].values()]
     return _paged(items, request, 4)  # small pages so paging is exercised
@@ -549,6 +594,9 @@ async def g_service_principals(request: Request, authorization: str = Header(def
 
 @app.patch("/graph/v1.0/servicePrincipals/{sid}", status_code=204)
 async def g_update_service_principal(sid: str, request: Request, authorization: str = Header(default="")) -> Response:
+    """Graph: change an enterprise app, for example to turn sign-in off when the AI
+    estate blocks it.
+    """
     _require("graph", authorization)
     sp = DB["service_principals"].get(sid)
     if sp is None:
@@ -561,12 +609,18 @@ async def g_update_service_principal(sid: str, request: Request, authorization: 
 
 @app.get("/graph/v1.0/oauth2PermissionGrants")
 async def g_grants(request: Request, authorization: str = Header(default="")) -> dict[str, Any]:
+    """Graph: delegated permission grants, which the AI estate reads to find AI apps
+    people consented to.
+    """
     _require("graph", authorization)
     return _paged(list(DB["grants"]), request, 100)
 
 
 @app.get("/graph/v1.0/auditLogs/signIns")
 async def g_sign_ins(request: Request, authorization: str = Header(default="")) -> dict[str, Any]:
+    """Graph: sign-in logs, or 403 when the mock is set to act like a tenant without
+    Entra ID P1/P2 or AuditLog.Read.All.
+    """
     _require("graph", authorization)
     if DB.get("deny_sign_ins"):  # tenants without Entra ID P1/P2 or AuditLog.Read.All
         raise HTTPException(403, "Insufficient privileges to complete the operation.")
@@ -606,10 +660,14 @@ async def sn_token(
     client_secret: str = Form(""),
     authorization: str = Header(default=""),
 ) -> JSONResponse:
+    """ServiceNow's OAuth token endpoint."""
     return _token_endpoint("servicenow", grant_type, client_id, client_secret, authorization)
 
 
 def _sn_cond(row: dict[str, Any], cond: str) -> bool:
+    """Whether a row matches one ServiceNow encoded-query condition (field=value or
+    fieldLIKEtext). caller_id matches on the user name before any @domain.
+    """
     if "LIKE" in cond:
         f, v = cond.split("LIKE", 1)
         return v.lower() in str(row.get(f, "")).lower()
@@ -627,6 +685,9 @@ def _sn_cond(row: dict[str, Any], cond: str) -> bool:
 
 @app.get("/servicenow/api/now/table/{table}")
 async def sn_list(table: str, request: Request, authorization: str = Header(default="")) -> dict[str, Any]:
+    """ServiceNow Table API: list rows of a table with sysparm_query, sysparm_limit and
+    sysparm_fields.
+    """
     _require("servicenow", authorization, allow_basic=True)
     if table not in DB:
         raise HTTPException(400, f"Invalid table {table}")
@@ -662,6 +723,7 @@ def _sn_match(row: dict[str, Any], query: str) -> bool:
 
 @app.post("/servicenow/api/now/table/{table}", status_code=201)
 async def sn_create(table: str, request: Request, authorization: str = Header(default="")) -> dict[str, Any]:
+    """ServiceNow Table API: create a row. The mock only creates incidents."""
     _require("servicenow", authorization, allow_basic=True)
     if table != "incident":
         raise HTTPException(403, "The mock only creates incidents.")
@@ -687,6 +749,7 @@ async def sn_create(table: str, request: Request, authorization: str = Header(de
 async def sn_update(
     table: str, sys_id: str, request: Request, authorization: str = Header(default="")
 ) -> dict[str, Any]:
+    """ServiceNow Table API: update a row; work notes are appended, as in ServiceNow."""
     _require("servicenow", authorization, allow_basic=True)
     row = next((r for r in DB.get(table, []) if r["sys_id"] == sys_id), None)
     if row is None:
@@ -714,6 +777,9 @@ SN_APPROVE_AFTER = 30.0
 
 
 def _sn_approve(row: dict[str, Any]) -> None:
+    """Approve a catalog request item once its simulated approval time has passed
+    (SN_APPROVE_AFTER seconds after ordering).
+    """
     at = row.get("_approve_at")
     if at and time.time() >= at and row.get("approval") == "requested":
         row["approval"], row["stage"], row["state"] = "approved", "fulfillment", "2"
@@ -721,6 +787,10 @@ def _sn_approve(row: dict[str, Any]) -> None:
 
 @app.post("/servicenow/api/sn_sc/servicecatalog/items/{item}/order_now")
 async def sn_order(item: str, request: Request, authorization: str = Header(default="")) -> dict[str, Any]:
+    """ServiceNow Service Catalog: order an item. Creates a request and a requested
+    item waiting for approval, which approves itself after SN_APPROVE_AFTER seconds
+    when that is set, as Posterra's key requests expect.
+    """
     _require("servicenow", authorization, allow_basic=True)
     if item not in CATALOG:
         raise HTTPException(404, f"Catalog item {item} not found")
@@ -770,15 +840,18 @@ async def wd_token(
     refresh_token: str = Form(""),
     authorization: str = Header(default=""),
 ) -> JSONResponse:
+    """Workday's OAuth token endpoint (client credentials or refresh token)."""
     return _token_endpoint("workday", grant_type, client_id, client_secret, authorization, refresh_token)
 
 
 def _wd_tenant(tenant: str) -> None:
+    """404 unless the tenant is the sample tenant, acme."""
     if tenant != "acme":
         raise HTTPException(404, f"Tenant {tenant} not found")
 
 
 def _worker(p: tuple[Any, ...]) -> dict[str, Any]:
+    """A sample person as a Workday worker, with their manager."""
     uid, name, upn, title, dept, mgr, wid = p
     mgr_p = next((x for x in PEOPLE if x[0] == mgr), None)
     return {
@@ -797,6 +870,7 @@ def _worker(p: tuple[Any, ...]) -> dict[str, Any]:
 
 @app.get("/workday/ccx/api/v1/{tenant}/workers")
 async def wd_workers(tenant: str, request: Request, authorization: str = Header(default="")) -> dict[str, Any]:
+    """Workday: list workers, optionally filtered by a search text."""
     _require("workday", authorization, allow_basic=True)
     _wd_tenant(tenant)
     q = (request.query_params.get("search") or "").lower()
@@ -807,6 +881,7 @@ async def wd_workers(tenant: str, request: Request, authorization: str = Header(
 
 @app.get("/workday/ccx/api/v1/{tenant}/workers/{wid}")
 async def wd_worker(tenant: str, wid: str, authorization: str = Header(default="")) -> dict[str, Any]:
+    """Workday: one worker by id."""
     _require("workday", authorization, allow_basic=True)
     _wd_tenant(tenant)
     p = next((x for x in PEOPLE if x[6] == wid), None)
@@ -817,6 +892,7 @@ async def wd_worker(tenant: str, wid: str, authorization: str = Header(default="
 
 @app.get("/workday/ccx/api/absenceManagement/v1/{tenant}/balances")
 async def wd_balances(tenant: str, worker: str, authorization: str = Header(default="")) -> dict[str, Any]:
+    """Workday absence management: a worker's time-off balances."""
     _require("workday", authorization, allow_basic=True)
     _wd_tenant(tenant)
     if not any(x[6] == worker for x in PEOPLE):
@@ -845,6 +921,7 @@ async def wd_balances(tenant: str, worker: str, authorization: str = Header(defa
 async def wd_report(
     tenant: str, owner: str, report: str, request: Request, authorization: str = Header(default="")
 ) -> dict[str, Any]:
+    """Workday: a custom report (RaaS). The mock has one, Headcount_by_Org."""
     _require("workday", authorization, allow_basic=True)
     _wd_tenant(tenant)
     if report != "Headcount_by_Org":
@@ -866,6 +943,9 @@ async def sf_token(
     client_secret: str = Form(""),
     authorization: str = Header(default=""),
 ) -> JSONResponse:
+    """Salesforce's OAuth token endpoint; the token response names the mock as the
+    instance URL.
+    """
     instance = str(request.base_url).rstrip("/") + "/salesforce"
     return _token_endpoint(
         "salesforce",
@@ -886,6 +966,7 @@ COND = re.compile(r"(\w+)\s*(=|LIKE)\s*'([^']*)'", re.IGNORECASE)
 
 
 def _sf_obj(name: str) -> list[dict[str, Any]]:
+    """The sample records of one Salesforce object type, matched case-insensitively."""
     for k, v in DB["sf"].items():
         if k.lower() == name.lower():
             return v
@@ -893,12 +974,18 @@ def _sf_obj(name: str) -> list[dict[str, Any]]:
 
 
 def _sf_attr(obj: str, row: dict[str, Any], request: Request) -> dict[str, Any]:
+    """A Salesforce record with its attributes block (type and URL), as the REST API
+    returns it.
+    """
     v = request.path_params.get("v", "v62.0")
     return {"attributes": {"type": obj, "url": f"/services/data/{v}/sobjects/{obj}/{row['Id']}"}, **row}
 
 
 @app.get("/salesforce/services/data/{v}/query")
 async def sf_query(v: str, q: str, request: Request, authorization: str = Header(default="")) -> dict[str, Any]:
+    """Salesforce: a simple SOQL query: SELECT fields FROM object, with an
+    optional WHERE and LIMIT; ORDER BY is accepted and ignored.
+    """
     _require("salesforce", authorization)
     m = SOQL.match(q)
     if not m:
@@ -920,6 +1007,7 @@ async def sf_query(v: str, q: str, request: Request, authorization: str = Header
 
 @app.get("/salesforce/services/data/{v}/parameterizedSearch")
 async def sf_search(v: str, request: Request, authorization: str = Header(default="")) -> dict[str, Any]:
+    """Salesforce: parameterized search across the given objects' text fields."""
     _require("salesforce", authorization)
     text = (request.query_params.get("q") or "").lower()
     objs = request.query_params.getlist("sobject") or list(DB["sf"])
@@ -933,6 +1021,7 @@ async def sf_search(v: str, request: Request, authorization: str = Header(defaul
 
 @app.get("/salesforce/services/data/{v}/limits")
 async def sf_limits(v: str, authorization: str = Header(default="")) -> dict[str, Any]:
+    """Salesforce: API limits, which the connector's test uses as a cheap call."""
     _require("salesforce", authorization)
     return {"DailyApiRequests": {"Max": 100000, "Remaining": 99950}}
 
@@ -941,6 +1030,7 @@ async def sf_limits(v: str, authorization: str = Header(default="")) -> dict[str
 async def sf_get(
     v: str, obj: str, rid: str, request: Request, authorization: str = Header(default="")
 ) -> dict[str, Any]:
+    """Salesforce: one record by id."""
     _require("salesforce", authorization)
     row = next((r for r in _sf_obj(obj) if r["Id"] == rid), None)
     if row is None:
@@ -950,6 +1040,7 @@ async def sf_get(
 
 @app.post("/salesforce/services/data/{v}/sobjects/{obj}", status_code=201)
 async def sf_create(v: str, obj: str, request: Request, authorization: str = Header(default="")) -> dict[str, Any]:
+    """Salesforce: create a record with an id in the object's usual prefix."""
     _require("salesforce", authorization)
     rows = _sf_obj(obj)
     prefix = {"account": "001", "contact": "003", "opportunity": "006", "case": "500", "lead": "00Q"}.get(
@@ -962,6 +1053,7 @@ async def sf_create(v: str, obj: str, request: Request, authorization: str = Hea
 
 @app.patch("/salesforce/services/data/{v}/sobjects/{obj}/{rid}", status_code=204)
 async def sf_update(v: str, obj: str, rid: str, request: Request, authorization: str = Header(default="")) -> Response:
+    """Salesforce: update a record's fields."""
     _require("salesforce", authorization)
     row = next((r for r in _sf_obj(obj) if r["Id"] == rid), None)
     if row is None:
@@ -998,6 +1090,10 @@ MCP_TOOLS = [
 
 @app.post("/mcp")
 async def mcp(request: Request, authorization: str = Header(default="")) -> Response:
+    """A small MCP server (Streamable HTTP, JSON-RPC) with two status tools. It answers
+    initialize as an SSE stream and needs the session id afterwards, as many real
+    servers do.
+    """
     if authorization != f"Bearer {MCP_TOKEN}":
         return JSONResponse({"error": "unauthorized"}, status_code=401)
     msg = await request.json()

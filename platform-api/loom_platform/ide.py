@@ -52,6 +52,10 @@ _deployments: dict[str, Any] = {"at": 0.0, "rows": []}
 
 # ------------------------------------------------------------------ settings
 def default_settings() -> dict[str, Any]:
+    """Coding agents settings before an admin changes anything: no rules, no alias
+    chosen for any role (the conventional ones apply), fail open, no guidance level,
+    and every skill source allowed.
+    """
     return {
         "rules": "",
         "defaults": {r: "" for r in ROLES},
@@ -64,6 +68,9 @@ def default_settings() -> dict[str, Any]:
 
 
 async def get_settings_row(session: AsyncSession) -> dict[str, Any]:
+    """The saved coding agents settings over the defaults; unreadable or unknown values
+    fall back to the defaults.
+    """
     out = default_settings()
     row = await session.get(Setting, SETTINGS_KEY)
     if row and row.value:
@@ -100,6 +107,7 @@ def level_for(levels: dict[str, Any], groups: frozenset[str] | set[str] | list[s
 
 
 async def key_level(session: AsyncSession, k: ApiKey) -> str | None:
+    """The guidance level for a coding-tools key, from its groups."""
     return level_for((await get_settings_row(session))["levels"], k.groups or [])
 
 
@@ -128,6 +136,10 @@ _UNSAFE = re.compile(r"[;&|<>`\n\r]|\$\(|\$\{")
 
 
 def is_safe_command(command: str) -> bool:
+    """True for a command on the safe list (git status, diff, log and other read-only
+    commands) with no shell operators in it: no ; & | < > backticks, $( or ${, and
+    no line breaks.
+    """
     c = command.strip()
     if not c or _UNSAFE.search(c):
         return False
@@ -158,6 +170,7 @@ def level_denies(level: str | None, kind: str, command: str, auto: bool | None) 
 
 
 async def save_settings(session: AsyncSession, value: dict[str, Any]) -> None:
+    """Save the coding agents settings."""
     row = await session.get(Setting, SETTINGS_KEY) or Setting(key=SETTINGS_KEY)
     row.value = json.dumps(value)
     session.add(row)
@@ -179,6 +192,7 @@ def role_defaults(chat_aliases: list[str], chosen: dict[str, str]) -> dict[str, 
 
 # ------------------------------------------------------------------ capabilities
 def reset_cache() -> None:
+    """Forget the cached gateway deployments (tests, and after model changes)."""
     _deployments.update(at=0.0, rows=[])
 
 
@@ -196,6 +210,7 @@ async def gateway_deployments() -> list[dict[str, Any]]:
 
 
 def _per_mtok(v: Any) -> float | None:
+    """A price per token as a price per million tokens."""
     try:
         return None if v is None else round(float(v) * 1e6, 4)
     except (TypeError, ValueError):
@@ -203,6 +218,7 @@ def _per_mtok(v: Any) -> float | None:
 
 
 def _int(v: Any) -> int | None:
+    """A positive int, or None."""
     try:
         return int(v) if v not in (None, "") and int(v) > 0 else None
     except (TypeError, ValueError):
@@ -210,10 +226,14 @@ def _int(v: Any) -> int | None:
 
 
 def _flag(v: Any) -> bool | None:
+    """A bool, or None when it isn't one."""
     return v if isinstance(v, bool) else None
 
 
 def from_deployment(d: dict[str, Any]) -> dict[str, Any]:
+    """What the gateway knows about a deployment's model: context window, output limit,
+    tool calling, vision and prices.
+    """
     info = d.get("model_info") or {}
     params = d.get("litellm_params") or {}
     return {
@@ -255,6 +275,7 @@ def merge(parts: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def alias_extras(a: Alias) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """An alias's capability overrides and its last agent check."""
     caps = a.capabilities or {}
     return dict(caps.get("set") or {}), caps.get("agent_check")
 
@@ -298,6 +319,8 @@ async def capabilities(session: AsyncSession, names: list[str]) -> dict[str, dic
 # ------------------------------------------------------------------ callers
 @dataclass(frozen=True)
 class Client:
+    """The coding agent calling the API, from its User-Agent: name and version."""
+
     name: str
     version: str
 
@@ -327,16 +350,22 @@ async def coding_key(session: AsyncSession, key: str) -> ApiKey | None:
 def key_problem(k: ApiKey | None) -> tuple[int, str] | None:
     """Why this key can't be used, as (HTTP status, message), or None."""
     if k is None:
-        return 401, "That isn't a Posterra coding-tools key. Request one on My AI."
+        return 401, (
+            "That isn't a Posterra coding-tools key. Request one in Posterra under My workspace, Access & requests."
+        )
     if k.status == "blocked":
         return 403, "Your coding-tools key is switched off. Ask a platform admin about it."
     exp = aware(k.expires_at)
     if k.status != "active" or (exp and exp <= now()):
-        return 401, "Your coding-tools key has expired or was revoked. Request a new one on My AI."
+        return 401, (
+            "Your coding-tools key has expired or was revoked. "
+            "Request a new one in Posterra under My workspace, Access & requests."
+        )
     return None
 
 
 def lineage(k: ApiKey) -> str:
+    """The id that stays the same across a key's rotations."""
     return k.lineage_id or k.id
 
 
@@ -371,6 +400,7 @@ PROBE_TIME = "14:05"
 
 
 def _message(body: dict[str, Any]) -> dict[str, Any]:
+    """The first choice's message from a chat completion."""
     return ((body.get("choices") or [{}])[0] or {}).get("message") or {}
 
 
@@ -388,6 +418,7 @@ async def agent_check(alias: str) -> dict[str, Any]:
     started = time.monotonic()
 
     def done(ok: bool) -> dict[str, Any]:
+        """The check's result with its steps and how long it took."""
         return {
             "ok": ok,
             "at": now().isoformat(),

@@ -13,10 +13,16 @@ NONE = "No connections available"
 
 
 def _label(c: dict[str, Any]) -> str:
+    """How a connection appears in the picker: its name and id."""
     return f"{c['name']} · {c['id']}"
 
 
 class LoomConnectorComponent(Component):
+    """A Studio component for a business system connection an admin approved for this
+    agent. In Tool Mode each allowed action becomes a tool; otherwise it runs one
+    action with JSON arguments.
+    """
+
     display_name = "Posterra Connector"
     description = (
         "Use a business system your admin connected, such as Entra ID, ServiceNow, Workday or Salesforce. "
@@ -61,12 +67,14 @@ class LoomConnectorComponent(Component):
 
     # ------------------------------------------------------------ helpers
     def _loom_connections(self) -> list[dict[str, Any]]:
+        """The connections this agent may use, with their allowed actions."""
         try:
             return connections(flow_id_of(self))
         except LoomError as exc:
             raise ValueError(str(exc)) from exc
 
     def _loom_selected(self) -> dict[str, Any]:
+        """The connection picked, if this agent may still use it."""
         choice = (self.connection or "").strip()
         if not choice or choice == NONE:
             raise ValueError("Pick a connection. If the list is empty, ask your admin to approve one for this agent.")
@@ -77,6 +85,7 @@ class LoomConnectorComponent(Component):
         raise ValueError(f"{choice} isn't available to this agent any more. Ask your admin.")
 
     def update_build_config(self, build_config: dict, field_value: Any, field_name: str | None = None) -> dict:
+        """Offer the connections this agent may use, and the actions of the one picked."""
         if field_name in (None, "connection"):
             try:
                 conns = connections(flow_id_of(self))
@@ -95,12 +104,18 @@ class LoomConnectorComponent(Component):
 
     # ------------------------------------------------------------ tools
     async def _get_tools(self) -> list[StructuredTool]:
+        """One tool per allowed action of the connection, each run through the
+        Connector Hub. Write actions say they make changes, and errors come back as
+        text the agent can read.
+        """
         conn = self._loom_selected()
         flow_id = flow_id_of(self)
         tools = []
         for a in conn["actions"]:
 
             def call(_action: str = a["name"], **kwargs: Any) -> str:
+                """Run the action through the Connector Hub and return its result as JSON,
+                or the error as text."""
                 try:
                     result = run_connector(conn["id"], _action, kwargs, flow_id)
                 except LoomError as exc:
@@ -123,6 +138,7 @@ class LoomConnectorComponent(Component):
 
     # ------------------------------------------------------------ direct run
     def run_action(self) -> Data:
+        """Run the chosen action once with the JSON arguments given."""
         conn = self._loom_selected()
         action = (self.action or "").strip()
         if not action:

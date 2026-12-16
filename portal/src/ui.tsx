@@ -1,6 +1,10 @@
 // Small building blocks. Colors come only from the theme tokens (styles.css).
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 
+/**
+ * Load data when the page opens or a dependency changes, and every refreshMs if set. Returns the data, an
+ * error message, whether it is loading, and reload().
+ */
 export function useLoad<T>(load: () => Promise<T>, deps: unknown[] = [], refreshMs = 0) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState("");
@@ -48,6 +52,7 @@ export function PageHeader({ title, lead, actions }: { title: string; lead?: str
   );
 }
 
+/** A titled card with optional actions in its header. */
 export function Card({ id, title, actions, children, className = "" }: { id?: string; title?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string }) {
   return (
     <section id={id} tabIndex={id ? -1 : undefined} className={`card ${className}`}>
@@ -64,10 +69,12 @@ export function Card({ id, title, actions, children, className = "" }: { id?: st
 
 type Tone = "ok" | "warn" | "bad" | "info" | "muted";
 
+/** A small coloured label. */
 export function Badge({ tone = "muted", children }: { tone?: Tone; children: ReactNode }) {
   return <span className={`badge badge-${tone}`}>{children}</span>;
 }
 
+/** The badge tone for a status word: ok, warn, bad or muted. */
 export function statusTone(status: string): Tone {
   if (["ready", "up", "published", "Running", "ok", "Serving", "active"].includes(status)) return "ok";
   if (["pulling", "deploying", "requested", "starting", "Pending"].includes(status)) return "info";
@@ -77,6 +84,7 @@ export function statusTone(status: string): Tone {
   return "warn";
 }
 
+/** A button in one of the console's styles. */
 export function Button({
   children,
   onClick,
@@ -99,6 +107,7 @@ export function Button({
   );
 }
 
+/** A message box. Renders nothing when there is no message. */
 export function Alert({ tone = "bad", children }: { tone?: "bad" | "ok" | "info"; children: ReactNode }) {
   if (!children) return null;
   return (
@@ -108,10 +117,12 @@ export function Alert({ tone = "bad", children }: { tone?: "bad" | "ok" | "info"
   );
 }
 
+/** The text shown where a list has nothing in it. */
 export function Empty({ children }: { children: ReactNode }) {
   return <div className="empty">{children}</div>;
 }
 
+/** A dialog with a title, a body and an optional footer. Escape, the close button or a click outside calls onClose. */
 export function Modal({ title, onClose, children, footer }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -138,6 +149,7 @@ export function Modal({ title, onClose, children, footer }: { title: string; onC
   );
 }
 
+/** A form field with its label and an optional hint. */
 export function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
   return (
     <label className="field">
@@ -148,6 +160,7 @@ export function Field({ label, hint, children }: { label: string; hint?: ReactNo
   );
 }
 
+/** A bar showing value out of max, or n/a when there is no value. */
 export function Meter({ value, max, label }: { value: number | null | undefined; max: number; label?: string }) {
   if (value == null || !max) return <span className="muted">n/a</span>;
   const pct = Math.min(100, Math.round((100 * value) / max));
@@ -162,6 +175,7 @@ export function Meter({ value, max, label }: { value: number | null | undefined;
   );
 }
 
+/** A size in B, KB, MB, GB or TB. */
 export function bytes(n: number | null | undefined): string {
   if (n == null) return "n/a";
   const units = ["B", "KB", "MB", "GB", "TB"];
@@ -174,12 +188,17 @@ export function bytes(n: number | null | undefined): string {
   return `${v.toFixed(v >= 100 || i === 0 ? 0 : 1)} ${units[i]}`;
 }
 
+/** A token count, shortened to k or M. */
 export function tokens(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
   if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
   return String(n);
 }
 
+/**
+ * How long ago something happened (just now, 5 min ago, 3 h ago), or the date when it is older or still to
+ * come.
+ */
 export function when(iso: string | null | undefined): string {
   if (!iso) return "";
   const d = new Date(iso);
@@ -192,6 +211,7 @@ export function when(iso: string | null | undefined): string {
   return d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 }
 
+/** A button that copies text and says so. */
 export function Copy({ text, label = "Copy" }: { text: string; label?: string }) {
   const [done, setDone] = useState(false);
   return (
@@ -208,6 +228,7 @@ export function Copy({ text, label = "Copy" }: { text: string; label?: string })
   );
 }
 
+/** Dollars with cents, or <$0.01 for tiny amounts. */
 export function usd(n: number | null | undefined): string {
   if (n == null) return "n/a";
   if (n > 0 && n < 0.01) return "<$0.01";

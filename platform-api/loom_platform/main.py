@@ -84,6 +84,12 @@ async def _startup_sync() -> None:
 
 @contextlib.asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """Start the Platform API: database and schema, adapters, chart-seeded connections,
+    then the background tasks (gateway sync, key sweeps, key request polling, usage
+    sync, leaver checks, agent discovery, budget, health and key checks, shadow
+    tests, and legal discovery indexing and retention when it is on). They are
+    cancelled on shutdown.
+    """
     settings = get_settings()
     init_engine(settings.database_url)
     await create_schema()
@@ -120,6 +126,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 def create_app() -> FastAPI:
+    """The Platform API app: routers, health checks, error shape, a refusal of
+    cross-site changes, and Studio's /loom-api/ prefix.
+    """
     telemetry.setup("loom-platform-api", get_settings().telemetry_salt or get_settings().internal_token)
     app = FastAPI(
         title="Posterra Platform API",
@@ -169,10 +178,12 @@ def create_app() -> FastAPI:
 
     @app.get("/healthz", include_in_schema=False)
     async def healthz() -> dict[str, str]:
+        """Liveness: the process answers."""
         return {"status": "ok"}
 
     @app.get("/readyz", include_in_schema=False)
     async def readyz() -> dict[str, str]:
+        """Readiness: the database answers within two seconds."""
         try:
             async with asyncio.timeout(2), sessions()() as session:
                 await session.execute(text("SELECT 1"))
@@ -182,6 +193,7 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(HTTPException)
     async def http_error(_: Request, exc: HTTPException) -> JSONResponse:
+        """Errors as {"detail": ...} with the exception's headers."""
         return JSONResponse({"detail": exc.detail}, status_code=exc.status_code, headers=exc.headers)
 
     # Cross-site request forgery: the sign-in cookie is SameSite=Lax, which
@@ -193,6 +205,9 @@ def create_app() -> FastAPI:
     # send the header and are unaffected.
     @app.middleware("http")
     async def same_origin_writes(request: Request, call_next):  # type: ignore[no-untyped-def]
+        """Refuse changes a browser sends from another site (Sec-Fetch-Site), as a
+        second line of defence after cookies.
+        """
         if request.method not in ("GET", "HEAD", "OPTIONS"):
             site = request.headers.get("sec-fetch-site", "").lower()
             if site in ("cross-site", "same-site"):
@@ -202,6 +217,9 @@ def create_app() -> FastAPI:
     # Studio reaches the API under /loom-api (same sign-in as Studio).
     @app.middleware("http")
     async def studio_prefix(request: Request, call_next):  # type: ignore[no-untyped-def]
+        """Serve /loom-api/* (how Studio's pages reach the API on Studio's host) as
+        /api/*. Legal discovery is never reachable that way.
+        """
         path = request.scope["path"]
         # Legal discovery is console-only: never reachable through Studio's host.
         if path.startswith("/loom-api/discovery"):
@@ -216,6 +234,8 @@ def create_app() -> FastAPI:
 
         @app.get("/{path:path}", include_in_schema=False)
         async def spa(path: str) -> FileResponse:
+            """Serve the console: a file from its build if one matches, otherwise
+            index.html so the console's own routes work. API paths are never served here."""
             if path.startswith(("api/", "internal/")):
                 raise HTTPException(404)
             target = (console / path).resolve()
@@ -228,6 +248,7 @@ def create_app() -> FastAPI:
 
 @contextlib.asynccontextmanager
 async def hub_lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """Start the Connector Hub: database and schema only."""
     settings = get_settings()
     init_engine(settings.database_url)
     await create_schema()
@@ -246,10 +267,12 @@ def create_hub_app() -> FastAPI:
 
     @app.get("/healthz", include_in_schema=False)
     async def healthz() -> dict[str, str]:
+        """Liveness: the process answers."""
         return {"status": "ok"}
 
     @app.exception_handler(HTTPException)
     async def http_error(_: Request, exc: HTTPException) -> JSONResponse:
+        """Errors as {"detail": ...} with the exception's headers."""
         return JSONResponse({"detail": exc.detail}, status_code=exc.status_code, headers=exc.headers)
 
     return app
@@ -257,6 +280,7 @@ def create_hub_app() -> FastAPI:
 
 def __getattr__(name: str) -> FastAPI:
     # Built on first use so `loom-platform connectors` doesn't also build the API.
+    """Build app or hub_app on first use, so starting one doesn't also build the other."""
     global app, hub_app
     if name == "app":
         app = create_app()

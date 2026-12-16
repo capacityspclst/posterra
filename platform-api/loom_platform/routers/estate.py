@@ -34,28 +34,46 @@ router = APIRouter(prefix="/api/estate", tags=["ai-estate"])
 
 
 class ScanIn(BaseModel):
+    """Scan an Entra ID connection's sign-ins and consents for the last days (at most
+    30).
+    """
+
     connection_id: str = Field(min_length=1, max_length=60)
     days: int = Field(default=30, ge=1, le=30)
 
 
 class ImportIn(BaseModel):
+    """A web proxy, firewall or DNS log export to find AI apps in, and where it came from."""
+
     source: str = Field(default="proxy log", min_length=1, max_length=100)
     content: str = Field(min_length=1)
 
 
 class DecideIn(BaseModel):
+    """An admin's decision about an app (sanctioned, blocked, ignored or back to
+    discovered), its owner and notes.
+    """
+
     status: str | None = Field(default=None, pattern="^(discovered|sanctioned|onboarded|blocked|ignored)$")
     owner: str | None = Field(default=None, max_length=200)
     notes: str | None = Field(default=None, max_length=4000)
 
 
 class BlockIn(BaseModel):
+    """Why an app is blocked, and optionally the Entra ID connection to turn its
+    sign-in off through.
+    """
+
     reason: str = Field(default="", max_length=500)
     # Also turn off the app's sign-in in Entra ID through this connection
     connection_id: str = Field(default="", max_length=60)
 
 
 class OnboardIn(BaseModel):
+    """The Posterra key an app gets when it is moved behind Posterra: owner, aliases,
+    budget and expiry.
+    """
+
     owner_type: str = Field(default="workspace", pattern="^(user|workspace|service)$")
     owner: str = Field(min_length=1, max_length=200)
     workspace: str = Field(default="", max_length=200)
@@ -66,6 +84,7 @@ class OnboardIn(BaseModel):
 
 
 async def _app(session: AsyncSession, app_id: str) -> EstateApp:
+    """An AI estate app by id, or a 404."""
     app = await session.get(EstateApp, app_id)
     if app is None:
         raise HTTPException(404, "That app isn't in the AI estate.")
@@ -73,10 +92,12 @@ async def _app(session: AsyncSession, app_id: str) -> EstateApp:
 
 
 async def _uses(session: AsyncSession, app_id: str) -> list[EstateUse]:
+    """Who used an app, from every scan and import."""
     return list((await session.scalars(select(EstateUse).where(EstateUse.app_id == app_id))).all())
 
 
 def _scan_out(s: EstateScan) -> dict[str, Any]:
+    """A scan or import for the console: where from, when, by whom and what it found."""
     return {
         "id": s.id,
         "kind": s.kind,
@@ -95,11 +116,15 @@ def _scan_out(s: EstateScan) -> dict[str, Any]:
 # ------------------------------------------------------------------ read
 @router.get("/catalog")
 async def get_catalog(_: Principal = Depends(require_admin)) -> dict[str, Any]:
+    """The AI apps Posterra recognises, and their categories."""
     return {"apps": [a.public() for a in catalog.APPS], "categories": catalog.CATEGORIES}
 
 
 @router.get("")
 async def overview(session: AsyncSession = Depends(get_session), _: Principal = Depends(require_admin)) -> dict:
+    """The AI estate: every app found, riskiest undecided first, people using AI,
+    recent scans and the connections that can scan (admins only).
+    """
     apps = await store.views(session)
     apps.sort(key=lambda a: (a["status"] != "discovered", -a["risk"]["score"], -a["people"], a["name"].lower()))
     people = await session.scalar(select(func.count(EstateUse.user.distinct())).where(EstateUse.user != ""))
@@ -134,6 +159,7 @@ async def overview(session: AsyncSession = Depends(get_session), _: Principal = 
 async def app_detail(
     app_id: str, session: AsyncSession = Depends(get_session), _: Principal = Depends(require_admin)
 ) -> dict[str, Any]:
+    """One app with the people using it, how and when, and its risk."""
     app = await _app(session, app_id)
     uses = await _uses(session, app_id)
     people: dict[str, dict[str, Any]] = {}
@@ -175,6 +201,9 @@ async def scan_entra(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Scan an Entra ID connection for AI apps people sign in to or consented to.
+    Audited, failures too.
+    """
     conn = await session.get(Connection, body.connection_id)
     if conn is None or conn.type != "microsoft-graph":
         raise HTTPException(404, "Pick a Microsoft Entra ID connection to scan.")
@@ -225,6 +254,7 @@ async def import_log(
     session: AsyncSession = Depends(get_session),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Find AI apps in a pasted log export. Audited."""
     source = body.source.strip()
     try:
         observations, stats = logs.parse(body.content, source)
@@ -263,6 +293,9 @@ async def decide(
     session: AsyncSession = Depends(get_session),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Record a decision about an app, its owner or notes. Onboarding goes through
+    Onboard, which issues the key. Audited.
+    """
     app = await _app(session, app_id)
     before = app.status
     if body.status == "onboarded" and not app.key_id:
@@ -292,6 +325,9 @@ async def block(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Block an app, and optionally turn off its sign-in in Entra ID through a
+    connection. Audited.
+    """
     app = await _app(session, app_id)
     results: list[dict[str, Any]] = []
     if body.connection_id:
@@ -357,6 +393,9 @@ async def onboard(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Move an app behind Posterra: issue it a gateway key so its calls go through
+    Posterra. Only apps that can use a gateway. Audited.
+    """
     app = await _app(session, app_id)
     known = catalog.get(app_id)
     if known is None or known.onboard != "gateway":

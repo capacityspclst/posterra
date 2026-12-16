@@ -33,6 +33,11 @@ CHECK_EVERY_SECONDS = 3600
 
 
 class PolicyIn(BaseModel):
+    """The key policy: how old and how idle a key may get, when to warn, whether keys
+    must expire and how far out, whether a leaked key is blocked at once, and
+    whether prompts are scanned for keys.
+    """
+
     max_age_days: int = Field(ge=0, le=3650)
     warn_days: int = Field(ge=1, le=365)
     idle_days: int = Field(ge=0, le=3650)
@@ -44,6 +49,10 @@ class PolicyIn(BaseModel):
 
 class LeakReport(BaseModel):
     # The key as found, or its SHA-256 (what LiteLLM stores)
+    """A leaked key reported by a person or a scanner: the key or its SHA-256, and
+    where it was found.
+    """
+
     key: str = Field(default="", max_length=300)
     key_sha256: str = Field(default="", pattern=r"^([0-9a-f]{64})?$")
     where: str = Field(default="", max_length=500)
@@ -53,6 +62,9 @@ class LeakReport(BaseModel):
 async def overview(
     session: AsyncSession = Depends(get_session), _: Principal = Depends(require_admin)
 ) -> dict[str, Any]:
+    """Every gateway key with its hygiene findings, the key policy, and the 50 latest
+    leaks (admins only).
+    """
     d = await G.hygiene(session)
     leaks = (await session.scalars(select(KeyLeak).order_by(KeyLeak.found_at.desc()).limit(50))).all()
     d["leaks"] = [G.leak_out(x) for x in leaks]
@@ -64,6 +76,7 @@ async def overview(
 async def update_policy(
     body: PolicyIn, session: AsyncSession = Depends(get_session), who: Principal = Depends(require_admin)
 ) -> dict[str, Any]:
+    """Save the key policy. Audited."""
     p = await G.save_policy(session, body.model_dump())
     await session.commit()
     await audit.record(who.username, "keys.policy", "", p)
@@ -105,6 +118,7 @@ async def report_leak(
 async def resolve_leak(
     leak_id: int, session: AsyncSession = Depends(get_session), who: Principal = Depends(require_admin)
 ) -> dict[str, Any]:
+    """Mark a leak as dealt with. Audited the first time."""
     leak = await session.get(KeyLeak, leak_id)
     if leak is None:
         raise HTTPException(404, "No such leak.")
@@ -129,10 +143,14 @@ async def check_now(
 
 # ------------------------------------------------------------------ alerts
 def _url(settings: Settings) -> str:
+    """The Key governance page in the console, for alert links."""
     return f"{settings.console_public_url.rstrip('/')}/key-governance"
 
 
 async def _leak_alert(session: AsyncSession, settings: Settings, leak: KeyLeak) -> dict[str, Any]:
+    """Send a critical AIKeyLeaked alert for a new leak, saying where it was found and
+    whether Posterra blocked the key.
+    """
     where = (
         "in a prompt or a model's answer (prompt record " + leak.where + ")"
         if leak.found_in == "prompt"
@@ -158,6 +176,10 @@ async def _leak_alert(session: AsyncSession, settings: Settings, leak: KeyLeak) 
 
 
 async def check(session: AsyncSession, settings: Settings, now: datetime | None = None) -> list[dict[str, Any]]:
+    """Close leaks whose key was rotated, scan prompts for keys if the policy says so,
+    and send an AIKeyExpiring warning once per key, expiry date and finding. Returns
+    the alerts sent.
+    """
     now = now or datetime.now(UTC)
     p = await G.policy(session)
     sent: list[dict[str, Any]] = []

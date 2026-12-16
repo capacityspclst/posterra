@@ -1,4 +1,4 @@
-"""Coding tools through Posterra (My AI): a developer's key for Cline, Continue,
+"""Coding tools through Posterra (My workspace, Access & requests): a developer's key for Cline, Continue,
 Cursor, Claude Code and other coding agents.
 
 Developers don't create keys. They request one here; the request goes to the
@@ -35,6 +35,10 @@ __all__ = ["KEY_NAME", "key_token", "principal_for_key", "router"]
 
 
 class RequestIn(BaseModel):
+    """A request for a coding-tool key, or for a change to the key named in
+    change_key_id: the tool, why, the models and a budget.
+    """
+
     change_key_id: str = Field(default="", max_length=40)
     tool: str = Field(default="", max_length=80)
     purpose: str = Field(min_length=10, max_length=2000)
@@ -43,6 +47,7 @@ class RequestIn(BaseModel):
 
 
 def request_view(r: KeyRequest) -> dict[str, Any]:
+    """A key request as the person who made it sees it."""
     return {
         "id": r.id,
         "status": r.status,
@@ -65,6 +70,7 @@ def request_view(r: KeyRequest) -> dict[str, Any]:
 
 
 async def _latest_request(session: AsyncSession, who: Principal) -> KeyRequest | None:
+    """This person's newest key request, or None."""
     return (
         await session.scalars(
             select(KeyRequest)
@@ -81,6 +87,10 @@ async def coding_tools(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(require_builder),
 ) -> dict[str, Any]:
+    """This person's Coding tools card: their newest key with its spend, budget and
+    anything blocking it, their latest request, the models on offer, where requests
+    are tracked, and how to set up each tool.
+    """
     keys = await coding_keys.keys_of(session, who.username)
     k = max(keys, key=lambda x: x.created_at) if keys else None
     offered = await coding_keys.offered_models(session, settings)
@@ -193,6 +203,7 @@ async def request_key(
 
 
 async def _own_request(session: AsyncSession, who: Principal, request_id: str) -> KeyRequest:
+    """One of this person's key requests, or a 404 (also when it is someone else's)."""
     r = await session.get(KeyRequest, request_id)
     if r is None or r.requester.lower() != who.username.lower():
         raise HTTPException(404, "No such key request.")
@@ -206,6 +217,7 @@ async def cancel_request(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(require_builder),
 ) -> dict[str, Any]:
+    """Withdraw a request still waiting for approval, noting it on the ticket. Audited."""
     r = await _own_request(session, who, request_id)
     if r.status != "pending":
         raise HTTPException(409, "Only a request that is still waiting can be withdrawn.")

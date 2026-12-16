@@ -47,6 +47,9 @@ async def add(session: AsyncSession, source_id: str, rows: list[dict[str, Any]])
 
 
 def _merge(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Rows with the same day, provider, model, person and kind (usage or cost) added
+    together. Rows with no day are dropped.
+    """
     out: dict[tuple[Any, ...], dict[str, Any]] = {}
     for r in rows:
         r = {
@@ -74,6 +77,7 @@ def _merge(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def first_day(days: int) -> str:
+    """The first day of a period of this many days ending today, as YYYY-MM-DD."""
     return (datetime.now(UTC) - timedelta(days=max(1, days) - 1)).strftime("%Y-%m-%d")
 
 
@@ -128,11 +132,16 @@ async def _loom(session: AsyncSession, since: datetime) -> dict[tuple[str, str],
 
 
 def _share(loom: float, outside: float) -> float | None:
+    """Posterra's share of the total, or None when there is none."""
     total = loom + outside
     return round(loom / total, 4) if total > 0 else None
 
 
 async def overview(session: AsyncSession, days: int) -> dict[str, Any]:
+    """AI usage over the last few days, through Posterra and outside it: totals, a
+    daily series, and breakdowns by source, provider, model and person, with the
+    providers used both ways.
+    """
     start = first_day(days)
     since = datetime.fromisoformat(start).replace(tzinfo=UTC)
     gateway = await _loom(session, since)

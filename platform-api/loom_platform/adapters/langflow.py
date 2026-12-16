@@ -14,10 +14,14 @@ import httpx
 
 
 class BuilderError(RuntimeError):
-    pass
+    """Studio refused or failed a request, with a message to show."""
 
 
 class Langflow:
+    """Posterra's client for Studio (Langflow): reads flows as the signed-in person and
+    manages the component catalog policy as Studio's admin.
+    """
+
     def __init__(
         self,
         url: str,
@@ -31,6 +35,7 @@ class Langflow:
         self._su_token = ""
 
     def _client(self, token: str) -> httpx.AsyncClient:
+        """An HTTP client that calls Studio as the person whose token this is."""
         return httpx.AsyncClient(
             base_url=self.url,
             headers={"X-Forwarded-Access-Token": token},
@@ -39,6 +44,7 @@ class Langflow:
         )
 
     async def flow(self, token: str, flow_id: str) -> dict[str, Any] | None:
+        """A flow as this person sees it, or None if they can't open it."""
         async with self._client(token) as c:
             r = await c.get(f"/api/v1/flows/{flow_id}")
         if r.status_code in (403, 404):
@@ -71,6 +77,9 @@ class Langflow:
     # and which model providers the built-in model pickers offer) is a
     # superuser API. The superuser is the break-glass account from the chart.
     async def _admin(self, method: str, path: str, **kw: Any) -> httpx.Response:
+        """Call Studio as its admin, signing in when needed and once more if the token
+        has expired.
+        """
         if not all(self._su):
             raise BuilderError("The Studio admin account is not configured.")
         async with httpx.AsyncClient(base_url=self.url, timeout=60, transport=self._transport) as c:
@@ -115,6 +124,9 @@ class Langflow:
         return {f["name_key"]: f["name"] for f in r.json() if f.get("name_key")}
 
     async def policy(self) -> dict[str, Any]:
+        """Studio's current catalog policy: blocked components and templates, approved
+        providers and its revision.
+        """
         r = await self._admin("GET", "/api/v1/policy-bundle")
         if r.status_code >= 400:
             raise BuilderError(f"Studio did not return its catalog policy: {r.status_code}")
@@ -123,6 +135,9 @@ class Langflow:
     async def set_policy(
         self, blocked_components: list[str], blocked_templates: list[str], providers: list[str], reason: str
     ) -> dict[str, Any]:
+        """Replace Studio's catalog policy, based on the revision just read so a change
+        made in between isn't overwritten.
+        """
         current = await self.policy()
         body = {
             "expected_revision": current["revision"],
@@ -140,6 +155,7 @@ class Langflow:
         return r.json()
 
     async def health(self) -> bool:
+        """Whether Studio answers its health check."""
         async with httpx.AsyncClient(base_url=self.url, timeout=5, transport=self._transport) as c:
             r = await c.get("/health")
         return r.status_code == 200

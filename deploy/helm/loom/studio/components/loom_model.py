@@ -20,6 +20,10 @@ DEFAULT_ALIASES = ["agent-default", "agent-fast"]
 
 
 class LoomModelComponent(LCModelComponent):
+    """A Studio language model that calls the gateway with the agent's own key, so its
+    usage counts against the agent's budget and policies.
+    """
+
     display_name = "Posterra Model"
     description = "A language model approved by your admin. Usage counts against this agent's budget."
     icon = "sparkles"
@@ -61,6 +65,7 @@ class LoomModelComponent(LCModelComponent):
     ]
 
     def update_build_config(self, build_config: dict, field_value: Any, field_name: str | None = None) -> dict:
+        """Offer the chat aliases this installation has, keeping the choice valid."""
         if field_name in (None, "model_name"):
             options = alias_names("chat", DEFAULT_ALIASES)
             build_config["model_name"]["options"] = options
@@ -69,6 +74,10 @@ class LoomModelComponent(LCModelComponent):
         return build_config
 
     def build_model(self) -> LanguageModel:  # type: ignore[type-var]
+        """A chat model on the gateway with this agent's key, tagged with the agent and
+        session and joined to the run's trace. Baggage isn't sent, since the gateway
+        can be reached from outside.
+        """
         flow_id = flow_id_of(self)
         try:
             info = flow_key(flow_id)
@@ -98,6 +107,7 @@ class LoomModelComponent(LCModelComponent):
         )
 
     def _get_exception_message(self, e: Exception) -> str:
+        """A plain message for budget and model-access errors from the gateway."""
         text = str(e)
         if "budget" in text.lower():
             return "This agent has used its budget for now. Ask your admin to raise it."

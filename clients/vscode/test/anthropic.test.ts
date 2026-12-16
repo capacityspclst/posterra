@@ -1,3 +1,6 @@
+// Tests for personal mode's Anthropic client: message form, thinking,
+// streaming, refusals, errors and the model list.
+
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { anthropicChat, anthropicClient, anthropicModels, anthropicParams, safeId, toAnthropic } from "../src/anthropic";

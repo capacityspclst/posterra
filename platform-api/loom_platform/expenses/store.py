@@ -144,6 +144,9 @@ async def overview(session: AsyncSession, start: str) -> dict[str, Any]:
         by_day[r.day] += r.amount
 
     def done(d: dict[str, Any]) -> dict[str, Any]:
+        """A group's totals ready for the API: the number of people, the apps sorted,
+        and the cost rounded.
+        """
         out = dict(d)
         for k in ("people", "apps"):
             if k in out:

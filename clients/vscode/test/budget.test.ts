@@ -1,3 +1,5 @@
+// Tests for the spend badge: colours, thresholds and the text it shows.
+
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { budgetView, cleanThresholds, levelFor, money, period } from "../src/budget";

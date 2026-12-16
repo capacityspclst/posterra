@@ -29,6 +29,7 @@ class LoomError(RuntimeError):
 
 
 def gateway_url() -> str:
+    """The model gateway's URL. Raises LoomError when it isn't set."""
     url = os.environ.get("LOOM_GATEWAY_URL", "").rstrip("/")
     if not url:
         raise LoomError("Posterra isn't connected to the model gateway (LOOM_GATEWAY_URL is not set). Ask your admin.")
@@ -53,6 +54,9 @@ def trace_headers(flow_id: str | None = None) -> dict[str, str]:
 
 
 def _platform(path: str, method: str = "GET", json: Any = None, timeout: float = 15.0, base: str | None = None) -> Any:
+    """Call the Platform API's internal endpoints with the internal token and trace
+    headers. Errors come back as LoomError with the platform's message.
+    """
     base = (base or os.environ.get("LOOM_PLATFORM_URL", "")).rstrip("/")
     token = os.environ.get("LOOM_INTERNAL_TOKEN", "")
     if not base or not token:
@@ -89,6 +93,9 @@ def aliases(kind: str | None = None) -> list[dict[str, Any]]:
 
 
 def alias_names(kind: str, fallback: list[str]) -> list[str]:
+    """The names of the aliases of this kind, or the fallback list when the platform
+    can't be asked.
+    """
     try:
         names = [a["name"] for a in aliases(kind)]
     except LoomError:
@@ -110,6 +117,9 @@ def flow_key(flow_id: str | None) -> dict[str, Any]:
 
 
 def check_alias(info: dict[str, Any], alias: str) -> None:
+    """Raise LoomError if a published agent asks for a model alias it hasn't been
+    allowed.
+    """
     allowed = info.get("models") or []
     if info.get("published") and allowed and alias not in allowed:
         raise LoomError(
@@ -119,22 +129,28 @@ def check_alias(info: dict[str, Any], alias: str) -> None:
 
 
 def run_agent(target_flow_id: str, text: str, caller_flow_id: str | None, session_id: str | None) -> str:
+    """Run another published agent with this text and return its answer. The platform
+    refuses unpublished agents and an agent calling itself.
+    """
     body = {"input": text, "caller_flow_id": str(caller_flow_id or ""), "session_id": session_id or ""}
     out = _platform(f"/internal/agents/{target_flow_id}/run", method="POST", json=body, timeout=600.0)
     return out.get("text", "")
 
 
 def published_agents() -> list[dict[str, Any]]:
+    """Every published agent, for the components that pick one to call."""
     return _platform("/internal/agents")
 
 
 def flow_id_of(component: Any) -> str | None:
+    """The id of the flow a component runs in, or None."""
     graph = getattr(component, "graph", None)
     fid = getattr(graph, "flow_id", None) if graph is not None else None
     return str(fid) if fid else None
 
 
 def session_id_of(component: Any) -> str | None:
+    """The chat session a component runs in, or None."""
     graph = getattr(component, "graph", None)
     sid = getattr(graph, "session_id", None) if graph is not None else None
     return str(sid) if sid else None
@@ -142,6 +158,7 @@ def session_id_of(component: Any) -> str | None:
 
 # ------------------------------------------------------------ connections
 def _hub() -> str:
+    """The Connector Hub's URL, or the platform's when there is no separate hub."""
     return os.environ.get("LOOM_CONNECTOR_HUB_URL") or os.environ.get("LOOM_PLATFORM_URL", "")
 
 
@@ -152,6 +169,7 @@ def connections(flow_id: str | None) -> list[dict[str, Any]]:
 
 
 def run_connector(conn_id: str, action: str, args: dict[str, Any], flow_id: str | None) -> Any:
+    """Run a connection's action through the Connector Hub and return its result."""
     body = {"action": action, "args": args, "flow_id": str(flow_id or "")}
     return _platform(f"/internal/connectors/{conn_id}/run", method="POST", json=body, timeout=120.0, base=_hub())[
         "result"

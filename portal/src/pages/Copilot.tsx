@@ -21,6 +21,7 @@ const TOOL_LABEL: Record<string, string> = {
   propose_incident: "Incident draft",
 };
 
+/** The Ask Posterra page: the operations copilot. */
 export default function Copilot() {
   const data = useLoad(() => api.get<CopilotOverview>("/api/copilot"), []);
   const [turns, setTurns] = useState<Turn[]>([]);

@@ -70,6 +70,7 @@ function CheckResult({ check }: { check: IdeAgentCheck | null | "running" }) {
   );
 }
 
+/** The Coding agents page. */
 export function CodingAgents({ go }: { go: (id: PageId, hash?: string) => void }) {
   const { data, error, reload, loading } = useLoad(() => api.get<IdeAdmin>("/api/ide/settings"));
   const [form, setForm] = useState<IdeSettings | null>(null);
@@ -137,7 +138,7 @@ export function CodingAgents({ go }: { go: (id: PageId, hash?: string) => void }
           {data && (
             <div className="stack" style={{ gap: 10 }}>
               <p className="muted small" style={{ margin: 0 }}>
-                A developer needs only a coding-tools key from My AI. Agents read their setup from this address with that key and
+                A developer needs only a coding-tools key, which they request in My workspace under Access & requests. Agents read their setup from this address with that key and
                 send model calls to the gateway.
               </p>
               <div className="row" style={{ justifyContent: "space-between", flexWrap: "nowrap", gap: 8 }}>
@@ -145,7 +146,7 @@ export function CodingAgents({ go }: { go: (id: PageId, hash?: string) => void }
                 <Copy text={data.config_url} />
               </div>
               <div className="muted small">
-                Developers copy the setup for each tool from <a href="/my-ai">My AI</a>. The full API is in docs/ide-api.md.
+                Developers copy the setup for each tool from <a href="/my-access">Access &amp; requests</a>. The full API is in docs/ide-api.md.
               </div>
             </div>
           )}

@@ -7,6 +7,7 @@ import { readText } from "./files";
 import type { Level, Mode } from "../protocol";
 import { SOURCE_LABEL, type ActiveSkill } from "../skills/load";
 
+/** Project rule files, in order: the first one found is the one the agent reads. */
 export const RULE_FILES = ["AGENTS.md", ".posterra/rules.md", ".clinerules", "CLAUDE.md"];
 const RULES_LIMIT = 20_000;
 
@@ -27,6 +28,7 @@ export async function workspaceRules(root: string): Promise<{ file: string; text
   return null;
 }
 
+/** What the system prompt is built from. */
 export interface PromptInput {
   mode: Mode;
   root: string;
@@ -46,6 +48,10 @@ export interface PromptInput {
   now?: Date;
 }
 
+/**
+ * The system prompt for one model call: the mode, the workspace and shell, the guidance level, the running
+ * skill, the organisation's rules and the project's rule file.
+ */
 export function systemPrompt(p: PromptInput): string {
   const shell = p.shell || process.env.SHELL || (process.platform === "win32" ? "cmd.exe" : "/bin/sh");
   const date = (p.now ?? new Date()).toISOString().slice(0, 10);

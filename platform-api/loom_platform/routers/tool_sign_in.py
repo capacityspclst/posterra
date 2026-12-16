@@ -26,6 +26,7 @@ router = APIRouter(prefix="/loom-sso", tags=["sign-in"])
 
 
 def _host(url_or_host: str) -> str:
+    """The host name from a URL or a bare host, lower case."""
     raw = url_or_host if "//" in url_or_host else f"//{url_or_host}"
     return (urlsplit(raw).hostname or "").lower()
 
@@ -36,6 +37,9 @@ async def gateway_ui(
     who: Principal = Depends(require_admin),
     settings: Settings = Depends(get_settings),
 ) -> RedirectResponse:
+    """Sign an admin in to the gateway's own admin UI and send them there. Only served
+    on the gateway's address, since the session cookie belongs to it. Audited.
+    """
     gateway = settings.gateway_public_url.rstrip("/")
     # The UI's session cookie belongs to the gateway's address only.
     if not gateway or _host(request.headers.get("host", "")) != _host(gateway):

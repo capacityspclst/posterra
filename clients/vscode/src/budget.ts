@@ -11,6 +11,7 @@ import type { Budget } from "./protocol";
  */
 export type BudgetLevel = "none" | "unknown" | "ok" | "notice" | "warn" | "critical" | "over";
 
+/** The budget as the badge shows it. */
 export interface BudgetView {
   level: BudgetLevel;
   spent: number | null;
@@ -23,6 +24,7 @@ export interface BudgetView {
   detail: string;
 }
 
+/** The percentages where the badge turns yellow, orange and red. */
 export const DEFAULT_THRESHOLDS: readonly [number, number, number] = [50, 75, 90];
 
 /** Three ascending percentages between 1 and 99, or the defaults. */
@@ -33,6 +35,7 @@ export function cleanThresholds(value: unknown): [number, number, number] {
   return valid ? [t[0], t[1], t[2]] : [...DEFAULT_THRESHOLDS];
 }
 
+/** The badge level for a share of the budget used. */
 export function levelFor(percent: number, thresholds: readonly number[] = DEFAULT_THRESHOLDS): BudgetLevel {
   const [a, b, c] = cleanThresholds(thresholds);
   if (percent >= 100) return "over";
@@ -42,6 +45,7 @@ export function levelFor(percent: number, thresholds: readonly number[] = DEFAUL
   return "ok";
 }
 
+/** Dollars for the badge, shortened to k from $10,000. */
 export function money(n: number): string {
   if (n > 0 && n < 0.01) return "<$0.01";
   if (n >= 10_000) return `$${(n / 1000).toFixed(0)}k`;

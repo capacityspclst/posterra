@@ -59,6 +59,9 @@ _replays: dict[str, asyncio.Task[None]] = {}
 
 
 def engine() -> Opa | RegoCpp:
+    """The policy engine for this process: OPA when an OPA URL is set, otherwise
+    rego-cpp in process.
+    """
     global _engine
     if _engine is None:
         url = get_settings().opa_url
@@ -187,6 +190,10 @@ def build_input(
 
 @dataclass
 class Decision:
+    """What the policies decided for one call: allow, deny or redact, the reasons, the
+    types to redact, and every policy that matched, including those only monitoring.
+    """
+
     action: str = "allow"  # allow | deny | redact
     reasons: list[str] = field(default_factory=list)
     redact: set[str] = field(default_factory=set)
@@ -194,6 +201,10 @@ class Decision:
 
 
 async def decide(session: AsyncSession, inp: dict[str, Any]) -> Decision:
+    """Evaluate the live policies for one input. Only enforcing policies change the
+    action; monitoring ones are just recorded in hits. Redaction applies at the
+    gateway only. Reloads the policies once if the engine had lost them.
+    """
     live = await sync(session)
     d = Decision()
     point = inp.get("point", "gateway")
@@ -224,6 +235,9 @@ async def decide(session: AsyncSession, inp: dict[str, Any]) -> Decision:
 
 
 def decision_target(inp: dict[str, Any]) -> str:
+    """What a decision was about, for the decision log: a connector action, or for
+    coding tools the kind and the command, tool, URL or path.
+    """
     if inp.get("point") == "ide":
         what = inp.get("command") or inp.get("tool") or inp.get("url") or inp.get("path") or ""
         return f"{inp.get('kind', '')}: {what}"
@@ -231,10 +245,14 @@ def decision_target(inp: dict[str, Any]) -> str:
 
 
 def applies(live: dict[str, tuple[str, int, tuple[str, ...]]], point: str) -> bool:
+    """Whether any live policy covers this enforcement point."""
     return any(point in pts for _, _, pts in live.values())
 
 
 async def log_decision(session: AsyncSession, inp: dict[str, Any], d: Decision) -> None:
+    """Record each policy that would deny or redact, enforcing or monitoring, in the
+    decision log.
+    """
     for h in d.hits:
         for action, reasons in (("deny", h["deny"]), ("redact", h["redact"])):
             if reasons:
@@ -260,10 +278,16 @@ async def log_decision(session: AsyncSession, inp: dict[str, Any], d: Decision) 
 
 # --------------------------------------------------------------- replay
 def draft_sha(body: str) -> str:
+    """A short hash of a policy's text, so a replay result can be matched to the draft
+    it tested.
+    """
     return hashlib.sha256(body.encode()).hexdigest()[:16]
 
 
 def record_input(r: PromptRecord) -> dict[str, Any] | None:
+    """A past gateway call as policy input, for replays. None when its prompt has been
+    purged.
+    """
     if r.purged_at is not None:
         return None
     text = detect.message_text(r.prompt)
@@ -466,6 +490,9 @@ def start_replay(policy_id: str, body: str, days: int, by: str, points: list[str
     """Run a replay in the background; the result lands on the policy."""
 
     async def job() -> None:
+        """Run the replay and save its result on the policy, as failed if anything went
+        wrong.
+        """
         try:
             result = await run_replay(policy_id, body, days, by, points)
         except PolicyError as exc:

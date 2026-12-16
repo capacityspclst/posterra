@@ -6,8 +6,10 @@
 import type { Fetch } from "./posterra";
 import { sseData } from "./llm";
 
+/** The MCP protocol version Posterra Code speaks. */
 export const MCP_PROTOCOL_VERSION = "2025-06-18";
 
+/** A tool an MCP server offers. */
 export interface McpTool {
   /** The tool's name; for a local server, "<server>.<tool>". */
   name: string;
@@ -19,6 +21,7 @@ export interface McpTool {
   server?: string;
 }
 
+/** A JSON-RPC message, request or response. */
 export interface RpcMessage {
   jsonrpc?: "2.0";
   id?: number | string | null;
@@ -35,6 +38,7 @@ export interface Transport {
   close(): void;
 }
 
+/** Where and how to reach an MCP server over Streamable HTTP. */
 export interface HttpTransportOptions {
   url: string;
   headers: Record<string, string>;

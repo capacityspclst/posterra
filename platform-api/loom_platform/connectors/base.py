@@ -58,6 +58,7 @@ class Setting:
     when: tuple[str, tuple[str, ...]] | None = None
 
     def public(self) -> dict[str, Any]:
+        """The field as the console's connection form needs it."""
         out = {
             "name": self.name,
             "label": self.label,
@@ -87,6 +88,7 @@ class Action:
     run: Callable[[ActionContext, dict[str, Any]], Awaitable[Any]] | None = None
 
     def public(self) -> dict[str, Any]:
+        """The action as the console and agents see it."""
         return {
             "name": self.name,
             "title": self.title,
@@ -114,9 +116,11 @@ class Connector:
     docs: str = ""
 
     def action(self, name: str) -> Action | None:
+        """The action with this name, or None."""
         return next((a for a in self.actions if a.name == name), None)
 
     def public(self) -> dict[str, Any]:
+        """The connector, with its settings and actions, as the console shows it."""
         return {
             "type": self.type,
             "name": self.name,
@@ -131,10 +135,14 @@ class Connector:
 
 
 def param(kind: str, description: str, **extra: Any) -> dict[str, Any]:
+    """A JSON Schema property for an action parameter."""
     return {"type": kind, "description": description, **extra}
 
 
 def schema(required: list[str] | None = None, **props: dict[str, Any]) -> dict[str, Any]:
+    """A JSON Schema object for an action's parameters, with no other properties
+    allowed.
+    """
     return {"type": "object", "properties": props, "required": required or [], "additionalProperties": False}
 
 
@@ -143,6 +151,9 @@ _TOKENS: dict[str, tuple[str, float, dict[str, Any]]] = {}
 
 
 def forget_tokens(prefix: str) -> None:
+    """Drop the cached access tokens whose key starts with this prefix, for example
+    when a connection changes.
+    """
     for k in [k for k in _TOKENS if k.startswith(prefix)]:
         _TOKENS.pop(k, None)
 
@@ -159,15 +170,20 @@ class ActionContext:
     extra: dict[str, Any] = field(default_factory=dict)
 
     def get(self, name: str, default: str = "") -> str:
+        """A setting, or a secret of the same name, trimmed; the default when neither
+        is set.
+        """
         v = self.config.get(name)
         if v in (None, ""):
             v = self.secrets.get(name)
         return str(v).strip() if v not in (None, "") else default
 
     def secret(self, name: str) -> str:
+        """A secret, trimmed, or an empty string."""
         return (self.secrets.get(name) or "").strip()
 
     def require(self, *names: str) -> None:
+        """Raise ConnectorError naming any of these settings that aren't filled in."""
         missing = [n for n in names if not self.get(n)]
         if missing:
             raise ConnectorError(f"This connection is missing: {', '.join(missing)}. Ask your admin to finish it.")
@@ -233,6 +249,9 @@ class ActionContext:
 
 
 def _error_text(r: httpx.Response) -> str:
+    """The error message from a vendor's response, cut to 300 characters, from whatever
+    shape its body has.
+    """
     try:
         body = r.json()
     except ValueError:

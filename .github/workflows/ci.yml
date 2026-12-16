@@ -1,5 +1,9 @@
 name: ci
 
+# Runs on every pull request and push to main: lints and validates the Helm
+# chart and scripts, tests the Platform API and builds the console, tests the
+# VS Code extension, then installs the personal profile in k3d for a smoke test.
+
 on:
   pull_request:
   push:

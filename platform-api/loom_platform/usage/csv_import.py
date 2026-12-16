@@ -29,10 +29,11 @@ MAX_BYTES = 20 * 1024 * 1024
 
 
 class ImportError_(ValueError):
-    pass
+    """A usage file Posterra can't read, with a message saying why."""
 
 
 def _pick(row: dict[str, Any], keys: tuple[str, ...]) -> str:
+    """The first non-empty value among these columns."""
     for k in keys:
         v = row.get(k)
         if v not in (None, ""):
@@ -41,6 +42,9 @@ def _pick(row: dict[str, Any], keys: tuple[str, ...]) -> str:
 
 
 def _day(value: str) -> str:
+    """YYYY-MM-DD from a date, an ISO time or a Unix timestamp in seconds or
+    milliseconds.
+    """
     v = value.strip()
     try:
         n = float(v)
@@ -55,6 +59,7 @@ def _day(value: str) -> str:
 
 
 def _num(value: str) -> float:
+    """A number from text with commas or a dollar sign; 0 when there's none."""
     try:
         return float(value.replace(",", "").replace("$", "")) if value else 0.0
     except ValueError:
@@ -62,6 +67,10 @@ def _num(value: str) -> float:
 
 
 def parse(text: str, default_provider: str = "") -> tuple[list[dict[str, Any]], int]:
+    """Usage rows from a CSV export, added up by day, provider, model and person, and
+    the number of lines read. Each line counts as one request when there is no
+    requests column.
+    """
     if len(text.encode()) > MAX_BYTES:
         raise ImportError_("The file is over 20 MB. Export daily totals, or split it.")
     first = text.lstrip().split("\n", 1)[0]

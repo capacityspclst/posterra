@@ -32,6 +32,11 @@ REFRESH_MAX = 25
 
 
 class ApproveIn(BaseModel):
+    """An admin's approval: the models, budget, period and lifetime of the key (the
+    request's when left out), a note, and a reason when approving ahead of
+    ServiceNow.
+    """
+
     models: list[str] | None = None
     budget_usd: float | None = Field(default=None, ge=0)
     budget_duration: str | None = Field(default=None, pattern=DURATION)
@@ -46,16 +51,26 @@ OVERRIDE_MIN = 10
 
 
 class RejectIn(BaseModel):
+    """Why a request is turned down; the developer sees it."""
+
     note: str = Field(min_length=1, max_length=2000)
 
 
 class ItsmIn(BaseModel):
+    """Where key requests go: a ServiceNow connection (none for Posterra only), the
+    catalog item to order (none for an incident), and whether to wait for
+    ServiceNow's approvals.
+    """
+
     connection: str = Field(default="", max_length=200)
     catalog_item: str = Field(default="", max_length=100)
     wait_for_approval: bool = True
 
 
 def _admin_view(r: KeyRequest, cfg: dict[str, Any], current: ApiKey | None) -> dict[str, Any]:
+    """A key request for the Approvals page: the request, its ticket, whether it waits
+    for ServiceNow, and the requester's current key.
+    """
     waiting = coding_keys.waiting_on_itsm(r, cfg)
     return {
         **request_view(r),
@@ -84,6 +99,7 @@ def _admin_view(r: KeyRequest, cfg: dict[str, Any], current: ApiKey | None) -> d
 
 
 def _itsm_view(cfg: dict[str, Any], conns: list[Connection]) -> dict[str, Any]:
+    """The key request settings with the ServiceNow connections to choose from."""
     return {
         **cfg,
         "connections": [{"id": c.id, "name": c.name, "enabled": c.enabled} for c in conns],
@@ -91,6 +107,7 @@ def _itsm_view(cfg: dict[str, Any], conns: list[Connection]) -> dict[str, Any]:
 
 
 async def _servicenow(session: AsyncSession) -> list[Connection]:
+    """Every ServiceNow connection."""
     return list(
         (
             await session.scalars(select(Connection).where(Connection.type == "servicenow").order_by(Connection.name))
@@ -104,6 +121,9 @@ async def list_requests(
     settings: Settings = Depends(get_settings),
     _: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Pending key requests (checking ServiceNow for new approvals first), recent
+    decisions and the settings (admins only).
+    """
     cfg = await coding_keys.itsm_config(session, settings)
     pending = (
         await session.scalars(select(KeyRequest).where(KeyRequest.status == "pending").order_by(KeyRequest.created_at))
@@ -124,6 +144,7 @@ async def list_requests(
     ).all()
 
     async def current(r: KeyRequest) -> ApiKey | None:
+        """The key a request is about, or the requester's newest key."""
         if r.key_id:
             return await session.get(ApiKey, r.key_id)
         keys = await coding_keys.keys_of(session, r.requester)
@@ -150,6 +171,7 @@ async def set_itsm(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Save where key requests go. Audited."""
     ref, item = body.connection.strip(), body.catalog_item.strip()
     if ref:
         conn = await session.get(Connection, ref)
@@ -168,6 +190,7 @@ async def set_itsm(
 
 
 async def _pending(session: AsyncSession, request_id: str) -> KeyRequest:
+    """A pending request, locked for the decision; 404 or 409 otherwise."""
     r = await session.scalar(select(KeyRequest).where(KeyRequest.id == request_id).with_for_update())
     if r is None:
         raise HTTPException(404, "No such key request.")
@@ -271,7 +294,7 @@ async def approve(
     await coding_keys.note_ticket(
         r,
         settings,
-        comment="Approved. Collect your key on My AI in Posterra within "
+        comment="Approved. Collect your key in Posterra under My workspace, Access & requests, within "
         f"{settings.dev_key_collect_days} days." + (f" Note: {r.note}" if r.note else ""),
         work_note=f"Approved in Posterra by {who.username}. Key {k.key_hint} issued for {', '.join(models)}, "
         f"{budget}. The key itself is never put in this ticket.{ahead}",
@@ -290,6 +313,7 @@ async def approve(
 
 
 async def _record_override(username: str, r: KeyRequest, reason: str) -> None:
+    """Audit an approval made ahead of ServiceNow, with the reason."""
     if reason:
         await audit.record(
             username,
@@ -307,6 +331,7 @@ async def reject(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Turn down a request with a note, closing its ticket with the note. Audited."""
     r = await _pending(session, request_id)
     r.status, r.decided_by, r.decided_at, r.note = "rejected", who.username, now(), body.note.strip()
     await coding_keys.note_ticket(

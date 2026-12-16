@@ -43,14 +43,16 @@ _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 class ImportError_(ValueError):
-    pass
+    """An expense file Posterra can't read, with a message saying why."""
 
 
 def _key(name: str) -> str:
+    """A column name made comparable: lower case, with spaces and underscores alike."""
     return re.sub(r"[\s_]+", " ", (name or "").strip().lower())
 
 
 def _pick(row: dict[str, str], keys: tuple[str, ...]) -> str:
+    """The first non-empty value among these columns."""
     for k in keys:
         v = row.get(k)
         if v not in (None, ""):
@@ -59,6 +61,9 @@ def _pick(row: dict[str, str], keys: tuple[str, ...]) -> str:
 
 
 def _day(value: str) -> str:
+    """YYYY-MM-DD from an ISO date, a numeric date (month first unless that can't be),
+    or a date with the month's name.
+    """
     v = value.strip()
     try:
         return datetime.fromisoformat(v.replace("Z", "+00:00")).strftime("%Y-%m-%d")
@@ -82,6 +87,9 @@ def _day(value: str) -> str:
 
 
 def _num(value: str) -> float:
+    """An amount from text with commas or a currency sign; brackets make it negative,
+    and unreadable text is 0.
+    """
     v = (value or "").strip().replace(",", "").replace("$", "").replace("£", "").replace("€", "")
     neg = v.startswith("(") and v.endswith(")")
     try:

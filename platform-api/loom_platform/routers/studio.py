@@ -110,6 +110,9 @@ DEFAULT_CATALOG: dict[str, list[str]] = {
 
 
 def configured(settings: Settings) -> dict[str, list[str]]:
+    """The Studio catalog the installation starts with: from studio_catalog in the
+    chart, or the defaults.
+    """
     if settings.studio_catalog.strip():
         data = json.loads(settings.studio_catalog)
         return {k: list(data.get(k, DEFAULT_CATALOG[k])) for k in DEFAULT_CATALOG}
@@ -117,6 +120,7 @@ def configured(settings: Settings) -> dict[str, list[str]]:
 
 
 async def desired(session: AsyncSession, settings: Settings) -> dict[str, list[str]]:
+    """The Studio catalog an admin wants: the saved choices over the configured one."""
     row = await session.get(Setting, KEY)
     base = configured(settings)
     if row and row.value:
@@ -126,6 +130,10 @@ async def desired(session: AsyncSession, settings: Settings) -> dict[str, list[s
 
 
 async def apply(catalog: dict[str, list[str]], reason: str) -> dict[str, Any]:
+    """Push the catalog to Studio: block every component and template not allowed
+    (Posterra's own components are never blocked) and set the approved providers.
+    Returns the counts allowed and blocked.
+    """
     builder = adapters().builder
     components = await builder.components()
     templates = await builder.templates()
@@ -161,6 +169,10 @@ async def get_catalog(
     settings: Settings = Depends(get_settings),
     _: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Every Studio component and template with whether it is approved and whether
+    Studio shows it, the approved providers, and whether Studio is in step with the
+    saved catalog (admins only).
+    """
     catalog = await desired(session, settings)
     try:
         components = await adapters().builder.components()
@@ -192,6 +204,8 @@ async def get_catalog(
 
 
 class CatalogIn(BaseModel):
+    """The components and templates to allow in Studio."""
+
     components: list[str] = Field(max_length=2000)
     templates: list[str] = Field(max_length=500)
 
@@ -203,6 +217,9 @@ async def put_catalog(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Save which components and templates Studio allows, and push it to Studio. A 502
+    means it was saved but Studio hasn't taken it yet. Audited.
+    """
     catalog = await desired(session, settings)
     before = set(catalog["components"])
     catalog["components"] = sorted({c for c in body.components if not c.startswith(LOOM_PREFIX)})

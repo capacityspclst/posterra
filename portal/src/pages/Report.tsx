@@ -31,6 +31,7 @@ function monthsBack(n: number, from = new Date()): string[] {
 const monthName = (m: string, short = false) =>
   new Date(`${m}-15T12:00:00Z`).toLocaleDateString(undefined, short ? { month: "short" } : { month: "long", year: "numeric" });
 
+/** The monthly report, ready to print or save as PDF. */
 export default function Report({ go }: { go: (id: PageId) => void }) {
   const choices = monthsBack(12);
   // The last full month by default: that is what a monthly report covers.

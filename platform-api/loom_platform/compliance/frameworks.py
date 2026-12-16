@@ -24,6 +24,11 @@ Check = Callable[[dict[str, Any]], tuple[str, list[str]]]
 
 @dataclass(frozen=True)
 class Control:
+    """One control of a framework: its reference in the standard, what it asks, the
+    evidence Posterra shows for it, and the check that rates it from live records
+    (None when only a person can rate it).
+    """
+
     id: str
     ref: str
     title: str
@@ -37,6 +42,10 @@ class Control:
 
 @dataclass(frozen=True)
 class Framework:
+    """A framework Posterra rates (EU AI Act, ISO/IEC 42001, NIST AI RMF): its scope
+    and controls.
+    """
+
     id: str
     name: str
     short: str
@@ -45,11 +54,15 @@ class Framework:
 
 
 def _n(n: int, one: str, many: str | None = None) -> str:
+    """A count with its noun, singular or plural: '1 agent', '3 agents'."""
     return f"{n} {one if n == 1 else (many or one + 's')}"
 
 
 # ---------------------------------------------------------------- checks
 def logging(ev: dict[str, Any]) -> tuple[str, list[str]]:
+    """Rate record-keeping: whether the prompt record is on, how many calls it holds
+    for the period, and whether its hash chain verifies.
+    """
     r = ev["record"]
     if not r["enabled"]:
         return "gap", ["The prompt record (legal discovery) is turned off, so model calls aren't logged."]
@@ -71,6 +84,7 @@ def logging(ev: dict[str, Any]) -> tuple[str, list[str]]:
 
 
 def retention(ev: dict[str, Any]) -> tuple[str, list[str]]:
+    """Rate retention: how long records are kept, and active legal holds."""
     r = ev["record"]
     days = r["retention_days"]
     f = ["Records are kept forever." if days == 0 else f"Records are kept for {days} days."]
@@ -83,6 +97,9 @@ def retention(ev: dict[str, Any]) -> tuple[str, list[str]]:
 
 
 def inventory(ev: dict[str, Any]) -> tuple[str, list[str]]:
+    """Rate the AI inventory: how many agents are listed, by kind, how many have an
+    owner, and AI apps found in the estate.
+    """
     i = ev["inventory"]
     if not i["total"]:
         return "gap", ["The agent inventory is empty."]
@@ -96,6 +113,9 @@ def inventory(ev: dict[str, Any]) -> tuple[str, list[str]]:
 
 
 def risk(ev: dict[str, Any]) -> tuple[str, list[str]]:
+    """Rate risk assessment: how many agents are high or medium risk, and how many have
+    no owner or an owner who left.
+    """
     i = ev["inventory"]
     if not i["total"]:
         return "gap", ["No agents to assess: the inventory is empty."]
@@ -110,6 +130,10 @@ def risk(ev: dict[str, Any]) -> tuple[str, list[str]]:
 
 
 def oversight(ev: dict[str, Any]) -> tuple[str, list[str]]:
+    """Rate human oversight: owners confirming their agents on time (attestation),
+    agents with no owner or whose owner left (from HR sources), and agents switched
+    off.
+    """
     i = ev["inventory"]
     if not i["total"]:
         return "gap", ["No agents in the inventory to oversee."]
@@ -131,6 +155,10 @@ def oversight(ev: dict[str, Any]) -> tuple[str, list[str]]:
 
 
 def policies(ev: dict[str, Any]) -> tuple[str, list[str]]:
+    """Rate policy controls: live policies at the gateway and at connectors, enforcing
+    or monitoring, whether they were replayed before going live, and what they
+    blocked, redacted or flagged.
+    """
     p = ev["policies"]
     if not p["live"]:
         return "gap", ["No policy is live."]
@@ -145,6 +173,9 @@ def policies(ev: dict[str, Any]) -> tuple[str, list[str]]:
 
 
 def robustness(ev: dict[str, Any]) -> tuple[str, list[str]]:
+    """Rate accuracy and robustness: failed calls, shadow-test scores and enforcing
+    policies.
+    """
     u, e, p = ev["usage"], ev["evaluation"], ev["policies"]
     f = [f"{u['failure_rate']:.1%} of {u['calls']:,} model calls failed in the period."]
     if e["scored_in_period"]:
@@ -158,6 +189,7 @@ def robustness(ev: dict[str, Any]) -> tuple[str, list[str]]:
 
 
 def measurement(ev: dict[str, Any]) -> tuple[str, list[str]]:
+    """Rate measurement: shadow tests that judge models on real traffic."""
     e = ev["evaluation"]
     if not e["tests"]:
         return "gap", ["No shadow tests: model quality isn't measured on real traffic yet."]
@@ -169,6 +201,9 @@ def measurement(ev: dict[str, Any]) -> tuple[str, list[str]]:
 
 
 def incidents(ev: dict[str, Any]) -> tuple[str, list[str]]:
+    """Rate incident handling: alerts fired (critical ones too), where alerts go,
+    agents switched off or frozen when their owner left, and blocked calls.
+    """
     x = ev["incidents"]
     f = [
         f"{_n(x['alerts'], 'alert')} fired in the period ({x['critical']} critical).",
@@ -182,6 +217,9 @@ def incidents(ev: dict[str, Any]) -> tuple[str, list[str]]:
 
 
 def monitoring(ev: dict[str, Any]) -> tuple[str, list[str]]:
+    """Rate monitoring: audit events and who made them, alert and telemetry
+    destinations, and model calls and connector actions in the period.
+    """
     a, x, u = ev["audit"], ev["incidents"], ev["usage"]
     f = [
         f"{a['events']:,} audit events from "
@@ -197,6 +235,9 @@ def monitoring(ev: dict[str, Any]) -> tuple[str, list[str]]:
 
 
 def lifecycle(ev: dict[str, Any]) -> tuple[str, list[str]]:
+    """Rate change management: notable changes in the audit log (publish, retire,
+    policies, routes) and policies replayed before going live.
+    """
     a, p = ev["audit"], ev["policies"]
     changes = _action_counts(a["notable"])
     f = [
@@ -210,6 +251,9 @@ def lifecycle(ev: dict[str, Any]) -> tuple[str, list[str]]:
 
 
 def data(ev: dict[str, Any]) -> tuple[str, list[str]]:
+    """Rate data access: which business systems agents reach through the Connector Hub,
+    what draft agents may do there, writes, denials and rate limits.
+    """
     c = ev["connectors"]
     if not c["enabled"]:
         return "met", ["No business systems are connected, so agents reach no company data through Posterra."]
@@ -230,6 +274,9 @@ def data(ev: dict[str, Any]) -> tuple[str, list[str]]:
 
 
 def use(ev: dict[str, Any]) -> tuple[str, list[str]]:
+    """Rate acceptable use: spending limits on keys and the AI apps people use outside
+    Posterra.
+    """
     k, s = ev["keys"], ev["estate"]
     f = [
         f"{k['with_budget']} of {_n(k['active'], 'active key')} and {k['agent_keys_with_budget']} of "
@@ -244,6 +291,9 @@ def use(ev: dict[str, Any]) -> tuple[str, list[str]]:
 
 
 def third_party(ev: dict[str, Any]) -> tuple[str, list[str]]:
+    """Rate third-party AI: the model providers used, cloud and local model servers,
+    and outside AI apps still waiting for a decision.
+    """
     u, s = ev["usage"], ev["estate"]
     prov = ", ".join(f"{p} ({n:,})" for p, n in list(u["providers"].items())[:6]) or "none"
     f = [
@@ -258,6 +308,7 @@ def third_party(ev: dict[str, Any]) -> tuple[str, list[str]]:
 
 
 def accountability(ev: dict[str, Any]) -> tuple[str, list[str]]:
+    """Rate accountability: agents with a named owner, and owners who have left."""
     i = ev["inventory"]
     if not i["total"]:
         return "gap", ["The agent inventory is empty."]
@@ -269,6 +320,9 @@ def accountability(ev: dict[str, Any]) -> tuple[str, list[str]]:
 
 
 def deactivate(ev: dict[str, Any]) -> tuple[str, list[str]]:
+    """Rate the ability to switch AI off: agents switched off or frozen when their
+    owner left, and route changes applied.
+    """
     i, x = ev["inventory"], ev["incidents"]
     if not i["total"]:
         return "gap", ["No agents in the inventory."]
@@ -281,6 +335,9 @@ def deactivate(ev: dict[str, Any]) -> tuple[str, list[str]]:
 
 
 def credentials(ev: dict[str, Any]) -> tuple[str, list[str]]:
+    """Rate credential management: key hygiene findings, leaked keys and the key
+    policy.
+    """
     k = ev["keys"]
     h, p = k["hygiene"], k["policy"]
     by = h["by_finding"]
@@ -324,6 +381,7 @@ def credentials(ev: dict[str, Any]) -> tuple[str, list[str]]:
 
 
 def _action_counts(rows: list[dict[str, Any]]) -> list[tuple[str, int]]:
+    """The five most frequent actions among audit rows, with counts."""
     out: dict[str, int] = {}
     for r in rows:
         out[r["action"]] = out.get(r["action"], 0) + 1
@@ -635,6 +693,7 @@ def rate(fw: Framework, ev: dict[str, Any], notes: dict[str, Any]) -> list[dict[
 
 
 def summarise(controls: list[dict[str, Any]]) -> dict[str, int]:
+    """How many controls are met, attested, partial, gaps and manual."""
     out = {"met": 0, "attested": 0, "partial": 0, "gap": 0, "manual": 0}
     for c in controls:
         out[c["status"]] += 1

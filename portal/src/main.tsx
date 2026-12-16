@@ -1,3 +1,5 @@
+// The console's entry point: mounts the app.
+
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";

@@ -32,10 +32,12 @@ MAX_REGO = 100_000
 
 
 def _slug(text: str) -> str:
+    """A policy id from its name: lower case, hyphens, at most 50 characters."""
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:50] or "policy"
 
 
 def _points(v: list[Any] | None) -> list[str]:
+    """Where a policy applies, sorted; the gateway when nothing is set."""
     return sorted(v or ["gateway"])
 
 
@@ -50,6 +52,10 @@ def _replayed(p: Policy) -> bool:
 
 
 def _out(p: Policy, full: bool = False) -> dict[str, Any]:
+    """A policy for the console: its mode, version and points, decisions in the last
+    week, and whether the last replay still matches the draft. With full, the draft
+    and published Rego too.
+    """
     replay = dict(p.last_replay or {})
     stale = bool(replay) and (
         replay.get("sha") != service.draft_sha(p.draft) or _points(replay.get("points")) != _points(p.draft_points)
@@ -76,6 +82,7 @@ def _out(p: Policy, full: bool = False) -> dict[str, Any]:
 
 
 async def _get(session: AsyncSession, policy_id: str) -> Policy:
+    """A policy by id, or a 404."""
     p = await session.get(Policy, policy_id)
     if p is None:
         raise HTTPException(404, "That policy doesn't exist.")
@@ -83,6 +90,9 @@ async def _get(session: AsyncSession, policy_id: str) -> Policy:
 
 
 async def _compile(policy_id: str, body: str) -> None:
+    """Check a draft compiles in OPA: 400 with OPA's error when it doesn't, 502 when
+    OPA can't be reached. Drafts are limited to 100 KB.
+    """
     if len(body) > MAX_REGO:
         raise HTTPException(400, "Keep a policy under 100 KB.")
     try:
@@ -98,6 +108,10 @@ async def _compile(policy_id: str, body: str) -> None:
 async def overview(
     session: AsyncSession = Depends(get_session), _: Principal = Depends(require_admin)
 ) -> dict[str, Any]:
+    """Every policy with its decisions in the last 7 days, the latest decisions,
+    whether OPA is answering, the templates to start from and example inputs for Try
+    (admins only).
+    """
     policies = (await session.scalars(select(Policy).order_by(Policy.name))).all()
     since = now() - timedelta(days=7)
     counts = (
@@ -142,11 +156,16 @@ async def overview(
 async def get_policy(
     policy_id: str, session: AsyncSession = Depends(get_session), _: Principal = Depends(require_admin)
 ) -> dict[str, Any]:
+    """One policy with its draft and published Rego."""
     return _out(await _get(session, policy_id), full=True)
 
 
 # ------------------------------------------------------------------ write
 class PolicyIn(BaseModel):
+    """A new policy: name and description, and Rego written by hand or from a template,
+    with the points it applies at.
+    """
+
     name: str = Field(min_length=1, max_length=200)
     description: str = Field(default="", max_length=2000)
     template: str = ""
@@ -158,6 +177,10 @@ Points = list[Annotated[str, Field(pattern="^(gateway|connector|ide)$")]]
 
 
 class PolicyPatch(BaseModel):
+    """Changes to a policy's name, description, draft or where the draft will apply.
+    The live version only changes on publish.
+    """
+
     name: str | None = Field(default=None, min_length=1, max_length=200)
     description: str | None = Field(default=None, max_length=2000)
     draft: str | None = None
@@ -169,6 +192,9 @@ class PolicyPatch(BaseModel):
 async def create_policy(
     body: PolicyIn, session: AsyncSession = Depends(get_session), who: Principal = Depends(require_admin)
 ) -> dict[str, Any]:
+    """Create a policy as a draft that does nothing until it is published. The Rego
+    must compile. Audited.
+    """
     tpl = next((t for t in TEMPLATES if t["id"] == body.template), None)
     if body.template and tpl is None:
         raise HTTPException(400, "Unknown template.")
@@ -204,6 +230,7 @@ async def update_policy(
     session: AsyncSession = Depends(get_session),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Change a policy's draft (it must compile), name, description or points. Audited."""
     p = await _get(session, policy_id)
     if body.draft is not None:
         await _compile(policy_id, body.draft)
@@ -229,6 +256,9 @@ async def update_policy(
 async def delete_policy(
     policy_id: str, session: AsyncSession = Depends(get_session), who: Principal = Depends(require_admin)
 ) -> dict[str, Any]:
+    """Delete a policy and take it off the gateway and connectors straight away.
+    Audited.
+    """
     p = await _get(session, policy_id)
     await session.delete(p)
     await session.commit()
@@ -239,6 +269,10 @@ async def delete_policy(
 
 # ------------------------------------------------------------------ try it
 class TryIn(BaseModel):
+    """A test input for a policy, against the draft (or the given Rego) without
+    recording anything.
+    """
+
     draft: str | None = None
     input: dict[str, Any] = Field(default_factory=dict)
 
@@ -288,6 +322,8 @@ async def try_policy(
 
 # ------------------------------------------------------------------ replay and publish
 class ReplayIn(BaseModel):
+    """How many past days of calls to replay a draft on (at most 30)."""
+
     days: int = Field(default=30, ge=1, le=30)
 
 
@@ -298,6 +334,9 @@ async def replay(
     session: AsyncSession = Depends(get_session),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Start replaying the draft on past calls in the background, to see what it would
+    have blocked, redacted or flagged before it goes live. Audited.
+    """
     p = await _get(session, policy_id)
     await _compile(policy_id, p.draft)
     points = _points(p.draft_points)
@@ -321,6 +360,10 @@ async def replay(
 
 
 class PublishIn(BaseModel):
+    """Publish as monitor (record only) or enforce. Publishing a draft that wasn't
+    replayed needs without_replay.
+    """
+
     mode: str = Field(pattern="^(monitor|enforce)$")
     # Publishing without a replay of this exact draft must be deliberate.
     without_replay: bool = False
@@ -333,6 +376,10 @@ async def publish(
     session: AsyncSession = Depends(get_session),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Publish the draft as the policy's new version, in monitor or enforce mode, and
+    push it to OPA. Refused unless this exact draft was replayed at these points, or
+    without_replay is set. Audited.
+    """
     p = await _get(session, policy_id)
     await _compile(policy_id, p.draft)
     replayed = _replayed(p)
@@ -364,6 +411,8 @@ async def publish(
 
 
 class ModeIn(BaseModel):
+    """A policy's mode: monitor, enforce or off."""
+
     mode: str = Field(pattern="^(monitor|enforce|off)$")
 
 
@@ -374,6 +423,9 @@ async def set_mode(
     session: AsyncSession = Depends(get_session),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Switch a published policy between monitor, enforce and off without changing its
+    Rego. Audited.
+    """
     p = await _get(session, policy_id)
     if not p.rego:
         raise HTTPException(409, "Publish the policy first.")
@@ -386,6 +438,10 @@ async def set_mode(
 
 # ------------------------------------------------------------------ gateway and Connector Hub
 class CheckIn(BaseModel):
+    """One call to check against live policies: where it happens (gateway or
+    connector), who and what made it, and its text.
+    """
+
     point: str = Field(default="gateway", pattern="^(gateway|connector)$")
     user: str = ""
     key: str = ""
@@ -407,6 +463,10 @@ class CheckIn(BaseModel):
 
 @router.post("/internal/policy/check", dependencies=[Depends(require_internal)])
 async def check(body: CheckIn, session: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+    """Check one model call or connector action against the live policies (internal:
+    the gateway and the Connector Hub). 503 when OPA can't answer; the caller
+    decides whether to fail open (LOOM_POLICY_FAIL_OPEN).
+    """
     try:
         return await _check(body, session)
     except PolicyError as exc:
@@ -415,6 +475,10 @@ async def check(body: CheckIn, session: AsyncSession = Depends(get_session)) -> 
 
 
 async def _check(body: CheckIn, session: AsyncSession) -> dict[str, Any]:
+    """Evaluate the live policies for this point on the call: allow, block, redact or
+    flag, with the policies that decided and the redacted text. Decisions are
+    recorded.
+    """
     live = await service.sync(session)
     if not service.applies(live, body.point):
         return {"action": "allow"}

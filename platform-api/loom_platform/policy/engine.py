@@ -45,6 +45,7 @@ class NotLoaded(PolicyError):
 
 
 def package_name(policy_id: str) -> str:
+    """A Rego package name from a policy id."""
     return re.sub(r"[^a-z0-9_]", "_", policy_id.lower())
 
 
@@ -60,6 +61,9 @@ def module(policy_id: str, body: str, live: bool = True, suffix: str = "") -> st
 
 
 def _result(raw: Any) -> dict[str, dict[str, list[str]]]:
+    """Decisions by policy id (deny, redact and flag reasons, sorted) from raw
+    evaluation output.
+    """
     out: dict[str, dict[str, list[str]]] = {}
     for pid, v in (raw or {}).items():
         v = v if isinstance(v, dict) else {}
@@ -92,6 +96,9 @@ def _rc_eval(modules: dict[str, str], query: str, inputs: list[Any]) -> list[Any
 
 
 def _rc_check(name: str, text: str) -> str:
+    """Compile one module with rego-cpp (regopy): the error text, or an empty string
+    when it compiles. Runs in the worker process.
+    """
     from regopy import Interpreter
 
     rego = Interpreter()
@@ -112,6 +119,9 @@ class RegoCpp:
         self._pool: concurrent.futures.ProcessPoolExecutor | None = None
 
     def _executor(self) -> concurrent.futures.ProcessPoolExecutor:
+        """The single worker process the embedded evaluator runs in, started with
+        forkserver because forking a threaded server isn't safe.
+        """
         if self._pool is None:
             # forkserver: forking a multi-threaded server process isn't safe.
             ctx = multiprocessing.get_context("forkserver")
@@ -119,6 +129,9 @@ class RegoCpp:
         return self._pool
 
     async def _run(self, fn: Any, *args: Any) -> Any:
+        """Run an evaluator function in the worker process. A crashed worker is
+        replaced on the next call and reported as PolicyError.
+        """
         try:
             return await asyncio.get_running_loop().run_in_executor(self._executor(), fn, *args)
         except concurrent.futures.process.BrokenProcessPool as exc:
@@ -128,23 +141,30 @@ class RegoCpp:
             raise PolicyError(str(exc)) from exc
 
     async def load(self, live: dict[str, str]) -> None:
+        """Hold the live policies (and the main module that combines them) for
+        evaluation.
+        """
         self.modules = {"main": MAIN, **{f"policy-{k}": module(k, v) for k, v in live.items()}}
 
     async def check(self, policy_id: str, body: str) -> str:
+        """Whether a draft compiles; the error text, or an empty string."""
         return await self._run(_rc_check, policy_id, module(policy_id, body, live=False))
 
     async def evaluate(self, inp: dict[str, Any]) -> dict[str, dict[str, list[str]]]:
+        """Decisions of every live policy on one input; nothing when no policy is live."""
         if len(self.modules) == 1:
             return {}
         [raw] = await self._run(_rc_eval, self.modules, "data.loom.main.result", [inp])
         return _result(raw)
 
     async def try_draft(self, policy_id: str, body: str, inputs: list[dict[str, Any]]) -> list[dict[str, list[str]]]:
+        """A draft's decisions on each input, without making it live (try and replay)."""
         mods = {"draft": module(policy_id, body, live=False)}
         raws = await self._run(_rc_eval, mods, f"data.loom.drafts.{package_name(policy_id)}", inputs)
         return [_result({"d": r or {}})["d"] for r in raws]
 
     async def close(self) -> None:
+        """Stop the worker process."""
         if self._pool:
             self._pool.shutdown(cancel_futures=True)
             self._pool = None
@@ -159,6 +179,9 @@ class Opa:
         self.client = httpx.AsyncClient(base_url=self.url, timeout=10, transport=transport)
 
     async def _put(self, pid: str, text: str) -> str:
+        """Upload a module to OPA. An empty string when OPA took it, else OPA's compile
+        error.
+        """
         try:
             r = await self.client.put(f"/v1/policies/{pid}", content=text, headers={"Content-Type": "text/plain"})
         except httpx.HTTPError as exc:
@@ -175,12 +198,16 @@ class Opa:
         return detail or f"OPA answered {r.status_code}."
 
     async def _delete(self, pid: str) -> None:
+        """Remove a module from OPA, ignoring errors."""
         try:
             await self.client.delete(f"/v1/policies/{pid}")
         except httpx.HTTPError:
             pass
 
     async def load(self, live: dict[str, str]) -> None:
+        """Make OPA's Posterra modules match the live policies: upload new and changed
+        ones, delete the rest.
+        """
         want = {PREFIX + "main": MAIN, **{f"{PREFIX}policies/{k}": module(k, v) for k, v in live.items()}}
         try:
             have = {p["id"] for p in (await self.client.get("/v1/policies")).json().get("result", [])}
@@ -195,12 +222,14 @@ class Opa:
                 raise PolicyError(f"OPA refused {pid}: {err}")
 
     async def check(self, policy_id: str, body: str) -> str:
+        """Whether a draft compiles: upload it under a check id, then remove it."""
         pid = f"{PREFIX}check/{package_name(policy_id)}"
         err = await self._put(pid, module(policy_id, body, live=False))
         await self._delete(pid)
         return err
 
     async def _query(self, path: str, inp: Any) -> Any:
+        """Query a data path in OPA with an input."""
         try:
             r = await self.client.post(f"/v1/data/{path}", json={"input": inp})
         except httpx.HTTPError as exc:
@@ -210,6 +239,9 @@ class Opa:
         return r.json().get("result")
 
     async def evaluate(self, inp: dict[str, Any]) -> dict[str, dict[str, list[str]]]:
+        """Decisions of every live policy on one input. NotLoaded when OPA restarted
+        and lost Posterra's modules, so the caller can load them again.
+        """
         raw = await self._query("loom/main/result", inp)
         if raw is None:
             # Posterra's modules aren't there: OPA restarted and lost them.
@@ -218,6 +250,10 @@ class Opa:
 
     async def try_draft(self, policy_id: str, body: str, inputs: list[dict[str, Any]]) -> list[dict[str, list[str]]]:
         # A package of its own per run, so a try and a replay of the same policy can't collide.
+        """A draft's decisions on each input in one OPA query, under a package of its
+        own per run so a try and a replay never collide. The draft is removed
+        afterwards.
+        """
         tag = "_" + secrets.token_hex(4)
         pkg = package_name(policy_id) + tag
         pid = f"{PREFIX}drafts/{pkg}"
@@ -247,6 +283,7 @@ class Opa:
             await self._delete(pid)
 
     async def close(self) -> None:
+        """Close the HTTP client."""
         await self.client.aclose()
 
 

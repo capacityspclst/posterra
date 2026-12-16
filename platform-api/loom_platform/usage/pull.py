@@ -29,7 +29,7 @@ DEFAULT_URLS = {"openai": "https://api.openai.com", "anthropic": "https://api.an
 
 
 class PullError(RuntimeError):
-    pass
+    """Reading a provider's usage failed, with a message to show the admin."""
 
 
 def set_transport(transport: httpx.AsyncBaseTransport | None) -> None:
@@ -41,6 +41,9 @@ def set_transport(transport: httpx.AsyncBaseTransport | None) -> None:
 async def _pages(
     client: httpx.AsyncClient, url: str, params: list[tuple[str, Any]], headers: dict[str, str]
 ) -> list[dict[str, Any]]:
+    """Every bucket from a paged usage or cost endpoint, up to MAX_PAGES pages. Network
+    errors, a refused key and other failures raise PullError.
+    """
     buckets: list[dict[str, Any]] = []
     page = None
     for _ in range(MAX_PAGES):
@@ -62,12 +65,16 @@ async def _pages(
 
 
 def _day_of(value: Any) -> str:
+    """YYYY-MM-DD from a Unix timestamp or an ISO string."""
     if isinstance(value, int | float):
         return datetime.fromtimestamp(value, UTC).strftime("%Y-%m-%d")
     return str(value or "")[:10]
 
 
 async def _openai(base: str, key: str, start: datetime, client: httpx.AsyncClient) -> list[dict[str, Any]]:
+    """OpenAI usage since the start date: tokens and requests by day, model and key,
+    then billed cost by day and line item.
+    """
     headers = {"Authorization": f"Bearer {key}"}
     since = int(start.timestamp())
     rows: list[dict[str, Any]] = []
@@ -117,6 +124,9 @@ async def _openai(base: str, key: str, start: datetime, client: httpx.AsyncClien
 
 
 async def _anthropic(base: str, key: str, start: datetime, client: httpx.AsyncClient) -> list[dict[str, Any]]:
+    """Anthropic usage since the start date: tokens by day, model and key, then billed
+    cost by day and description.
+    """
     headers = {"x-api-key": key, "anthropic-version": "2023-06-01"}
     since = start.strftime("%Y-%m-%dT00:00:00Z")
     rows: list[dict[str, Any]] = []
@@ -174,6 +184,7 @@ async def _anthropic(base: str, key: str, start: datetime, client: httpx.AsyncCl
 
 
 def _cost_row(day: str, provider: str, item: str, usd: float) -> dict[str, Any]:
+    """A billed-cost row, with no tokens, in the same shape as a usage row."""
     return {
         "day": day,
         "provider": provider,

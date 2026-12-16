@@ -24,10 +24,14 @@ GROUP_FIELDS = "id,displayName,description,mail,securityEnabled,groupTypes"
 
 
 def _graph(ctx: ActionContext) -> str:
+    """The Microsoft Graph v1.0 base address (graph_url can point at a test server)."""
     return ctx.get("graph_url", "https://graph.microsoft.com").rstrip("/") + "/v1.0"
 
 
 async def _headers(ctx: ActionContext) -> dict[str, str]:
+    """Headers for Graph: an app-only token for the tenant (client credentials), cached
+    by the hub, and ConsistencyLevel: eventual so $search and $count work.
+    """
     ctx.require("tenant_id", "client_id", "client_secret")
     login = ctx.get("login_url", "https://login.microsoftonline.com").rstrip("/")
     token = await ctx.oauth_token(
@@ -44,13 +48,17 @@ async def _headers(ctx: ActionContext) -> dict[str, str]:
 
 
 async def _get(ctx: ActionContext, path: str, params: dict[str, Any] | None = None) -> Any:
+    """GET from Graph, signing in again once if the token was refused."""
+
     async def again() -> dict[str, str]:
+        """Fresh headers after a refused token."""
         return await _headers(ctx)
 
     return await ctx.request("GET", _graph(ctx) + path, headers=await _headers(ctx), params=params, retry_auth=again)
 
 
 def _ref(value: str) -> str:
+    """A user or group reference (id, sign-in name or email) made safe for a URL path."""
     value = (value or "").strip()
     if not value:
         raise ConnectorError("Give a user's id, sign-in name or email.")
@@ -67,10 +75,12 @@ def _clean(body: Any) -> Any:
 
 
 def _search_term(q: str) -> str:
+    """A search text without quotes, which would break Graph's $search syntax."""
     return (q or "").replace('"', "").strip()
 
 
 async def find_users(ctx: ActionContext, a: dict[str, Any]) -> Any:
+    """Action: find people by name, email or sign-in name (10 by default, at most 50)."""
     q = _search_term(a.get("query", ""))
     if not q:
         raise ConnectorError("Say who to look for.")
@@ -84,22 +94,27 @@ async def find_users(ctx: ActionContext, a: dict[str, Any]) -> Any:
 
 
 async def get_user(ctx: ActionContext, a: dict[str, Any]) -> Any:
+    """Action: one person's directory profile."""
     return _clean(await _get(ctx, f"/users/{_ref(a.get('user', ''))}", {"$select": USER_FIELDS}))
 
 
 async def get_manager(ctx: ActionContext, a: dict[str, Any]) -> Any:
+    """Action: a person's manager."""
     return _clean(await _get(ctx, f"/users/{_ref(a.get('user', ''))}/manager", {"$select": USER_FIELDS}))
 
 
 async def list_direct_reports(ctx: ActionContext, a: dict[str, Any]) -> Any:
+    """Action: the people who report to a person."""
     return _clean(await _get(ctx, f"/users/{_ref(a.get('user', ''))}/directReports", {"$select": USER_FIELDS}))
 
 
 async def list_user_groups(ctx: ActionContext, a: dict[str, Any]) -> Any:
+    """Action: the groups a person is a member of."""
     return _clean(await _get(ctx, f"/users/{_ref(a.get('user', ''))}/memberOf", {"$select": GROUP_FIELDS}))
 
 
 async def find_groups(ctx: ActionContext, a: dict[str, Any]) -> Any:
+    """Action: find groups by name (up to 25)."""
     q = _search_term(a.get("query", ""))
     if not q:
         raise ConnectorError("Say which group to look for.")
@@ -108,16 +123,19 @@ async def find_groups(ctx: ActionContext, a: dict[str, Any]) -> Any:
 
 
 async def list_group_members(ctx: ActionContext, a: dict[str, Any]) -> Any:
+    """Action: a group's members (up to 100)."""
     gid = _ref(a.get("group_id", ""))
     return _clean(await _get(ctx, f"/groups/{gid}/members", {"$select": USER_FIELDS, "$top": "100"}))
 
 
 async def _resolve_user_id(ctx: ActionContext, user: str) -> str:
+    """A user's object id from any reference Graph accepts."""
     found = await _get(ctx, f"/users/{_ref(user)}", {"$select": "id"})
     return str(found["id"])
 
 
 async def add_group_member(ctx: ActionContext, a: dict[str, Any]) -> Any:
+    """Action (write): add a person to a group."""
     gid = _ref(a.get("group_id", ""))
     uid = await _resolve_user_id(ctx, a.get("user", ""))
     body = {"@odata.id": f"{_graph(ctx)}/directoryObjects/{uid}"}
@@ -126,6 +144,7 @@ async def add_group_member(ctx: ActionContext, a: dict[str, Any]) -> Any:
 
 
 async def remove_group_member(ctx: ActionContext, a: dict[str, Any]) -> Any:
+    """Action (write): remove a person from a group."""
     gid = _ref(a.get("group_id", ""))
     uid = await _resolve_user_id(ctx, a.get("user", ""))
     await ctx.request("DELETE", f"{_graph(ctx)}/groups/{gid}/members/{uid}/$ref", headers=await _headers(ctx))
@@ -155,6 +174,7 @@ async def _pages(ctx: ActionContext, path: str, params: dict[str, Any]) -> list[
     headers = await _headers(ctx)
 
     async def again() -> dict[str, str]:
+        """Fresh headers after a refused token."""
         return await _headers(ctx)
 
     body = await ctx.request("GET", _graph(ctx) + path, headers=headers, params=params, retry_auth=again)
@@ -172,6 +192,7 @@ async def _pages(ctx: ActionContext, path: str, params: dict[str, Any]) -> list[
 
 
 def _iso(value: Any) -> str:
+    """A Graph timestamp as text, cut to 32 characters."""
     return str(value or "")[:32]
 
 
@@ -224,6 +245,9 @@ async def collect_ai_signals(ctx: ActionContext, days: int = 30) -> dict[str, An
     users: dict[str, str] = {}
 
     async def upn(uid: str) -> str:
+        """A user's sign-in name from their id, looked up once and cached; past
+        MAX_USER_LOOKUPS the id is used as is.
+        """
         if uid in users:
             return users[uid]
         if len(users) >= MAX_USER_LOOKUPS:
@@ -306,6 +330,9 @@ async def collect_ai_signals(ctx: ActionContext, days: int = 30) -> dict[str, An
 
 
 def _why(exc: ConnectorError, permission: str) -> str:
+    """A Graph error for the admin, naming the permission to grant when Graph refused
+    for lack of it.
+    """
     if exc.status in (401, 403):
         return f"Graph refused ({exc.status}). Give the app registration {permission} and grant admin consent."
     return str(exc)
@@ -326,6 +353,7 @@ async def person_status(ctx: ActionContext, email: str) -> tuple[str, str]:
 
 
 async def test(ctx: ActionContext) -> str:
+    """Connection test: sign in to the tenant and read one user."""
     body = await _get(ctx, "/users", {"$top": "1", "$select": "id"})
     return f"Signed in to tenant {ctx.get('tenant_id')} and read the directory ({len(body.get('value', []))} user)."
 

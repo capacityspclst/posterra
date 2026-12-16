@@ -42,6 +42,7 @@ function sourceLabel(s: string) {
   return SOURCE_LABEL[s] ?? s;
 }
 
+/** The AI estate page. */
 export default function Estate() {
   const data = useLoad(() => api.get<EstateOverview>("/api/estate"), [], 30000);
   const [filter, setFilter] = useState<"all" | EstateStatus>("all");

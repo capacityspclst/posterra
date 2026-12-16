@@ -8,6 +8,11 @@ The Posterra Admin Console shows this history on its **Releases** page, and the 
 
 ## Unreleased
 
+### Changed
+
+- **Messages point to My workspace.** Sign-in errors from the coding agents API and the Connector Hub, ServiceNow ticket comments, the console's Coding agents page and Posterra Code now send people to **My workspace › Access & requests**. My AI was renamed in 0.7.1.
+- **Comments throughout the code.** Every function, class and export in the Platform API, the Studio and gateway add-ons, the console and Posterra Code now says what it does, and every source file, Helm template and workflow has a header. The Platform API's endpoint descriptions in its OpenAPI document come from these. The README covers 0.5.0 to 0.7.1, with current screenshots. Upgrading restarts Studio and the gateway once, because their add-on files changed.
+
 ## 0.7.1 - 2026-12-16 · Safer Studio, installs tested before release
 
 Studio flows can reach only Posterra's own services, every release is now installed on a fresh VM and signed in to before it is announced, and the guided installer works on newer Ubuntu kernels and with Helm 4. ClickHouse stops filling its disk with its own logs, Posterra trusts your organisation's certificate authority, and builders get a workspace that leads with their agents. Server sizing is published in [docs/install/sizing.md](docs/install/sizing.md).

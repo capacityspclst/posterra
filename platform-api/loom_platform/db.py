@@ -13,14 +13,18 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
 def now() -> datetime:
+    """The current time in UTC."""
     return datetime.now(UTC)
 
 
 def new_id() -> str:
+    """A new 12-character id."""
     return uuid.uuid4().hex[:12]
 
 
 class Base(DeclarativeBase):
+    """The base for every table. dict and list columns are stored as JSON."""
+
     type_annotation_map = {dict[str, Any]: JSON, list[Any]: JSON}
 
 
@@ -206,7 +210,7 @@ class KeyLeak(Base):
 
 
 class KeyRequest(Base):
-    """A developer's request for a coding-tools key (My AI). A platform admin
+    """A developer's request for a coding-tools key (My workspace, Access & requests). A platform admin
     approves or rejects it; when an ITSM connection is set, the request is also
     a ticket there (a catalog request or an incident) that Posterra keeps up to
     date. An approved key waits here, encrypted, until the developer collects
@@ -260,6 +264,10 @@ class TeamPolicy(Base):
 
 
 class AuditEvent(Base):
+    """One entry in the audit log: who did what to which target, whether it worked, the
+    details and the trace id of the request.
+    """
+
     __tablename__ = "audit_events"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
@@ -274,6 +282,8 @@ class AuditEvent(Base):
 
 
 class Setting(Base):
+    """A stored setting by key, with room for text, a flag or a number."""
+
     __tablename__ = "settings"
     key: Mapped[str] = mapped_column(String(100), primary_key=True)
     value: Mapped[str] = mapped_column(Text, default="")
@@ -1119,6 +1129,7 @@ _sessions: async_sessionmaker[AsyncSession] | None = None
 
 
 def init_engine(url: str) -> AsyncEngine:
+    """Connect to the database and set up the session factory."""
     global _engine, _sessions
     _engine = create_async_engine(url, pool_pre_ping=True)
     _sessions = async_sessionmaker(_engine, expire_on_commit=False)
@@ -1126,6 +1137,7 @@ def init_engine(url: str) -> AsyncEngine:
 
 
 async def create_schema() -> None:
+    """Create any missing tables and columns. Posterra doesn't use migrations."""
     assert _engine is not None
     async with _engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
@@ -1164,10 +1176,12 @@ def add_column_ddl(table: str, col: Any, dialect: Any) -> str:
 
 
 def sessions() -> async_sessionmaker[AsyncSession]:
+    """The session factory. The database must be set up first."""
     assert _sessions is not None, "database not initialised"
     return _sessions
 
 
 async def get_session() -> AsyncIterator[AsyncSession]:
+    """A database session for one request."""
     async with sessions()() as session:
         yield session

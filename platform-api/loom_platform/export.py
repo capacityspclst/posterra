@@ -53,16 +53,19 @@ VERIFY = """How to verify this export
 
 
 def signing_key(encryption_key: str) -> bytes:
+    """The key used to sign discovery exports, derived from the encryption key."""
     if not encryption_key:
         raise RuntimeError("LOOM_ENCRYPTION_KEY is not set")
     return hmac.new(encryption_key.encode(), b"loom-discovery-export-v1", hashlib.sha256).digest()
 
 
 def sign(encryption_key: str, data: bytes) -> str:
+    """An HMAC-SHA256 signature of the data."""
     return hmac.new(signing_key(encryption_key), data, hashlib.sha256).hexdigest()
 
 
 def _dump(obj: Any) -> bytes:
+    """JSON bytes in a stable order, so the same data always hashes the same."""
     return json.dumps(obj, ensure_ascii=False, indent=2, sort_keys=True, default=str).encode()
 
 
@@ -96,6 +99,7 @@ def build_export(
     custody_bytes = _dump(custody)
 
     def digest(b: bytes) -> dict[str, Any]:
+        """The SHA-256 and size of a file in the export."""
         return {"sha256": hashlib.sha256(b).hexdigest(), "bytes": len(b)}
 
     manifest = {

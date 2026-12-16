@@ -30,18 +30,26 @@ MAX_OUTCOMES_PER_POST = 1000
 
 
 class Rule(BaseModel):
+    """One rule that matches gateway calls to a use case: what to match on (one of compute.MATCHES) and the pattern."""
+
     match: str
     pattern: str = Field(min_length=1, max_length=300)
 
     @field_validator("match")
     @classmethod
     def known(cls, v: str) -> str:
+        """Refuse a match field the value calculation doesn't know."""
         if v not in compute.MATCHES:
             raise ValueError(f"match must be one of {', '.join(compute.MATCHES)}")
         return v
 
 
 class UseCaseIn(BaseModel):
+    """A use case as an admin creates or edits it: its name, owner, what one outcome is
+    called, whether outcomes are counted by hand or from requests, what each one is
+    worth, and the rules that assign AI cost to it.
+    """
+
     name: str = Field(min_length=1, max_length=200)
     description: str = Field(default="", max_length=2000)
     owner: str = Field(default="", max_length=200)
@@ -54,6 +62,8 @@ class UseCaseIn(BaseModel):
 
 
 class OutcomeIn(BaseModel):
+    """Outcomes counted for one use case on one day (today when the day is left out)."""
+
     use_case_id: str = Field(min_length=1, max_length=60)
     day: str = Field(default="", pattern=r"^(\d{4}-\d{2}-\d{2})?$")
     count: float = Field(ge=0, le=10_000_000)
@@ -61,10 +71,13 @@ class OutcomeIn(BaseModel):
 
 
 class OutcomesIn(BaseModel):
+    """A batch of outcome counts, as another system posts them (at most MAX_OUTCOMES_PER_POST)."""
+
     outcomes: list[OutcomeIn] = Field(min_length=1, max_length=MAX_OUTCOMES_PER_POST)
 
 
 def _month(value: str | None) -> ledger.Month:
+    """The reporting month from the query string, or a 400 the console can show."""
     try:
         return ledger.parse_month(value)
     except ValueError as exc:
@@ -72,10 +85,12 @@ def _month(value: str | None) -> ledger.Month:
 
 
 def _slug(text: str) -> str:
+    """A use case id from its name: lower case, hyphens, at most 50 characters."""
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:50] or "use-case"
 
 
 async def _get(session: AsyncSession, case_id: str) -> UseCase:
+    """The use case with this id, or a 404."""
     c = await session.get(UseCase, case_id)
     if c is None:
         raise HTTPException(404, "That use case doesn't exist.")
@@ -88,6 +103,7 @@ async def overview(
     session: AsyncSession = Depends(get_session),
     _: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Every use case for the month with its AI cost, outcomes, cost per outcome, value and return (admins only)."""
     return await compute.build(session, _month(month))
 
 
@@ -95,6 +111,9 @@ async def overview(
 async def create_use_case(
     body: UseCaseIn, session: AsyncSession = Depends(get_session), who: Principal = Depends(require_admin)
 ) -> dict[str, Any]:
+    """Create a use case. Its id comes from the name, with a number added if that id is
+    taken; it goes to the end of the list. Audited.
+    """
     base = sid = _slug(body.name)
     n = 1
     while await session.get(UseCase, sid) is not None:
@@ -120,6 +139,7 @@ async def update_use_case(
     session: AsyncSession = Depends(get_session),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Replace a use case's settings and rules. Audited."""
     c = await _get(session, case_id)
     for k, v in body.model_dump().items():
         setattr(c, k, v)
@@ -151,6 +171,7 @@ async def move_use_case(
 async def delete_use_case(
     case_id: str, session: AsyncSession = Depends(get_session), who: Principal = Depends(require_admin)
 ) -> dict[str, Any]:
+    """Delete a use case and every outcome recorded for it. Audited."""
     c = await _get(session, case_id)
     await session.execute(delete(UseCaseOutcome).where(UseCaseOutcome.use_case_id == case_id))
     await session.delete(c)
@@ -166,6 +187,7 @@ async def list_outcomes(
     session: AsyncSession = Depends(get_session),
     _: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """The latest 500 outcome records for the month, for one use case or all of them."""
     m = _month(month)
     q = select(UseCaseOutcome).where(UseCaseOutcome.day >= m.first_day, UseCaseOutcome.day <= m.last_day)
     if use_case_id:
@@ -219,6 +241,7 @@ async def record_outcomes(
 async def delete_outcome(
     outcome_id: int, session: AsyncSession = Depends(get_session), who: Principal = Depends(require_admin)
 ) -> dict[str, Any]:
+    """Delete one outcome record. Audited."""
     r = await session.get(UseCaseOutcome, outcome_id)
     if r is None:
         raise HTTPException(404, "That outcome record doesn't exist.")

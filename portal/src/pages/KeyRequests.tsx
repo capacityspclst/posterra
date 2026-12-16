@@ -6,12 +6,14 @@ import { useEffect, useState } from "react";
 import { type AdminKeyRequest, type AliasEntry, api, type KeyRequestQueue } from "../api";
 import { Alert, Badge, Button, Card, Field, Modal, useLoad, usd, when } from "../ui";
 
+/** The budget periods a key can have. */
 export const PERIODS: [string, string][] = [
   ["1d", "Daily"],
   ["7d", "Weekly"],
   ["30d", "Monthly"],
 ];
 
+/** A checkbox for each alias. */
 export function AliasChecks({ all, value, onChange }: { all: string[]; value: string[]; onChange: (v: string[]) => void }) {
   return (
     <div className="checks">
@@ -28,6 +30,7 @@ export function AliasChecks({ all, value, onChange }: { all: string[]; value: st
 const ITSM_STATE: Record<string, string> = { "1": "open", "2": "in progress", "3": "closed", "4": "closed incomplete", "7": "closed skipped" };
 const OVERRIDE_MIN = 10;
 
+/** Key requests waiting for an admin, and recent decisions. */
 export default function KeyRequests({ onChange }: { onChange?: () => void }) {
   const q = useLoad(() => api.get<KeyRequestQueue>("/api/key-requests"), [], 30000);
   const aliases = useLoad(() => api.get<{ aliases: AliasEntry[] }>("/api/gateway"));

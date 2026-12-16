@@ -33,18 +33,28 @@ router = APIRouter(prefix="/api/providers", tags=["providers"])
 
 
 class AccountIn(BaseModel):
+    """A new cloud provider account: which provider, a name, and its fields (secrets
+    included).
+    """
+
     provider: str
     name: str = Field(default="", max_length=120)
     values: dict[str, str] = Field(default_factory=dict)
 
 
 class AccountPatch(BaseModel):
+    """Changes to a provider account. Blank or missing secrets keep the stored value."""
+
     name: str | None = Field(default=None, max_length=120)
     # Blank or missing secrets keep the stored value.
     values: dict[str, str] = Field(default_factory=dict)
 
 
 class TestIn(BaseModel):
+    """A test call through a provider: settings (or an existing account's unsaved
+    edits) and a model to call, chat or embedding.
+    """
+
     provider: str = ""
     values: dict[str, str] = Field(default_factory=dict)
     test_model: str = ""
@@ -54,6 +64,11 @@ class TestIn(BaseModel):
 
 
 class ModelPick(BaseModel):
+    """A provider model to add: its id and type, the alias to put it behind, a price
+    when the gateway doesn't know it, and the model to price it as for Azure and
+    custom endpoints.
+    """
+
     id: str = Field(min_length=1, max_length=300)
     type: str = Field(default="chat", pattern="^(chat|embedding)$")
     # Put the model behind this alias (created if missing, added to if present)
@@ -65,16 +80,21 @@ class ModelPick(BaseModel):
 
 
 class ModelsIn(BaseModel):
+    """Models to add to a provider account (at most 50)."""
+
     models: list[ModelPick] = Field(min_length=1, max_length=50)
 
 
 class PricingIn(BaseModel):
+    """A model's price per million tokens, or the model the gateway should price it as."""
+
     input_cost_per_mtok: float | None = Field(default=None, ge=0)
     output_cost_per_mtok: float | None = Field(default=None, ge=0)
     base_model: str | None = None
 
 
 def _provider(pid: str) -> providers.Provider:
+    """A provider from the catalog, or a 400."""
     try:
         return providers.get(pid)
     except providers.ProviderError as exc:
@@ -82,10 +102,12 @@ def _provider(pid: str) -> providers.Provider:
 
 
 def _secrets(cfg: ProviderConfig, settings: Settings) -> dict[str, str]:
+    """A provider account's decrypted credentials."""
     return json.loads(decrypt(settings.encryption_key, cfg.credentials_encrypted)) if cfg.credentials_encrypted else {}
 
 
 async def _load(session: AsyncSession, server_id: str) -> tuple[ModelServer, ProviderConfig]:
+    """A cloud provider account and its settings by model server id, or a 404."""
     server = await session.get(ModelServer, server_id, options=[selectinload(ModelServer.models)])
     cfg = await session.get(ProviderConfig, server_id)
     if server is None or cfg is None or server.kind != "cloud":
@@ -94,6 +116,9 @@ async def _load(session: AsyncSession, server_id: str) -> tuple[ModelServer, Pro
 
 
 def _account_out(server: ModelServer, cfg: ProviderConfig, used_by: dict[str, list[str]]) -> dict[str, Any]:
+    """A provider account for the console: its settings, which secrets are set (never
+    their values), its models and the aliases using each.
+    """
     p = providers.CATALOG.get(cfg.provider)
     fields = p.fields if p else ()
     return {
@@ -128,6 +153,7 @@ def _account_out(server: ModelServer, cfg: ProviderConfig, used_by: dict[str, li
 
 
 async def _used_by(session: AsyncSession) -> dict[str, list[str]]:
+    """For each model id, the aliases it is behind."""
     out: dict[str, list[str]] = {}
     for a in (await session.scalars(select(Alias))).all():
         for mid in a.model_ids or []:
@@ -189,6 +215,7 @@ async def _run_test(
 async def list_providers(
     session: AsyncSession = Depends(get_session), _: Principal = Depends(require_admin)
 ) -> dict[str, Any]:
+    """Every cloud provider account and the provider catalog (admins only)."""
     servers = (
         await session.scalars(
             select(ModelServer).where(ModelServer.kind == "cloud").options(selectinload(ModelServer.models))
@@ -242,6 +269,9 @@ async def add_account(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Add a provider account with its credentials encrypted. Every required field must
+    be filled in. Audited.
+    """
     provider = _provider(body.provider)
     config, secrets = providers.split_fields(provider, body.values)
     missing = providers.missing_fields(provider, config, secrets)
@@ -282,6 +312,9 @@ async def update_account(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Change a provider account and push new credentials to the gateway's deployments.
+    Audited, failures too.
+    """
     server, cfg = await _load(session, server_id)
     provider = _provider(cfg.provider)
     config, secrets = providers.split_fields(provider, body.values)
@@ -323,6 +356,9 @@ async def update_account(
 async def remove_account(
     server_id: str, session: AsyncSession = Depends(get_session), who: Principal = Depends(require_admin)
 ) -> dict[str, Any]:
+    """Remove a provider account. Refused while any alias uses one of its models.
+    Audited.
+    """
     server, cfg = await _load(session, server_id)
     used_by = await _used_by(session)
     in_use = sorted({a for m in server.models for a in used_by.get(m.id, [])})
@@ -346,6 +382,9 @@ async def test_saved(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Make a real test call through a saved account, with its first model unless one
+    is named. Audited.
+    """
     body = body or TestIn()
     server, cfg = await _load(session, server_id)
     provider = _provider(cfg.provider)
@@ -369,6 +408,9 @@ async def discover_models(
     settings: Settings = Depends(get_settings),
     _: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """The models a provider account can use: listed by the provider where it supports
+    that, else suggested, marked when already added.
+    """
     server, cfg = await _load(session, server_id)
     provider = _provider(cfg.provider)
     have = {(m.served_name, m.type) for m in server.models}
@@ -396,6 +438,9 @@ async def add_models(
     session: AsyncSession = Depends(get_session),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Add models to a provider account, and put each behind its alias (creating the
+    alias if needed). An alias only takes models of its own type. Audited.
+    """
     server, _cfg = await _load(session, server_id)
     for pick in body.models:
         if pick.alias and not ALIAS_RE.match(pick.alias):
@@ -471,6 +516,9 @@ async def set_pricing(
     session: AsyncSession = Depends(get_session),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Set a model's price, or the model to price it as, and push it to the gateway.
+    Audited.
+    """
     server, _cfg = await _load(session, server_id)
     model = next((m for m in server.models if m.id == model_id), None)
     if model is None:

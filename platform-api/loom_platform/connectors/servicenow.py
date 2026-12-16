@@ -37,11 +37,15 @@ TABLE = re.compile(r"^[a-z0-9_]{1,80}$")
 
 
 def _base(ctx: ActionContext) -> str:
+    """The instance address without a trailing slash; the connection must have one."""
     ctx.require("instance_url")
     return ctx.get("instance_url").rstrip("/")
 
 
 async def _call(ctx: ActionContext, method: str, path: str, **kw: Any) -> Any:
+    """Call the instance's REST API, signed in with the connection's method (basic or
+    OAuth) and signing in again once if refused.
+    """
     token_url = f"{_base(ctx)}/oauth_token.do"
     headers = await sign(ctx, token_url)
     return await ctx.request(method, _base(ctx) + path, headers=headers, retry_auth=signer(ctx, token_url), **kw)
@@ -53,10 +57,12 @@ def _q(text: str) -> str:
 
 
 def _limit(a: dict[str, Any], default: int = 10) -> str:
+    """A row limit from the action's arguments, between 1 and 100."""
     return str(max(1, min(int(a.get("limit") or default), 100)))
 
 
 async def _incident_by_number(ctx: ActionContext, number: str) -> dict[str, Any]:
+    """An incident by number, or ConnectorError (404 when there is none)."""
     number = _q(number).upper()
     if not number:
         raise ConnectorError("Give the incident number, for example INC0010001.")
@@ -78,6 +84,9 @@ async def _incident_by_number(ctx: ActionContext, number: str) -> dict[str, Any]
 
 
 async def search_incidents(ctx: ActionContext, a: dict[str, Any]) -> Any:
+    """Action: find incidents by text in the short description or description, open
+    ones by default, optionally for one caller.
+    """
     parts = []
     if a.get("query"):
         q = _q(a["query"])
@@ -101,10 +110,14 @@ async def search_incidents(ctx: ActionContext, a: dict[str, Any]) -> Any:
 
 
 async def get_incident(ctx: ActionContext, a: dict[str, Any]) -> Any:
+    """Action: one incident by number."""
     return {"result": await _incident_by_number(ctx, a.get("number", ""))}
 
 
 async def create_incident(ctx: ActionContext, a: dict[str, Any]) -> Any:
+    """Action (write): open an incident with a short description, description, urgency,
+    impact and caller. Returns it with a link.
+    """
     if not (a.get("short_description") or "").strip():
         raise ConnectorError("Give the incident a short description.")
     body: dict[str, Any] = {
@@ -123,6 +136,7 @@ async def create_incident(ctx: ActionContext, a: dict[str, Any]) -> Any:
 
 
 async def update_incident(ctx: ActionContext, a: dict[str, Any]) -> Any:
+    """Action (write): add work notes or comments to an incident, or change its state."""
     row = await _incident_by_number(ctx, a.get("number", ""))
     body: dict[str, Any] = {}
     if a.get("work_notes"):
@@ -159,6 +173,7 @@ async def _user_id(ctx: ActionContext, who: str) -> str:
 
 
 async def _item_by_number(ctx: ActionContext, number: str) -> dict[str, Any]:
+    """A requested item (RITM) by number, or ConnectorError (404 when there is none)."""
     number = _q(number).upper()
     if not number:
         raise ConnectorError("Give the requested item number, for example RITM0010001.")
@@ -175,6 +190,7 @@ async def _item_by_number(ctx: ActionContext, number: str) -> dict[str, Any]:
 
 
 def _ritm_link(ctx: ActionContext, sys_id: str) -> str:
+    """A link that opens a requested item in ServiceNow."""
     return f"{_base(ctx)}/nav_to.do?uri=sc_req_item.do?sys_id={sys_id}"
 
 
@@ -223,11 +239,15 @@ async def order_item(ctx: ActionContext, a: dict[str, Any]) -> Any:
 
 
 async def get_requested_item(ctx: ActionContext, a: dict[str, Any]) -> Any:
+    """Action: one requested item by number, with a link."""
     row = await _item_by_number(ctx, a.get("number", ""))
     return {"result": row, "link": _ritm_link(ctx, row.get("sys_id", ""))}
 
 
 async def update_requested_item(ctx: ActionContext, a: dict[str, Any]) -> Any:
+    """Action (write): add work notes or comments to a requested item, or change its
+    state.
+    """
     row = await _item_by_number(ctx, a.get("number", ""))
     body: dict[str, Any] = {}
     if a.get("work_notes"):
@@ -244,6 +264,7 @@ async def update_requested_item(ctx: ActionContext, a: dict[str, Any]) -> Any:
 
 
 async def search_knowledge(ctx: ActionContext, a: dict[str, Any]) -> Any:
+    """Action: find published knowledge articles by text."""
     q = _q(a.get("query", ""))
     if not q:
         raise ConnectorError("Say what to look for in the knowledge base.")
@@ -260,6 +281,9 @@ async def search_knowledge(ctx: ActionContext, a: dict[str, Any]) -> Any:
 
 
 async def query_table(ctx: ActionContext, a: dict[str, Any]) -> Any:
+    """Action: read rows from a table the admin allowed (allowed_tables), with an
+    encoded query.
+    """
     table = (a.get("table") or "").strip().lower()
     allowed = [t.strip().lower() for t in ctx.get("allowed_tables").replace("\n", ",").split(",") if t.strip()]
     if not TABLE.match(table):
@@ -278,6 +302,7 @@ async def query_table(ctx: ActionContext, a: dict[str, Any]) -> Any:
 
 
 async def test(ctx: ActionContext) -> str:
+    """Connection test: sign in and read one user."""
     await _call(ctx, "GET", "/api/now/table/sys_user", params={"sysparm_limit": "1", "sysparm_fields": "sys_id"})
     return f"Signed in to {_base(ctx)} and read the user table."
 

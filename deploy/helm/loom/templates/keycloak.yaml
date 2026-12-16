@@ -1,3 +1,8 @@
+{{- /*
+Keycloak: sign-in for every Posterra app. The realm (roles, groups, clients and the
+sign-in proxy's redirects) is imported on first start only; the Platform API's
+bootstrap keeps it up to date after that.
+*/}}
 {{- if .Values.keycloak.enabled }}
 {{- $name := include "loom.name" (dict "root" . "component" "keycloak") }}
 {{- $kc := .Values.keycloak }}

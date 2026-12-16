@@ -68,6 +68,7 @@ SENSITIVE = {"HR records", "customer records", "personal data", "financial recor
 
 
 def aware(dt: datetime | None) -> datetime | None:
+    """A datetime with UTC attached when the database returned it without a time zone."""
     if dt is None:
         return None
     return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
@@ -89,6 +90,7 @@ async def get_config(session: AsyncSession) -> dict[str, Any]:
 
 
 async def set_config(session: AsyncSession, cfg: dict[str, Any]) -> None:
+    """Save the inventory settings."""
     row = await session.get(Setting, SETTINGS_KEY)
     if row is None:
         row = Setting(key=SETTINGS_KEY)
@@ -98,6 +100,9 @@ async def set_config(session: AsyncSession, cfg: dict[str, Any]) -> None:
 
 
 def owner_email(owner: str, domain: str) -> str:
+    """An owner's email: as given when it is one, else the username at the
+    organisation's domain, else empty.
+    """
     owner = owner.strip()
     if "@" in owner:
         return owner.lower()
@@ -204,6 +209,12 @@ async def sync(session: AsyncSession) -> None:
 # ---------------------------------------------------------------- signals
 @dataclass
 class Signals:
+    """What an agent did in the last 30 days, from Posterra's own records: model calls
+    and failures, spend, models and providers, connector actions and writes, data it
+    can reach, policy hits, budget and when it was last used. Risk is scored from
+    these.
+    """
+
     calls: int = 0
     failed: int = 0
     spend_usd: float = 0.0
@@ -219,6 +230,7 @@ class Signals:
     last_used: datetime | None = None
 
     def out(self) -> dict[str, Any]:
+        """These signals for the console, with the failure rate."""
         total = self.calls + self.actions
         fails = self.failed + self.action_failures
         return {
@@ -238,12 +250,16 @@ class Signals:
 
 
 def _seen(s: Signals, at: datetime | None) -> None:
+    """Move last_used forward to this time if it is later."""
     at = aware(at)
     if at and (s.last_used is None or at > s.last_used):
         s.last_used = at
 
 
 async def signals(session: AsyncSession, rows: list[InventoryAgent]) -> dict[str, Signals]:
+    """The last 30 days of signals for each inventory entry, matched by agent, key,
+    connector caller and coding-tools key.
+    """
     since = now() - timedelta(days=WINDOW_DAYS)
     out = {r.id: Signals() for r in rows}
     agents = {a.flow_id: a for a in (await session.scalars(select(Agent))).all()}
@@ -389,6 +405,9 @@ async def signals(session: AsyncSession, rows: list[InventoryAgent]) -> dict[str
 
 # ---------------------------------------------------------------- risk
 def attestation_due(r: InventoryAgent, attest_days: int) -> datetime:
+    """When the owner must next confirm the agent: attest_days after the last
+    confirmation, or after it was first seen.
+    """
     base = aware(r.attested_at) or aware(r.first_seen) or now()
     return base + timedelta(days=attest_days)
 
@@ -439,6 +458,9 @@ def risk(r: InventoryAgent, s: Signals, attest_days: int) -> tuple[int, str, lis
 
 
 def view(r: InventoryAgent, s: Signals, attest_days: int) -> dict[str, Any]:
+    """An inventory entry for the console, with its signals, risk score, level and
+    reasons, owner state and attestation due date.
+    """
     score, level, reasons = risk(r, s, attest_days)
     due = attestation_due(r, attest_days)
     return {
@@ -498,6 +520,7 @@ async def listing(session: AsyncSession, owner: str | None = None) -> list[dict[
 
 
 async def one(session: AsyncSession, r: InventoryAgent) -> dict[str, Any]:
+    """One inventory entry with its signals and risk."""
     cfg = await get_config(session)
     sig = await signals(session, [r])
     return view(r, sig[r.id], cfg["attest_days"])
@@ -508,6 +531,7 @@ def imported_row(platform: str, item: dict[str, Any], domain: str) -> dict[str, 
     """Normalise one agent from a Foundry or Copilot Studio export (or our JSON shape)."""
 
     def first(*names: str) -> Any:
+        """The first non-empty value among these column names."""
         for n in names:
             v = item.get(n)
             if v not in (None, ""):
@@ -515,6 +539,7 @@ def imported_row(platform: str, item: dict[str, Any], domain: str) -> dict[str, 
         return None
 
     def as_list(v: Any) -> list[str]:
+        """A list from a list or a comma- or semicolon-separated string."""
         if v is None:
             return []
         if isinstance(v, str):

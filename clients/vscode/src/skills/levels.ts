@@ -1,12 +1,14 @@
 // Guidance levels (docs/posterra-code-next.md): how much the agent may do
 // without asking. The lower of the developer's level and the running skill's
-// level applies. Here they're local guidance; phase 4 has the organisation set
-// a group's level and the `ide` policy point enforce it.
+// level applies. An organisation can cap the level for a developer's groups,
+// and Posterra enforces that cap when it checks actions (docs/ide-api.md). In
+// personal mode the levels are local guidance.
 //
 // No Node or VS Code imports: the panel uses the descriptions too.
 
 import type { Level } from "../protocol";
 
+/** The guidance levels, from most careful to most trusting. */
 export const LEVELS: readonly Level[] = ["guided", "standard", "expert"];
 
 /** The lower of two levels, in the order guided < standard < expert. */
@@ -14,8 +16,10 @@ export function minLevel(a: Level, b: Level): Level {
   return LEVELS[Math.min(LEVELS.indexOf(a), LEVELS.indexOf(b))];
 }
 
+/** Each level's name. */
 export const LEVEL_NAMES: Record<Level, string> = { guided: "Guided", standard: "Standard", expert: "Expert" };
 
+/** What each level means, in one line. */
 export const LEVEL_SUMMARY: Record<Level, string> = {
   guided: "Plans first, reviews every change, asks before every command",
   standard: "Reviews every change; runs tests and other safe commands",
@@ -51,6 +55,7 @@ export function isSafeCommand(command: string): boolean {
   return SAFE.some((r) => r.test(c));
 }
 
+/** What a guidance level allows. */
 export interface Allowed {
   /** Edits in the workspace may go ahead without review. */
   autoEdits: boolean;

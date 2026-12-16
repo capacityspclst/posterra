@@ -1,3 +1,5 @@
+// Users: local accounts in Keycloak, their roles and workspaces.
+
 import { useState } from "react";
 import { api, type Me, type UserEntry } from "../api";
 import { Alert, Badge, Button, Card, Copy, Empty, Field, Modal, PageHeader, useLoad } from "../ui";
@@ -8,6 +10,7 @@ interface UsersData {
   workspaces: string[];
 }
 
+/** The Users page. */
 export default function Users({ me }: { me: Me | null }) {
   const { data, error, reload } = useLoad(() => api.get<UsersData>("/api/users"));
   const [editing, setEditing] = useState<UserEntry | "new" | null>(null);

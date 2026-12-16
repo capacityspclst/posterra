@@ -33,6 +33,8 @@ RECENT = 20
 
 
 class FileIn(BaseModel):
+    """One file of a skill, base64-encoded."""
+
     path: str = Field(max_length=skills.MAX_PATH)
     content_b64: str = Field(max_length=(skills.MAX_FILE * 4) // 3 + 8)
 
@@ -47,11 +49,17 @@ class VersionIn(BaseModel):
 
 
 class DecisionIn(BaseModel):
+    """A reviewer's decision on one version, with a note (required when sending it
+    back).
+    """
+
     version: int = Field(ge=1)
     note: str = Field(default="", max_length=2000)
 
 
 class LiveIn(BaseModel):
+    """The approved version to make live."""
+
     version: int = Field(ge=1)
 
 
@@ -73,10 +81,14 @@ async def require_reader(
 
 
 def _is_admin(who: Principal, settings: Settings) -> bool:
+    """True for a platform admin."""
     return who.has(settings.admin_role)
 
 
 def _checked(body: VersionIn, expected: str | None = None) -> skills.Checked:
+    """The uploaded files (or zip) checked as a skill; a 400 with every problem when
+    they aren't one. With expected, the skill's name must not change.
+    """
     try:
         if body.zip_b64:
             raw = skills.from_zip(skills.from_b64([{"path": "upload.zip", "content_b64": body.zip_b64}])[0][1])
@@ -97,6 +109,7 @@ def _checked(body: VersionIn, expected: str | None = None) -> skills.Checked:
 
 
 def _groups(body: VersionIn) -> list[str]:
+    """The groups a version is for, cleaned, or a 400."""
     try:
         return skills.clean_groups(body.groups)
     except skills.SkillError as exc:
@@ -104,6 +117,9 @@ def _groups(body: VersionIn) -> list[str]:
 
 
 def version_view(v: SkillVersion) -> dict[str, Any]:
+    """A skill version for the console: its title, description, guidance level, groups,
+    files, status and review.
+    """
     s = v.settings or {}
     return {
         "version": v.version,
@@ -128,6 +144,7 @@ def version_view(v: SkillVersion) -> dict[str, Any]:
 
 
 def skill_view(s: Skill, versions: list[SkillVersion]) -> dict[str, Any]:
+    """A skill with its live version and every version, newest first."""
     ordered = sorted(versions, key=lambda v: -v.version)
     live = next((v for v in ordered if v.version == s.live_version), None)
     return {
@@ -144,6 +161,7 @@ def skill_view(s: Skill, versions: list[SkillVersion]) -> dict[str, Any]:
 
 
 async def _versions(session: AsyncSession, names: list[str]) -> dict[str, list[SkillVersion]]:
+    """Every version of these skills, by skill name."""
     out: dict[str, list[SkillVersion]] = {n: [] for n in names}
     if names:
         for v in await session.scalars(select(SkillVersion).where(SkillVersion.skill.in_(names))):
@@ -152,6 +170,7 @@ async def _versions(session: AsyncSession, names: list[str]) -> dict[str, list[S
 
 
 async def _skill(session: AsyncSession, name: str) -> Skill:
+    """A skill by name, or a 404."""
     s = await session.get(Skill, name)
     if s is None:
         raise HTTPException(404, "No such skill.")
@@ -159,6 +178,7 @@ async def _skill(session: AsyncSession, name: str) -> Skill:
 
 
 async def _version(session: AsyncSession, name: str, version: int, files: bool = False) -> SkillVersion:
+    """One version of a skill, optionally with its files, or a 404."""
     q = select(SkillVersion).where(SkillVersion.skill == name, SkillVersion.version == version)
     if files:
         q = q.options(undefer(SkillVersion.files))
@@ -182,6 +202,7 @@ async def live_skills(session: AsyncSession, groups: list[str] | frozenset[str])
 
 
 async def live_skill(session: AsyncSession, name: str, groups: list[str] | frozenset[str]) -> SkillVersion | None:
+    """The live version of a skill if these groups may use it, else None."""
     s = await session.get(Skill, name)
     if s is None or s.retired or not s.live_version:
         return None
@@ -198,6 +219,9 @@ async def live_skill(session: AsyncSession, name: str, groups: list[str] | froze
 
 
 def _can_see(s: Skill, versions: list[SkillVersion], who: Principal, settings: Settings) -> bool:
+    """Reviewers and the owner see every skill; others only live skills for their
+    groups.
+    """
     if is_reviewer(who, settings) or s.owner == who.username:
         return True
     live = next((v for v in versions if v.version == s.live_version), None)
@@ -205,6 +229,7 @@ def _can_see(s: Skill, versions: list[SkillVersion], who: Principal, settings: S
 
 
 def _can_change(s: Skill, who: Principal, settings: Settings) -> bool:
+    """Only the owner and platform admins add versions."""
     return _is_admin(who, settings) or s.owner == who.username
 
 
@@ -215,6 +240,7 @@ async def list_skills(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(require_reader),
 ) -> dict[str, Any]:
+    """The skills this person can see, and what they may do on the page."""
     rows = list((await session.scalars(select(Skill).order_by(Skill.name))).all())
     versions = await _versions(session, [s.name for s in rows])
     return {
@@ -258,6 +284,9 @@ async def get_version(
 async def _add_version(
     session: AsyncSession, settings: Settings, who: Principal, s: Skill, c: skills.Checked, body: VersionIn, new: bool
 ) -> dict[str, Any]:
+    """Store a new version. A platform admin's goes live at once; anyone else's waits
+    for review. Refused when nothing changed. Audited.
+    """
     groups = _groups(body)
     versions = (await _versions(session, [s.name]))[s.name]
     live = next((v for v in versions if v.version == s.live_version), None)
@@ -321,6 +350,7 @@ async def add_skill(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(require_builder),
 ) -> dict[str, Any]:
+    """Add a new skill with its first version."""
     c = _checked(body)
     await _lock(session, c.name)
     if await session.get(Skill, c.name) is not None:
@@ -338,6 +368,7 @@ async def add_version(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(require_builder),
 ) -> dict[str, Any]:
+    """Add a new version of a skill (its owner or a platform admin)."""
     await _lock(session, name)
     s = await _skill(session, name)
     if not _can_change(s, who, settings):
@@ -376,6 +407,7 @@ async def restore(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Offer a retired skill again, at its last approved version. Audited."""
     await _lock(session, name)
     s = await _skill(session, name)
     if not s.live_version:
@@ -415,6 +447,7 @@ async def set_live(
 
 # ------------------------------------------------------------------ reviews
 def _text_of(files: dict[str, bytes], path: str) -> str:
+    """A file's text, or an empty string when it is missing or not UTF-8."""
     data = files.get(path)
     if data is None:
         return ""
@@ -487,6 +520,9 @@ async def reviews(
 
 
 async def _decide(session: AsyncSession, who: Principal, name: str, body: DecisionIn, approve: bool) -> dict[str, Any]:
+    """Approve or send back a pending version. Nobody reviews their own skill, and
+    sending back needs a note. Audited.
+    """
     await _lock(session, name)
     s = await _skill(session, name)
     v = await _version(session, name, body.version)
@@ -520,6 +556,7 @@ async def approve(
     session: AsyncSession = Depends(get_session),
     who: Principal = Depends(require_reviewer),
 ) -> dict[str, Any]:
+    """Approve a pending version. It goes live unless a newer version is live already."""
     return await _decide(session, who, name, body, True)
 
 
@@ -530,4 +567,5 @@ async def reject(
     session: AsyncSession = Depends(get_session),
     who: Principal = Depends(require_reviewer),
 ) -> dict[str, Any]:
+    """Send a pending version back to its author with a note."""
     return await _decide(session, who, name, body, False)

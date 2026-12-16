@@ -33,6 +33,11 @@ DRAFT_ACCESS = ("none", "read", "full")
 
 
 class ConnectionIn(BaseModel):
+    """A connection's settings: what it is called, its connector settings and secrets,
+    which actions are on, whether writes are allowed, the workspaces that may use
+    it, what draft agents may do, and a rate limit per minute.
+    """
+
     name: str = Field(min_length=1, max_length=200)
     description: str = Field(default="", max_length=2000)
     settings: dict[str, Any] = Field(default_factory=dict)
@@ -45,11 +50,17 @@ class ConnectionIn(BaseModel):
 
 
 class ConnectionCreate(ConnectionIn):
+    """A new connection: the settings plus its connector type and optional id."""
+
     id: str = Field(default="", max_length=60)
     type: str
 
 
 class ConnectionPatch(BaseModel):
+    """Changes to a connection. Fields left out stay as they are. In settings, a secret
+    left out is kept and an empty secret is removed.
+    """
+
     name: str | None = Field(default=None, min_length=1, max_length=200)
     description: str | None = Field(default=None, max_length=2000)
     settings: dict[str, Any] | None = None
@@ -62,16 +73,23 @@ class ConnectionPatch(BaseModel):
 
 
 class TryIn(BaseModel):
+    """One action to try from the console, with its arguments."""
+
     action: str = Field(max_length=100)
     args: dict[str, Any] = Field(default_factory=dict)
 
 
 def _slug(text: str) -> str:
+    """A connection id from its name: lower case and hyphens, 3 to 58 characters."""
     s = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:58]
     return s if len(s) >= 3 else f"{s or 'conn'}-1"
 
 
 def connection_out(conn: Connection, settings: Settings) -> dict[str, Any]:
+    """A connection for the console: settings, which secrets are set (never their
+    values), actions, access and its last test. A secret that can't be decrypted, as
+    after a reinstall with a new key, shows as needing to be entered again.
+    """
     c = catalog.get(conn.type)
     secret_state: dict[str, str] = {}
     try:
@@ -136,6 +154,9 @@ def _apply(conn: Connection, body: ConnectionIn | ConnectionPatch, settings: Set
 
 
 def _missing(conn: Connection, settings: Settings) -> list[str]:
+    """The required settings and secrets a connection still lacks for its sign-in
+    method.
+    """
     c = catalog.CONNECTORS[conn.type]
     stored = hub.secrets_of(conn, settings.encryption_key)
     auth = (conn.config or {}).get("auth") or next((s.default for s in c.settings if s.name == "auth"), "")
@@ -152,6 +173,9 @@ def _missing(conn: Connection, settings: Settings) -> list[str]:
 async def _hub_post(
     settings: Settings, path: str, body: dict[str, Any] | None, request: Request | None
 ) -> dict[str, Any]:
+    """Call the Connector Hub's internal API with the internal token and the request's
+    trace headers, passing on its errors.
+    """
     trace = hub.trace_headers(request.headers) if request is not None else {}
     headers = {"X-Loom-Internal-Token": settings.internal_token, **trace}
     try:
@@ -200,6 +224,9 @@ async def seed(session: AsyncSession, settings: Settings, raw: str) -> int:
 # ------------------------------------------------------------------ catalog
 @router.get("/api/connectors")
 async def connectors(_: Principal = Depends(require_admin)) -> list[dict[str, Any]]:
+    """Every connector type Posterra has, with its settings and actions, for the Add
+    connection form.
+    """
     return [c.public() for c in catalog.CONNECTORS.values()]
 
 
@@ -210,6 +237,7 @@ async def list_connections(
     settings: Settings = Depends(get_settings),
     _: Principal = Depends(require_admin),
 ) -> list[dict[str, Any]]:
+    """Every connection with its calls in the last 24 hours (admins only)."""
     conns = (await session.scalars(select(Connection).order_by(Connection.name))).all()
     since = datetime.now(UTC).timestamp() - 86400
     counts = dict(
@@ -231,6 +259,7 @@ async def get_connection(
     settings: Settings = Depends(get_settings),
     _: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """One connection."""
     conn = await session.get(Connection, conn_id)
     if conn is None:
         raise HTTPException(404, "That connection doesn't exist.")
@@ -244,6 +273,7 @@ async def create_connection(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Create a connection; secrets are encrypted before they are stored. Audited."""
     c = catalog.get(body.type)
     if c is None:
         raise HTTPException(400, f"Posterra has no {body.type} connector.")
@@ -289,6 +319,7 @@ async def update_connection(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Change a connection. Audited with what changed (secret values are never logged)."""
     conn = await session.get(Connection, conn_id)
     if conn is None:
         raise HTTPException(404, "That connection doesn't exist.")
@@ -319,6 +350,7 @@ async def update_connection(
 async def delete_connection(
     conn_id: str, session: AsyncSession = Depends(get_session), who: Principal = Depends(require_admin)
 ) -> dict[str, str]:
+    """Delete a connection. Audited."""
     conn = await session.get(Connection, conn_id)
     if conn is None:
         raise HTTPException(404, "That connection doesn't exist.")
@@ -336,6 +368,9 @@ async def test_connection(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Test a connection in the Connector Hub and keep the result on the connection.
+    Missing settings are reported without calling the system. Audited.
+    """
     conn = await session.get(Connection, conn_id)
     if conn is None:
         raise HTTPException(404, "That connection doesn't exist.")
@@ -367,6 +402,8 @@ async def test_connection(
 
 
 class ToolKindIn(BaseModel):
+    """Whether an MCP server's tool writes (and so needs allow_write) or only reads."""
+
     write: bool
 
 
@@ -433,6 +470,9 @@ async def calls(
     session: AsyncSession = Depends(get_session),
     _: Principal = Depends(require_admin),
 ) -> list[dict[str, Any]]:
+    """Recent connector calls, newest first, optionally for one connection or one
+    outcome.
+    """
     q = select(ConnectorCall).order_by(ConnectorCall.id.desc()).limit(limit)
     if connection:
         q = q.where(ConnectorCall.connection_id == connection)
@@ -461,11 +501,17 @@ async def calls(
 
 # ------------------------------------------------------- Entra ID sign-in
 class EntraGroupMap(BaseModel):
+    """An Entra ID group whose members join a Posterra group when they sign in."""
+
     entra_group_id: str = Field(min_length=1, max_length=100)
     loom_group: str = Field(min_length=1, max_length=100)
 
 
 class EntraIn(BaseModel):
+    """Sign-in with Microsoft Entra ID: the app registration (or a Microsoft Entra ID
+    connection to copy it from), the button's name and group mappings.
+    """
+
     enabled: bool = True
     tenant_id: str = Field(default="", max_length=100)
     client_id: str = Field(default="", max_length=100)
@@ -480,6 +526,9 @@ class EntraIn(BaseModel):
 async def get_entra(
     settings: Settings = Depends(get_settings), _: Principal = Depends(require_admin)
 ) -> dict[str, Any]:
+    """How sign-in with Entra ID is set up in Keycloak, with the redirect URI to
+    register in Entra.
+    """
     try:
         status = await adapters().identity.entra_status(settings.connectors_entra_alias)
     except IdentityError as exc:
@@ -488,6 +537,7 @@ async def get_entra(
 
 
 def _with_redirect(status: dict[str, Any], settings: Settings) -> dict[str, Any]:
+    """The status with the redirect URI the app registration needs."""
     realm = adapters().identity.realm
     path = f"/realms/{realm}/broker/{settings.connectors_entra_alias}/endpoint"
     return {**status, "redirect_uri": settings.auth_public_url.rstrip("/") + path}
@@ -500,6 +550,9 @@ async def put_entra(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Set up or change sign-in with Entra ID in Keycloak, with its group mappings.
+    Audited, failures too.
+    """
     tenant, client_id, secret = body.tenant_id.strip(), body.client_id.strip(), body.client_secret.strip()
     if body.from_connection:
         conn = await session.get(Connection, body.from_connection)

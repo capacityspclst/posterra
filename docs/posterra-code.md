@@ -4,7 +4,7 @@
 
 Without a Posterra, a developer can sign in with their own Anthropic, OpenAI, Google Gemini or other OpenAI-compatible key instead: see [Personal mode](#personal-mode). An organisation can turn that off.
 
-> **Where it's going ([posterra-code-next.md](posterra-code-next.md), [ADR-0023](adr/0023-posterra-code-skills-and-personal-mode.md)):** skills as the main thing a user picks, no model picker by default, and guidance levels for novices. Personal mode (phase 2, with your own MCP servers from phase 2b) and skills in the extension (phase 3) are built. Organisation skills in the console and levels enforced by Posterra are phase 4.
+> **Where it's going ([posterra-code-next.md](posterra-code-next.md), [ADR-0023](adr/0023-posterra-code-skills-and-personal-mode.md)):** skills as the main thing a user picks, no model picker by default, and guidance levels for novices. Personal mode (phase 2, with your own MCP servers from phase 2b), skills in the extension (phase 3), and organisation skills in the console with levels enforced by Posterra (phase 4) are built and shipped in 0.7.0.
 
 The source is in [`clients/vscode`](../clients/vscode). It uses the [coding agents API](ide-api.md) and the gateway's OpenAI-compatible chat API with tools, and nothing else.
 
@@ -12,9 +12,9 @@ The source is in [`clients/vscode`](../clients/vscode). It uses the [coding agen
 
 ### Getting started
 
-1. Request a **coding-tools key** on **My AI** in Posterra. An admin approves it.
+1. Request a **coding-tools key** in Posterra under **My workspace › Access & requests**. An admin approves it.
 2. Install the extension (see [Install](#install)) and open **Posterra Code** from the activity bar.
-3. Choose **Sign in**, then **Posterra**. Enter your organisation's gateway address, then the key. VS Code keeps the key in its secret storage. The address is the gateway itself (My AI shows it on the **Posterra Code** tab), not the `…/v1` OpenAI base URL other tools use; Posterra Code removes a trailing `/v1` if you paste one.
+3. Choose **Sign in**, then **Posterra**. Enter your organisation's gateway address, then the key. VS Code keeps the key in its secret storage. The address is the gateway itself (Access & requests shows it on the **Posterra Code** tab), not the `…/v1` OpenAI base URL other tools use; Posterra Code removes a trailing `/v1` if you paste one.
 
 Using your own key instead: choose **Sign in**, then **Anthropic**, **OpenAI**, **Google Gemini** or **Another OpenAI-compatible service**, and paste the key. See [Personal mode](#personal-mode).
 

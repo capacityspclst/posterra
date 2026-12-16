@@ -20,6 +20,9 @@ FROM = re.compile(r"\bFROM\s+([A-Za-z0-9_]+)", re.IGNORECASE)
 
 
 async def _session(ctx: ActionContext) -> tuple[str, dict[str, str]]:
+    """The org's REST base address and a bearer token from the client credentials flow,
+    cached by the hub.
+    """
     ctx.require("login_url", "client_id", "client_secret")
     login = ctx.get("login_url").rstrip("/")
     token = await ctx.oauth_token(
@@ -37,19 +40,25 @@ async def _session(ctx: ActionContext) -> tuple[str, dict[str, str]]:
 
 
 async def _call(ctx: ActionContext, method: str, path: str, **kw: Any) -> Any:
+    """Call the org's REST API, signing in again once if the token was refused."""
     base, headers = await _session(ctx)
 
     async def again() -> dict[str, str]:
+        """Fresh headers after a refused token."""
         return (await _session(ctx))[1]
 
     return await ctx.request(method, base + path, headers=headers, retry_auth=again, **kw)
 
 
 def _objects(ctx: ActionContext) -> list[str]:
+    """The objects the admin allowed on this connection; empty allows all."""
     return [o.strip() for o in ctx.get("allowed_objects").replace("\n", ",").split(",") if o.strip()]
 
 
 def _check_object(ctx: ActionContext, name: str) -> str:
+    """An object name if it is valid and allowed on this connection, else
+    ConnectorError.
+    """
     name = (name or "").strip()
     if not SOBJECT.match(name):
         raise ConnectorError("Give an object name, for example Account, Contact, Opportunity or Case.")
@@ -60,6 +69,7 @@ def _check_object(ctx: ActionContext, name: str) -> str:
 
 
 def _clean(body: Any) -> Any:
+    """A response without Salesforce's attributes blocks."""
     if isinstance(body, dict):
         return {k: _clean(v) for k, v in body.items() if k != "attributes"}
     if isinstance(body, list):
@@ -68,6 +78,7 @@ def _clean(body: Any) -> Any:
 
 
 async def soql_query(ctx: ActionContext, a: dict[str, Any]) -> Any:
+    """Action: run a SOQL SELECT query on allowed objects."""
     soql = (a.get("soql") or "").strip()
     if not soql.lower().startswith("select "):
         raise ConnectorError("Write a SOQL SELECT query, for example SELECT Id, Name FROM Account LIMIT 10.")
@@ -79,6 +90,9 @@ async def soql_query(ctx: ActionContext, a: dict[str, Any]) -> Any:
 
 
 async def search_records(ctx: ActionContext, a: dict[str, Any]) -> Any:
+    """Action: search allowed objects for text (Account, Contact, Opportunity and Case
+    when none are set).
+    """
     text = (a.get("text") or "").strip()
     if len(text) < 2:
         raise ConnectorError("Give at least two characters to search for.")
@@ -91,6 +105,7 @@ async def search_records(ctx: ActionContext, a: dict[str, Any]) -> Any:
 
 
 async def get_record(ctx: ActionContext, a: dict[str, Any]) -> Any:
+    """Action: one record by object and Id, optionally only some fields."""
     obj = _check_object(ctx, a.get("object", ""))
     rid = (a.get("id") or "").strip()
     if not RECORD_ID.match(rid):
@@ -102,6 +117,7 @@ async def get_record(ctx: ActionContext, a: dict[str, Any]) -> Any:
 
 
 def _fields(a: dict[str, Any]) -> dict[str, Any]:
+    """The fields to set from the arguments, or ConnectorError."""
     fields = a.get("fields")
     if not isinstance(fields, dict) or not fields:
         raise ConnectorError('Give the fields to set, for example {"Subject": "..."}.')
@@ -109,11 +125,13 @@ def _fields(a: dict[str, Any]) -> dict[str, Any]:
 
 
 async def create_record(ctx: ActionContext, a: dict[str, Any]) -> Any:
+    """Action (write): create a record."""
     obj = _check_object(ctx, a.get("object", ""))
     return await _call(ctx, "POST", f"/sobjects/{obj}", json=_fields(a))
 
 
 async def update_record(ctx: ActionContext, a: dict[str, Any]) -> Any:
+    """Action (write): change a record's fields."""
     obj = _check_object(ctx, a.get("object", ""))
     rid = (a.get("id") or "").strip()
     if not RECORD_ID.match(rid):
@@ -123,6 +141,7 @@ async def update_record(ctx: ActionContext, a: dict[str, Any]) -> Any:
 
 
 async def test(ctx: ActionContext) -> str:
+    """Connection test: sign in and read the org's API limits."""
     await _call(ctx, "GET", "/limits")
     return "Signed in to Salesforce and read the org's API limits."
 

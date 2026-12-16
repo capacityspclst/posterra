@@ -10,26 +10,34 @@ import httpx
 
 
 class Ollama:
+    """A small client for an Ollama server: its version, the models it has and has
+    loaded, and deleting one.
+    """
+
     def __init__(self, url: str, transport: httpx.AsyncBaseTransport | None = None):
         self.url = url.rstrip("/")
         self._transport = transport
 
     def _client(self, timeout: float | None = 15) -> httpx.AsyncClient:
+        """An HTTP client for the Ollama server."""
         return httpx.AsyncClient(base_url=self.url, timeout=timeout, transport=self._transport)
 
     async def version(self) -> str:
+        """Ollama's version string."""
         async with self._client(5) as c:
             r = await c.get("/api/version")
             r.raise_for_status()
             return r.json().get("version", "")
 
     async def tags(self) -> list[dict[str, Any]]:
+        """The models Ollama has pulled."""
         async with self._client() as c:
             r = await c.get("/api/tags")
             r.raise_for_status()
             return r.json().get("models") or []
 
     async def loaded(self) -> list[dict[str, Any]]:
+        """The models Ollama has in memory now."""
         async with self._client() as c:
             r = await c.get("/api/ps")
             r.raise_for_status()
@@ -55,6 +63,7 @@ class Ollama:
                         await progress(text)
 
     async def delete(self, name: str) -> None:
+        """Delete a model from Ollama. A model that is already gone is not an error."""
         async with self._client() as c:
             r = await c.request("DELETE", "/api/delete", json={"model": name})
             if r.status_code not in (200, 404):

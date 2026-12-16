@@ -1,3 +1,6 @@
+{{- /*
+Valkey (Redis-compatible, BSD licensed) for Langfuse's queues and LiteLLM.
+*/}}
 {{- if .Values.valkey.enabled }}
 {{- $name := include "loom.name" (dict "root" . "component" "valkey") }}
 apiVersion: v1

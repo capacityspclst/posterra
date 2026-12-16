@@ -39,6 +39,7 @@ function BudgetBar({ b }: { b: BudgetRow }) {
   );
 }
 
+/** The Budgets page. */
 export default function FinOps({ go }: { go: (id: PageId) => void }) {
   const [month, setMonth] = useState(months()[0]);
   const data = useLoad(() => api.get<FinOpsOverview>(`/api/finops?month=${month}`), [month], 120000);

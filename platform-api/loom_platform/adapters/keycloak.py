@@ -26,10 +26,17 @@ WORKSPACES_GROUP = "workspaces"
 
 
 class IdentityError(RuntimeError):
-    pass
+    """Keycloak didn't answer or refused a change. The message is safe to show to an
+    admin.
+    """
 
 
 class Keycloak:
+    """Client for Keycloak's admin API, signed in as Posterra's service account (client
+    credentials): users, role and workspace groups, and the Entra ID identity
+    provider.
+    """
+
     def __init__(
         self,
         url: str,
@@ -46,9 +53,11 @@ class Keycloak:
         self._client = httpx.AsyncClient(base_url=self.url, timeout=20, transport=transport)
 
     async def close(self) -> None:
+        """Close the HTTP client."""
         await self._client.aclose()
 
     async def _auth(self) -> str:
+        """A service account token, reused until 30 seconds before it expires."""
         tok, exp = self._token
         if tok and exp - 30 > time.monotonic():
             return tok
@@ -63,6 +72,10 @@ class Keycloak:
         return self._token[0]
 
     async def _call(self, method: str, path: str, **kw: Any) -> Any:
+        """Call the admin API for this realm and return its JSON (or the new object's
+        id after a create). Signs in again once on a 401, as after a Keycloak
+        restart; other errors raise IdentityError.
+        """
         for attempt in (1, 2):
             headers = {"Authorization": f"Bearer {await self._auth()}"}
             r = await self._client.request(method, f"/admin/realms/{self.realm}{path}", headers=headers, **kw)
@@ -78,21 +91,28 @@ class Keycloak:
 
     # ---- groups
     async def groups(self) -> list[dict[str, Any]]:
+        """Top-level groups with their attributes (up to 500)."""
         return await self._call("GET", "/groups", params={"briefRepresentation": "false", "max": 500}) or []
 
     async def subgroups(self, group_id: str) -> list[dict[str, Any]]:
+        """A group's child groups (up to 500)."""
         return await self._call("GET", f"/groups/{group_id}/children", params={"max": 500}) or []
 
     async def group_by_name(self, name: str) -> dict[str, Any] | None:
+        """A top-level group by name, or None."""
         return next((g for g in await self.groups() if g["name"] == name), None)
 
     async def workspaces(self) -> list[dict[str, Any]]:
+        """The workspace groups: children of the top-level workspaces group."""
         parent = await self.group_by_name(WORKSPACES_GROUP)
         if not parent:
             return []
         return await self.subgroups(parent["id"])
 
     async def create_workspace(self, name: str) -> str:
+        """Create a workspace group, and the parent workspaces group first if it is
+        missing. Returns the new group's id.
+        """
         parent = await self.group_by_name(WORKSPACES_GROUP)
         if not parent:
             parent_id = await self._call("POST", "/groups", json={"name": WORKSPACES_GROUP})
@@ -101,25 +121,31 @@ class Keycloak:
         return await self._call("POST", f"/groups/{parent_id}/children", json={"name": name})
 
     async def delete_group(self, group_id: str) -> None:
+        """Delete a group."""
         await self._call("DELETE", f"/groups/{group_id}")
 
     async def group_members(self, group_id: str) -> list[dict[str, Any]]:
+        """A group's members (up to 500)."""
         return await self._call("GET", f"/groups/{group_id}/members", params={"max": 500}) or []
 
     # ---- users
     async def users(self, search: str = "") -> list[dict[str, Any]]:
+        """Users with their attributes (up to 500), optionally matching a search."""
         params: dict[str, Any] = {"max": 500, "briefRepresentation": "false"}
         if search:
             params["search"] = search
         return await self._call("GET", "/users", params=params) or []
 
     async def user(self, user_id: str) -> dict[str, Any]:
+        """One user by id."""
         return await self._call("GET", f"/users/{user_id}")
 
     async def user_groups(self, user_id: str) -> list[dict[str, Any]]:
+        """The groups a user belongs to."""
         return await self._call("GET", f"/users/{user_id}/groups", params={"briefRepresentation": "true"}) or []
 
     async def create_user(self, username: str, email: str, first: str, last: str, password: str) -> str:
+        """Create an enabled user with a temporary password. Returns the new user's id."""
         return await self._call(
             "POST",
             "/users",
@@ -135,9 +161,11 @@ class Keycloak:
         )
 
     async def update_user(self, user_id: str, fields: dict[str, Any]) -> None:
+        """Change a user's fields (Keycloak user representation)."""
         await self._call("PUT", f"/users/{user_id}", json=fields)
 
     async def reset_password(self, user_id: str, password: str, temporary: bool = True) -> None:
+        """Set a user's password; a temporary one must be changed at next sign-in."""
         await self._call(
             "PUT",
             f"/users/{user_id}/reset-password",
@@ -145,16 +173,23 @@ class Keycloak:
         )
 
     async def delete_user(self, user_id: str) -> None:
+        """Delete a user."""
         await self._call("DELETE", f"/users/{user_id}")
 
     async def add_to_group(self, user_id: str, group_id: str) -> None:
+        """Add a user to a group."""
         await self._call("PUT", f"/users/{user_id}/groups/{group_id}")
 
     async def remove_from_group(self, user_id: str, group_id: str) -> None:
+        """Remove a user from a group."""
         await self._call("DELETE", f"/users/{user_id}/groups/{group_id}")
 
     # ---- identity providers (Entra ID sign-in)
     async def entra_status(self, alias: str) -> dict[str, Any]:
+        """How sign-in with Entra ID is set up: whether the identity provider exists
+        and is on, its tenant and client, and which Entra groups map to which
+        Posterra groups. The client secret is never returned.
+        """
         idp = await self._idp(alias)
         if idp is None:
             return {"configured": False, "alias": alias}
@@ -183,6 +218,7 @@ class Keycloak:
         }
 
     async def _idp(self, alias: str) -> dict[str, Any] | None:
+        """An identity provider by alias, or None when Keycloak has no such provider."""
         try:
             return await self._call("GET", f"/identity-provider/instances/{alias}")
         except IdentityError as exc:
@@ -273,5 +309,6 @@ class Keycloak:
         return await self.entra_status(alias)
 
     async def ready(self) -> bool:
+        """True when Posterra can sign in to Keycloak."""
         await self._auth()
         return True

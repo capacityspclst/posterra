@@ -19,4 +19,5 @@ CONNECTORS: dict[str, Connector] = {
 
 
 def get(type_: str) -> Connector | None:
+    """The connector of this type, or None."""
     return CONNECTORS.get(type_)

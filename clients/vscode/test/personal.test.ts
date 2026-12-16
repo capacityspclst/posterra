@@ -1,3 +1,6 @@
+// Tests for personal mode: the catalog, role picks, setup, model calls,
+// the local ledger and local guidance.
+
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { costOf } from "../src/agent/task";

@@ -55,6 +55,11 @@ CATEGORY_NOTES = {
 
 @dataclass(frozen=True)
 class AiApp:
+    """A known AI app: its vendor, category and domains, the Entra ID app names it goes
+    by, how to bring it under Posterra (sanction it or route it through the gateway)
+    and how a person points it at Posterra.
+    """
+
     id: str
     name: str
     vendor: str
@@ -69,6 +74,7 @@ class AiApp:
     extra: dict[str, Any] = field(default_factory=dict)
 
     def public(self) -> dict[str, Any]:
+        """The app as the console shows it."""
         return {
             "id": self.id,
             "name": self.name,
@@ -83,6 +89,7 @@ class AiApp:
 
 
 def _a(id: str, name: str, vendor: str, category: str, domains: str = "", entra: str = "", **kw: Any) -> AiApp:
+    """Make an AiApp from space-separated domains and |-separated Entra ID names."""
     return AiApp(
         id=id,
         name=name,
@@ -193,11 +200,13 @@ _NOT_AI = re.compile(r"\b(azure ai|microsoft|loom|office|outlook|teams|windows)\
 
 
 def get(app_id: str) -> AiApp | None:
+    """The known app with this id, or None."""
     return BY_ID.get(app_id)
 
 
 def _domain_index() -> list[tuple[str, AiApp]]:
     # Longest domains first, so chat.deepseek.com wins over a shorter match.
+    """Every known domain with its app, longest first so the most specific domain wins."""
     pairs = [(d.lower(), a) for a in APPS for d in a.domains]
     return sorted(pairs, key=lambda p: -len(p[0]))
 
@@ -218,6 +227,9 @@ def host_of(value: str) -> str:
 
 
 def match_host(value: str) -> AiApp | None:
+    """The known app for a URL or host name, matching the domain or any subdomain of
+    it.
+    """
     host = host_of(value)
     if not host:
         return None
@@ -228,6 +240,7 @@ def match_host(value: str) -> AiApp | None:
 
 
 def match_name(name: str) -> AiApp | None:
+    """The known app whose Entra ID names match this app name."""
     for pattern, app in _NAMES:
         if pattern.search(name or ""):
             return app
@@ -235,4 +248,7 @@ def match_name(name: str) -> AiApp | None:
 
 
 def looks_like_ai(name: str) -> bool:
+    """Whether an unknown app's name suggests AI (ai, gpt, copilot and the like),
+    leaving out Microsoft's own apps and Posterra.
+    """
     return bool(_AI_HINT.search(name or "")) and not _NOT_AI.search(name or "")

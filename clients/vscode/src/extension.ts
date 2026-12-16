@@ -4,6 +4,7 @@ import * as vscode from "vscode";
 import { Controller } from "./controller";
 import { DIFF_SCHEME, DiffContent } from "./host";
 
+/** Start Posterra Code: register the panel, the diff view and the commands. */
 export function activate(ctx: vscode.ExtensionContext): void {
   const diffs = new DiffContent();
   const controller = new Controller(ctx, diffs);
@@ -44,4 +45,5 @@ export function activate(ctx: vscode.ExtensionContext): void {
   void controller.start();
 }
 
+/** Nothing to clean up beyond what VS Code disposes. */
 export function deactivate(): void {}

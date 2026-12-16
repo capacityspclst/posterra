@@ -21,12 +21,17 @@ export interface Store {
   update(key: string, value: unknown): Thenable<void> | Promise<void>;
 }
 
+/** The service personal mode uses and its address. */
 export interface PersonalConnection {
   provider: Provider;
   /** The service's OpenAI-compatible base URL, or Anthropic's API address. */
   baseUrl: string;
 }
 
+/**
+ * What personal mode needs: the service, the key, the monthly budget and price overrides, storage for
+ * spend, and the developer's own MCP servers.
+ */
 export interface PersonalOptions {
   connection(): PersonalConnection | null;
   key(): Promise<string | undefined>;
@@ -150,6 +155,10 @@ function setupError(err: unknown): PosterraError {
   return new PosterraError("offline", err instanceof Error ? err.message : String(err));
 }
 
+/**
+ * The backend for personal mode: models from the service and the catalog, spend kept on this computer,
+ * local guidance for checks, and the developer's own MCP servers.
+ */
 export function personalBackend(o: PersonalOptions): Backend & { spend: LocalLedger } {
   const now = o.now ?? (() => new Date());
   const ledger = new LocalLedger(o.store, o.budget, now);

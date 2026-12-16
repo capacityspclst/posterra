@@ -90,6 +90,9 @@ async def sign(ctx: ActionContext, default_token_url: str = "") -> dict[str, str
 
 
 async def oauth(ctx: ActionContext, default_token_url: str = "", scope: str = "") -> dict[str, object]:
+    """Get an OAuth access token for the connection, with a refresh token or client
+    credentials, and cache it.
+    """
     method = ctx.get("auth")
     token_url = ctx.get("token_url") or default_token_url
     if not token_url:
@@ -107,7 +110,12 @@ async def oauth(ctx: ActionContext, default_token_url: str = "", scope: str = ""
 
 
 def signer(ctx: ActionContext, default_token_url: str = "") -> Callable[[], Awaitable[dict[str, str]]]:
+    """A function that signs a request again, for a retry after the old token was
+    refused.
+    """
+
     async def again() -> dict[str, str]:
+        """Sign the request again."""
         return await sign(ctx, default_token_url)
 
     return again

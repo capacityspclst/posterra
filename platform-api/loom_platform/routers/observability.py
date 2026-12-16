@@ -42,6 +42,10 @@ SEEDED = "observability.seeded"
 
 
 class DestinationIn(BaseModel):
+    """A destination's name, settings (secrets included), the signals it receives and
+    whether it is on.
+    """
+
     name: str = Field(min_length=1, max_length=200)
     settings: dict[str, Any] = Field(default_factory=dict)
     signals: list[str] = Field(default_factory=list)
@@ -49,11 +53,17 @@ class DestinationIn(BaseModel):
 
 
 class DestinationCreate(DestinationIn):
+    """A new destination: the settings plus its type and optional id."""
+
     id: str = Field(default="", max_length=40)
     type: str
 
 
 class DestinationPatch(BaseModel):
+    """Changes to a destination. Fields left out stay as they are; an empty secret
+    keeps the stored one.
+    """
+
     name: str | None = Field(default=None, min_length=1, max_length=200)
     settings: dict[str, Any] | None = None
     signals: list[str] | None = None
@@ -61,6 +71,10 @@ class DestinationPatch(BaseModel):
 
 
 class TestIn(BaseModel):
+    """Settings to test before saving. With id, empty secret fields use that
+    destination's stored secrets.
+    """
+
     type: str
     settings: dict[str, Any] = Field(default_factory=dict)
     signals: list[str] = Field(default_factory=list)
@@ -70,10 +84,14 @@ class TestIn(BaseModel):
 
 # ------------------------------------------------------------------ helpers
 def _secrets(row: ObservabilityDestination, key: str) -> dict[str, str]:
+    """A destination's decrypted secrets."""
     return json.loads(decrypt(key, row.secrets_encrypted)) if row.secrets_encrypted else {}
 
 
 def _store_secrets(row: ObservabilityDestination, key: str, values: dict[str, str]) -> None:
+    """Merge secrets into a destination and encrypt them. Empty values keep what is
+    stored, because secret fields are write-only in the console.
+    """
     current = _secrets(row, key)
     for k, v in values.items():
         if v == "":
@@ -83,6 +101,7 @@ def _store_secrets(row: ObservabilityDestination, key: str, values: dict[str, st
 
 
 def to_dest(row: ObservabilityDestination, key: str) -> O.Dest:
+    """A stored destination with its secrets, ready to configure or test."""
     return O.Dest(
         id=row.id,
         type=row.type,
@@ -93,6 +112,9 @@ def to_dest(row: ObservabilityDestination, key: str) -> O.Dest:
 
 
 def _view(row: ObservabilityDestination, key: str, stats: dict[str, dict[str, float]] | None = None) -> dict[str, Any]:
+    """A destination for the console: settings, which secrets are set (never their
+    values), its last test and what the collector has sent to it.
+    """
     t = O.TYPES.get(row.type)
     stored = _secrets(row, key)
     out = {
@@ -120,10 +142,12 @@ def _view(row: ObservabilityDestination, key: str, stats: dict[str, dict[str, fl
 
 
 def _default_signals(type_: str) -> list[str]:
+    """Every signal a destination type takes."""
     return list(O.get_type(type_).signals)
 
 
 async def _all(session: AsyncSession, key: str) -> list[O.Dest]:
+    """Every stored destination with its secrets."""
     rows = (await session.scalars(select(ObservabilityDestination))).all()
     return [to_dest(r, key) for r in rows]
 
@@ -172,6 +196,9 @@ async def apply(session: AsyncSession, settings: Settings, force: bool = False) 
 
 
 async def _apply_logged(session: AsyncSession, settings: Settings, who: str) -> dict[str, Any]:
+    """Apply destinations to the collector and audit it. A Kubernetes error is
+    reported, not raised: the destination is saved either way.
+    """
     try:
         result = await apply(session, settings)
     except KubeError as exc:
@@ -183,12 +210,16 @@ async def _apply_logged(session: AsyncSession, settings: Settings, who: str) -> 
 
 
 def _check_settings(settings: Settings) -> None:
+    """409 when observability is turned off in the chart."""
     if not settings.observability_enabled:
         raise HTTPException(409, "Observability is turned off in the chart (observability.enabled).")
 
 
 # ------------------------------------------------------------------ status
 async def _collector(settings: Settings) -> tuple[dict[str, Any], dict[str, dict[str, float]]]:
+    """Whether the OpenTelemetry collector is healthy, and its exporter stats from its
+    own metrics.
+    """
     info: dict[str, Any] = {"ok": False, "message": ""}
     stats: dict[str, dict[str, float]] = {}
     try:
@@ -211,6 +242,9 @@ async def status(
     settings: Settings = Depends(get_settings),
     _: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """The Observability page: the collector's health, every destination with its
+    stats, what was last applied and the destination types (admins only).
+    """
     if not settings.observability_enabled:
         return {"enabled": False, "destinations": [], "catalog": O.catalog()}
     collector, stats = await _collector(settings)
@@ -228,6 +262,7 @@ async def status(
 
 @router.get("/api/observability/catalog")
 async def get_catalog(_: Principal = Depends(require_admin)) -> list[dict[str, Any]]:
+    """Every destination type for the Add destination form."""
     return O.catalog()
 
 
@@ -239,6 +274,7 @@ async def create(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Create a destination and apply it to the collector. Audited."""
     _check_settings(settings)
     row = await _create(session, settings, body, who.username)
     result = await _apply_logged(session, settings, who.username)
@@ -248,6 +284,9 @@ async def create(
 async def _create(
     session: AsyncSession, settings: Settings, body: DestinationCreate, who: str
 ) -> ObservabilityDestination:
+    """Validate and store a new destination; its id comes from the name unless given.
+    Audited.
+    """
     try:
         t = O.get_type(body.type)
     except O.DestinationError as exc:
@@ -281,6 +320,7 @@ async def update(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Change a destination and apply it to the collector. Audited."""
     _check_settings(settings)
     row = await session.get(ObservabilityDestination, dest_id)
     if row is None:
@@ -317,6 +357,7 @@ async def delete(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Delete a destination and apply the change to the collector. Audited."""
     _check_settings(settings)
     row = await session.get(ObservabilityDestination, dest_id)
     if row is None:
@@ -328,6 +369,7 @@ async def delete(
 
 
 async def _record_test(session: AsyncSession, row: ObservabilityDestination, ok: bool, message: str) -> None:
+    """Keep a test's result on the destination."""
     row.last_test_at, row.last_test_ok, row.last_test_message = now(), ok, message[:1000]
     await session.commit()
 
@@ -339,6 +381,7 @@ async def test_saved(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Test a saved destination for real and keep the result. Audited."""
     row = await session.get(ObservabilityDestination, dest_id)
     if row is None:
         raise HTTPException(404, "No such destination.")
@@ -375,6 +418,7 @@ async def apply_now(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
+    """Push the collector configuration again even if nothing changed. Audited."""
     _check_settings(settings)
     try:
         result = await apply(session, settings, force=True)
@@ -391,6 +435,7 @@ async def alerts(
     session: AsyncSession = Depends(get_session),
     _: Principal = Depends(require_admin),
 ) -> list[dict[str, Any]]:
+    """Recent alerts Posterra received and where each was delivered."""
     rows = (await session.scalars(select(AlertEvent).order_by(AlertEvent.id.desc()).limit(limit))).all()
     return [
         {
@@ -410,6 +455,7 @@ async def alerts(
 async def require_alert_token(
     authorization: str = Header(default=""), settings: Settings = Depends(get_settings)
 ) -> None:
+    """Only Alertmanager, with the internal token, may post alerts."""
     token = authorization.removeprefix("Bearer ").strip()
     if not settings.internal_token or not hmac.compare_digest(token, settings.internal_token):
         raise HTTPException(401, "internal token required")
@@ -470,6 +516,9 @@ async def seed(session: AsyncSession, settings: Settings) -> int:
 
 
 async def startup() -> None:
+    """At start: create the AIOps destinations the chart lists, then apply destinations
+    to the collector, retrying while Kubernetes isn't ready.
+    """
     settings = get_settings()
     async with sessions()() as s:
         try:

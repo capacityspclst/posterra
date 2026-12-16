@@ -43,6 +43,9 @@ REALM_MGMT_ROLES = [
 
 
 def env(name: str, default: str | None = None) -> str:
+    """An environment variable, or its default. Exits with a message when a required
+    one is missing.
+    """
     value = os.environ.get(name, default)
     if value is None:
         sys.exit(f"{name} is required")
@@ -50,6 +53,9 @@ def env(name: str, default: str | None = None) -> str:
 
 
 async def ensure_database() -> None:
+    """Create or update the Platform API's database role and database, and add pgvector
+    when the server allows it. Safe to run on every install and upgrade.
+    """
     import asyncpg
 
     host, port = env("PGHOST"), int(env("PGPORT", "5432"))
@@ -104,6 +110,10 @@ async def ensure_database() -> None:
 
 
 class KC:
+    """A small Keycloak admin client for the bootstrap: signs in to the master realm
+    and calls the admin API for one realm.
+    """
+
     def __init__(self, url: str, user: str, password: str, realm: str):
         self.c = httpx.Client(base_url=url.rstrip("/"), timeout=30)
         self.realm = realm
@@ -111,6 +121,9 @@ class KC:
         self.token = ""
 
     def login(self) -> None:
+        """Sign in as the Keycloak admin, retrying every 5 seconds for up to about 7
+        minutes while Keycloak starts.
+        """
         for _ in range(90):
             try:
                 r = self.c.post(
@@ -132,6 +145,9 @@ class KC:
         sys.exit("Keycloak did not become reachable")
 
     def call(self, method: str, path: str, **kw: Any) -> Any:
+        """Call the realm's admin API. 409 (it already exists) returns None; other
+        errors raise RuntimeError.
+        """
         r = self.c.request(
             method, f"/admin/realms/{self.realm}{path}", headers={"Authorization": f"Bearer {self.token}"}, **kw
         )
@@ -142,11 +158,17 @@ class KC:
         return r.json() if r.content else None
 
     def client(self, client_id: str) -> dict[str, Any] | None:
+        """The Keycloak client with this client id, or None."""
         found = self.call("GET", "/clients", params={"clientId": client_id}) or []
         return found[0] if found else None
 
 
 def ensure_keycloak() -> None:
+    """Set up the Keycloak realm for Posterra: the Platform API's service account, the
+    sign-in proxy's redirects and scopes, the workspaces group, the legal discovery
+    role and group, Keycloak's own admin console sign-in, and the product name on
+    the sign-in pages. Safe to run again.
+    """
     kc = KC(env("KC_URL"), env("KC_ADMIN_USER", "kcadmin"), env("KC_ADMIN_PASSWORD"), env("KC_REALM", "loom"))
     kc.login()
     scopes = {s["name"]: s["id"] for s in kc.call("GET", "/client-scopes") or []}
@@ -272,6 +294,10 @@ def ensure_keycloak() -> None:
 
 
 def main() -> None:
+    """The loom-platform command: bootstrap (database and Keycloak), serve (the
+    Platform API), connectors (the Connector Hub) or mock-saas (stand-in business
+    systems for demos and CI).
+    """
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
     if cmd == "bootstrap":
         if os.environ.get("PGADMIN_PASSWORD"):

@@ -14,6 +14,7 @@ function day(iso: string | null) {
   return iso ? new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "–";
 }
 
+/** The Key governance page. */
 export default function KeyGovernance({ go }: { go: (id: PageId, hash?: string) => void }) {
   const data = useLoad(() => api.get<Data>("/api/key-governance"), [], 60000);
   const [filter, setFilter] = useState<(typeof FILTERS)[number] | KeyFindingCode>("attention");

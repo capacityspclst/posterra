@@ -1,3 +1,6 @@
+// Observability: where traces, metrics, logs and alerts go, the collector's
+// state, and recent alerts.
+
 import { BarList } from "../charts";
 import { useState } from "react";
 import {

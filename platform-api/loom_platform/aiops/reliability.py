@@ -47,6 +47,7 @@ MAX_ROWS = 200_000
 
 
 def pct(values: list[float], p: float) -> float | None:
+    """The p-th percentile (0 to 1) of the values, or None with none."""
     if not values:
         return None
     values = sorted(values)
@@ -54,16 +55,19 @@ def pct(values: list[float], p: float) -> float | None:
 
 
 def _ms(a: datetime | None, b: datetime | None) -> float | None:
+    """Milliseconds from a to b, or None if either is missing."""
     if a is None or b is None:
         return None
     return max(0.0, (b - a).total_seconds() * 1000)
 
 
 def _match(pattern: str, value: str) -> bool:
+    """Whether a value matches a wildcard pattern, case ignored."""
     return bool(value) and fnmatch.fnmatchcase(value.lower(), pattern.lower())
 
 
 def _as_utc(d: datetime) -> datetime:
+    """The datetime in UTC when it has no time zone, as SQLite returns them."""
     return d if d.tzinfo else d.replace(tzinfo=UTC)
 
 
@@ -112,6 +116,9 @@ async def store_runs(session: AsyncSession, source_id: str, runs: list[dict[str,
 def _stats(
     durations: list[float], total: int, errors: int, cost: float, extra: dict[str, Any] | None = None
 ) -> dict[str, Any]:
+    """Count, errors, error rate, p50 and p95 duration and cost for a group of runs or
+    calls.
+    """
     p50, p95 = pct(durations, 0.5), pct(durations, 0.95)
     return {
         "count": total,
@@ -224,6 +231,7 @@ def verdict(t: HealthTarget, stats: dict[str, Any] | None) -> tuple[str, float |
 
 
 def target_out(t: HealthTarget) -> dict[str, Any]:
+    """A health target as the console shows it."""
     return {
         "id": t.id,
         "name": t.name,
@@ -244,6 +252,10 @@ def target_out(t: HealthTarget) -> dict[str, Any]:
 
 # ------------------------------------------------------------------ overview
 async def overview(session: AsyncSession, hours: int = 24, now: datetime | None = None) -> dict[str, Any]:
+    """Reliability over the last few hours: totals and an hourly series, stats by agent
+    and by alias, recent failed runs, and each health target with its scope and how
+    it is doing.
+    """
     now = now or datetime.now(UTC)
     since = now - timedelta(hours=hours)
     runs = await run_stats(session, since)

@@ -29,6 +29,7 @@ function cost(n: number) {
   return n >= 0.01 ? usd(n) : `$${n.toFixed(5)}`;
 }
 
+/** The Savings page. */
 export default function Savings({ go }: { go: (id: PageId) => void }) {
   const data = useLoad(() => api.get<SavingsOverview>("/api/savings"), [], 30000);
   const [showDismissed, setShowDismissed] = useState(false);
