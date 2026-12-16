@@ -27,6 +27,7 @@ on:
   pull_request:
     paths:
       - deploy/install.sh
+      - deploy/apparmor/**
       - deploy/helm/loom/templates/_helpers.tpl
       - deploy/helm/loom/templates/oauth2-proxy.yaml
       - deploy/local/coredns-custom.yaml
