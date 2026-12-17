@@ -11,6 +11,21 @@
 - Next: verify GitHub controls, Cloudflare preview isolation and an isolated fork PR. Validate the container build and compare audited dependencies with the image inventory.
 - Pending decisions: secure reporting destination, GitHub administrative rules and approval to push or open a PR. Deployment, release and publication each require separate authorization.
 
+## December 17 release 0.7.2 (in progress)
+
+Branch `claude/release-0.7.2` from `claude/easy-start-plan`, by Claude Code. This is the 0.7.2 row of [runs-itself.md](runs-itself.md).
+
+Done:
+- [my-workspace.md](my-workspace.md), a full guide to My workspace; `my-ai.md` was a fragment and now points to it.
+- The install guide's sizing line.
+- Long owner names on Overview's **Agents needing attention**: in the demo, an email ran under the badge.
+
+Checked in a demo build at 1440, 1100 and 390 px: no overlap and no script errors.
+
+Open: feature validation re-run on 0.7.1, Beta labels updated to match the evidence, then the version bump.
+
+Expected paths: `docs/`, `README.md`, `CHANGELOG.md`, `portal/src/pages/Home.tsx`, `portal/src/styles.css`, `tests/functional/`, `portal/src/` (Beta labels), the version files, this file. Overlap: builds on the unmerged plan branch; no open pull requests.
+
 ## December 17 plan: easy start first
 
 Branch `claude/easy-start-plan` from `main` at `e2740f8`, by Claude Code. The founder's goal is for Posterra and Posterra Code to be easy to use and set up for IT departments that aren't very technical, while still supporting the most complex use cases.
