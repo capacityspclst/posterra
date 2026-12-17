@@ -32,7 +32,15 @@ bootstrap keeps it up to date after that.
   (dict "name" "loom-platform-admins" "path" "/loom-platform-admins" "realmRoles" (list "loom-viewer" "loom-builder" "loom-workspace-owner" "loom-reviewer" "loom-platform-admin"))
   (dict "name" .Values.platform.discovery.group "path" (printf "/%s" .Values.platform.discovery.group) "realmRoles" (list .Values.platform.discovery.role))
 }}
-{{- /* Groups that open the Posterra realm's admin console with their Posterra sign-in. */}}
+{{- /* Groups that open the Posterra realm's admin console with their Posterra sign-in.
+Only roles the Platform API's service account holds (platform-api cli.py
+REALM_MGMT_ROLES): Keycloak refuses to let it add people to a group carrying any other. */}}
+{{- $grantable := list "manage-users" "view-users" "query-users" "query-groups" "view-realm" "manage-identity-providers" }}
+{{- range $kc.adminConsole.roles }}
+{{- if not (has . $grantable) }}
+{{- fail (printf "keycloak.adminConsole.roles: %s can't be used. Platform admins add people to the admin console groups from the Posterra console, and Keycloak only lets Posterra hand out roles it holds: %s. Use kcadmin for full control." . (join ", " $grantable)) }}
+{{- end }}
+{{- end }}
 {{- range $g := $groups }}
 {{- if has $g.name $kc.adminConsole.groups }}
 {{- $_ := set $g "clientRoles" (dict "realm-management" $kc.adminConsole.roles) }}

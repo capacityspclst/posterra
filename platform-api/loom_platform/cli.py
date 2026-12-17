@@ -16,6 +16,8 @@
      legal discovery (granted to named people, not to platform admins),
    - realm-management roles for the groups that use the Posterra realm's own
      admin console with their Posterra sign-in (KC_ADMIN_CONSOLE_GROUPS/ROLES),
+     limited to the roles the service account holds, so platform admins can
+     add people to those groups from the console,
    - the product name on the sign-in pages (KC_REALM_DISPLAY_NAME).
 3. Adds pgvector to the Platform API database (legal discovery topic search).
 The long-running API never holds the Keycloak bootstrap admin password.
@@ -31,6 +33,8 @@ from typing import Any
 
 import httpx
 
+from .adapters.keycloak import ROLE_GROUPS
+
 REALM_MGMT_ROLES = [
     "manage-users",
     "view-users",
@@ -40,6 +44,12 @@ REALM_MGMT_ROLES = [
     # Entra ID sign-in set up from the console (Connections page)
     "manage-identity-providers",
 ]
+
+# The groups Posterra hands out from its console: the role groups (legal
+# discovery's group is added at run time, its name is configurable). None may
+# carry a realm-management role outside REALM_MGMT_ROLES, or Keycloak refuses to
+# add people to it.
+POSTERRA_GROUPS = list(ROLE_GROUPS)
 
 
 def env(name: str, default: str | None = None) -> str:
@@ -264,23 +274,47 @@ def ensure_keycloak() -> None:
             print(f"gave the {group} group the {role} role")
 
     # 5. Keycloak's admin console with the Posterra sign-in: the Posterra realm's own
-    #    console (/admin/<realm>/console/) admits users holding
-    #    realm-management roles. Adds only; kcadmin stays the break-glass.
-    console_groups = [g for g in os.environ.get("KC_ADMIN_CONSOLE_GROUPS", "").split(",") if g.strip()]
-    console_roles = [r for r in os.environ.get("KC_ADMIN_CONSOLE_ROLES", "").split(",") if r.strip()]
-    if console_groups and console_roles and rm:
+    #    console (/admin/<realm>/console/) admits users holding realm-management
+    #    roles. Platform admins add people to these groups from the Posterra
+    #    console, through the Platform API's service account, and Keycloak refuses
+    #    a group join that would give a role that account doesn't hold. So the
+    #    console roles are limited to REALM_MGMT_ROLES, and any other
+    #    realm-management role (realm-admin, given by 0.4.0-0.7.1) is taken off
+    #    every Posterra group. kcadmin stays the break-glass for full control.
+    console_groups = [g.strip() for g in os.environ.get("KC_ADMIN_CONSOLE_GROUPS", "").split(",") if g.strip()]
+    console_roles = [r.strip() for r in os.environ.get("KC_ADMIN_CONSOLE_ROLES", "").split(",") if r.strip()]
+    for r in console_roles:
+        if r not in REALM_MGMT_ROLES:
+            print(
+                f"not giving {r} to the Keycloak admin console groups: Posterra's service account "
+                f"doesn't hold it, so platform admins could no longer add people to those groups "
+                f"(allowed: {', '.join(REALM_MGMT_ROLES)})"
+            )
+    wanted = [r for r in console_roles if r in REALM_MGMT_ROLES]
+    if rm:
         available = {r["name"]: r for r in kc.call("GET", f"/clients/{rm['id']}/roles") or []}
         groups = {g["name"]: g for g in kc.call("GET", "/groups") or []}
-        for name in (g.strip() for g in console_groups):
+        posterra_groups = [*POSTERRA_GROUPS, group]
+        for name in console_groups:
             if name not in groups:
                 print(f"group {name} not found; it cannot open the Keycloak admin console")
+        for name in dict.fromkeys([*posterra_groups, *console_groups]):
+            if name not in groups:
                 continue
             gid = groups[name]["id"]
-            have = {r["name"] for r in kc.call("GET", f"/groups/{gid}/role-mappings/clients/{rm['id']}") or []}
-            missing = [available[r.strip()] for r in console_roles if r.strip() in available and r.strip() not in have]
-            if missing:
-                kc.call("POST", f"/groups/{gid}/role-mappings/clients/{rm['id']}", json=missing)
-                print(f"gave the {name} group", ", ".join(r["name"] for r in missing), "(Keycloak admin console)")
+            have = {r["name"]: r for r in kc.call("GET", f"/groups/{gid}/role-mappings/clients/{rm['id']}") or []}
+            extra = [r for n, r in have.items() if n not in REALM_MGMT_ROLES]
+            if extra:
+                kc.call("DELETE", f"/groups/{gid}/role-mappings/clients/{rm['id']}", json=extra)
+                print(
+                    f"took {', '.join(r['name'] for r in extra)} off the {name} group "
+                    "(Posterra could not add people to it; kcadmin keeps full control)"
+                )
+            if name in console_groups:
+                missing = [available[r] for r in wanted if r in available and r not in have]
+                if missing:
+                    kc.call("POST", f"/groups/{gid}/role-mappings/clients/{rm['id']}", json=missing)
+                    print(f"gave the {name} group", ", ".join(r["name"] for r in missing), "(Keycloak admin console)")
 
     # 6. The sign-in pages' product name. Keycloak imports the realm only once,
     #    so an existing install keeps the name it was created with until now.
