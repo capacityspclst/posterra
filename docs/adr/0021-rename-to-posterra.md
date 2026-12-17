@@ -1,6 +1,6 @@
 # ADR-0021: Rename the product from Loom to Posterra
 
-**Status:** Accepted · **Date:** 2026-12-01
+**Status:** Accepted, internal names superseded by [ADR-0025](0025-easy-start-and-posterra-everywhere.md) · **Date:** 2026-12-01
 
 ## Context
 
