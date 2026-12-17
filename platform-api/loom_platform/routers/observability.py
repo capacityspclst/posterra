@@ -17,12 +17,13 @@ import hmac
 import json
 import logging
 import re
+from datetime import timedelta
 from typing import Any
 
 import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import audit
@@ -437,6 +438,52 @@ async def alerts(
 ) -> list[dict[str, Any]]:
     """Recent alerts Posterra received and where each was delivered."""
     rows = (await session.scalars(select(AlertEvent).order_by(AlertEvent.id.desc()).limit(limit))).all()
+    return [
+        {
+            "id": r.id,
+            "at": r.at,
+            "name": r.name,
+            "status": r.status,
+            "severity": r.severity,
+            "summary": r.summary,
+            "labels": r.labels,
+            "delivered": r.delivered,
+        }
+        for r in rows
+    ]
+
+
+# Alertmanager re-sends a firing alert every 4 hours (repeat_interval in the
+# chart) and sends "resolved" when it clears. An alert whose last word is older
+# than three of those was lost on the way, not still firing.
+FIRING_WITHIN = timedelta(hours=12)
+
+
+@router.get("/api/observability/alerts/firing")
+async def firing_alerts(
+    session: AsyncSession = Depends(get_session),
+    _: Principal = Depends(require_admin),
+) -> list[dict[str, Any]]:
+    """Alerts firing now, for the console header: one per alert, newest first.
+
+    An alert counts when its latest event is "firing" and arrived in the last 12
+    hours. The history from /api/observability/alerts can't answer this: an alert
+    that fired and then resolved still has its "firing" events in it.
+    """
+    since = now() - FIRING_WITHIN
+    latest = (
+        select(func.max(AlertEvent.id))
+        .where(AlertEvent.at >= since)
+        .group_by(AlertEvent.fingerprint, AlertEvent.name)
+        .scalar_subquery()
+    )
+    rows = (
+        await session.scalars(
+            select(AlertEvent)
+            .where(AlertEvent.id.in_(latest), AlertEvent.status == "firing")
+            .order_by(AlertEvent.id.desc())
+        )
+    ).all()
     return [
         {
             "id": r.id,

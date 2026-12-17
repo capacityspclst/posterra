@@ -396,6 +396,46 @@ async def test_alert_webhook(api):
     assert alerts[0]["name"] == "LoomAgentErrors" and alerts[0]["severity"] == "critical"
 
 
+async def test_firing_alerts_counts_only_alerts_still_firing(api):
+    """The header's count: an alert that fired and resolved isn't firing, and
+    one that went quiet for more than 12 hours was lost, not still firing."""
+    from datetime import timedelta
+
+    from sqlalchemy import select
+
+    from loom_platform.routers import observability as R
+
+    async with db.sessions()() as s:
+        await R.seed(s, config.get_settings())
+    auth = {"Authorization": "Bearer test-internal"}
+
+    def alert(fp: str, status: str, name: str = "LoomModelSlow") -> dict:
+        return {**AM_ALERT, "status": status, "fingerprint": fp, "labels": {**AM_ALERT["labels"], "alertname": name}}
+
+    # fp-a fires then resolves; fp-b fires twice (a re-send) and stays firing.
+    for a in [alert("fp-a", "firing"), alert("fp-b", "firing"), alert("fp-a", "resolved"), alert("fp-b", "firing")]:
+        await api.post("/internal/alerts", headers=auth, json={"alerts": [a]})
+    # fp-c fired long ago and its resolve never arrived.
+    lost = alert("fp-c", "firing", "LoomGatewaySLOFastBurn")
+    await api.post("/internal/alerts", headers=auth, json={"alerts": [lost]})
+    async with db.sessions()() as s:
+        old = (await s.scalars(select(db.AlertEvent).where(db.AlertEvent.fingerprint == "fp-c"))).one()
+        old.at = db.now() - timedelta(hours=13)
+        await s.commit()
+
+    history = (await api.get("/api/observability/alerts", headers=ADMIN)).json()
+    assert sum(a["status"] == "firing" for a in history) == 4
+    firing = (await api.get("/api/observability/alerts/firing", headers=ADMIN)).json()
+    assert [a["name"] for a in firing] == ["LoomModelSlow"] and len(firing) == 1
+    builder = jwt.encode(
+        {"sub": "sub-b", "preferred_username": "bea", "realm_access": {"roles": []}, "exp": 4102444800, "iss": "test"},
+        "x" * 32,
+        algorithm="HS256",
+    )
+    r = await api.get("/api/observability/alerts/firing", headers={"Authorization": f"Bearer {builder}"})
+    assert r.status_code == 403
+
+
 async def test_response_header_and_audit_trace_id(api):
     r = await api.get("/api/observability/catalog", headers=ADMIN)
     assert r.status_code == 200

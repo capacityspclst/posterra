@@ -14,6 +14,7 @@ The Posterra Admin Console shows this history on its **Releases** page, and the 
 
 ### Fixed
 
+- **"Alerts firing" counted alerts that had already cleared.** The console header counted every "firing" event among the last 100 alert events, so an alert that fired and resolved still added to it: one install showed "50 alerts firing" with none firing. It now counts alerts whose latest event is "firing" and arrived in the last 12 hours, from a new `GET /api/observability/alerts/firing` (Alertmanager re-sends a firing alert every 4 hours).
 - **Long owner names on Overview.** In **Agents needing attention**, an owner's email address no longer runs under the agent's badge; it ends in "…", with the full address on hover.
 - **Install guide.** The Linux VM steps no longer tell you to ask your infrastructure team about sizing; they link to [sizing](docs/install/sizing.md).
 

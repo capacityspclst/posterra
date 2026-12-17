@@ -602,7 +602,7 @@ export function demoGet(url: string) {
     "/api/compliance": compliance, "/api/copilot": copilot, "/api/models": models, "/api/providers": providers, "/api/gateway": gateway,
     "/api/gateway/spend": spend, "/api/studio/catalog": catalog, "/api/connections": connections, "/api/connectors": connectorTypes,
     "/api/connector-calls": calls, "/api/identity/entra": { configured: true, alias: "entra", enabled: true, display_name: "Acme", redirect_uri: "" },
-    "/api/observability": observability, "/api/observability/alerts": alerts, "/api/users": users, "/api/audit": audit, "/api/keys": keys,
+    "/api/observability": observability, "/api/observability/alerts": alerts, "/api/observability/alerts/firing": alerts.filter((a) => a.status === 'firing'), "/api/users": users, "/api/audit": audit, "/api/keys": keys,
     "/api/keys/teams": teams, "/api/keys/pricing": { local_price_per_mtok: 0.5, default: 0.5 }, "/api/discovery/overview": discovery,
     "/api/discovery/facets": { users: people, keys: [], workspaces: spaces, models: ["agent-default"], agents: ["IT helper"] },
     "/api/discovery/holds": [], "/api/discovery/exports": [], "/api/discovery/audit": [], "/api/usage/sources": usage.sources, "/api/workspaces": spaces,

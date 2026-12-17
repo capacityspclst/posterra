@@ -556,8 +556,8 @@ export default function App() {
       .then((d) => setBadges((b) => ({ ...b, agents: d.summary.high_risk + d.summary.owner_left + d.summary.attestation_overdue })))
       .catch(() => undefined);
     api
-      .get<AlertEntry[]>("/api/observability/alerts?limit=100")
-      .then((a) => setBadges((b) => ({ ...b, alerts: a.filter((x) => x.status === "firing").length })))
+      .get<AlertEntry[]>("/api/observability/alerts/firing")
+      .then((a) => setBadges((b) => ({ ...b, alerts: a.length })))
       .catch(() => undefined);
   }, [me]);
 
