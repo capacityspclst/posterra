@@ -6,6 +6,12 @@ browser's checklist preferences. It intercepts one usage response to exercise
 the empty chart. The Executive report test reads live report data and uses
 Poppler’s `pdftotext` and `pdfinfo` to inspect a Chromium-generated PDF.
 
+Tests open admin pages with `nav_link` and `open_page` from `console.py`, which
+open the page's section in the grouped sidebar first. When the console's
+navigation or page names change, update `console.py` and the page names in the
+tests in the same pull request. Run the suite before a release: it found five
+bugs in 0.7.1 that unit tests missed ([feature validation](../../docs/feature-validation.md)).
+
 Install pytest and Playwright in a virtual environment, then install Chromium
 with `python -m playwright install chromium` or set `POSTERRA_TEST_CHROME` to
 the path to an existing Chrome executable.
