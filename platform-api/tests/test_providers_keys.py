@@ -536,3 +536,46 @@ async def test_admin_spend_past_default_page_limit(env):
         response = await client.get("/api/keys")
         assert response.status_code == 200
         assert next(k for k in response.json()["keys"] if k["name"] == "Usage fixture")["spend_usd"] == value
+
+
+async def test_alias_test_reports_a_slow_model_instead_of_failing(env, monkeypatch):
+    """A model that doesn't answer in time is a failed test with a reason, not a 500.
+
+    Found on a DGX Spark: a CPU model loading into memory took over three minutes
+    and the console's Test button got "Internal Server Error".
+    """
+    import types
+
+    from loom_platform.routers import gateway as G
+
+    client, _ = env
+    async with db.sessions()() as session:
+        session.add(db.Alias(name="slow-local", type="chat", model_ids=[]))
+        await session.commit()
+
+    class Slow(httpx.AsyncClient):
+        async def post(self, *a, **k):
+            raise httpx.ReadTimeout("timed out")
+
+    class Down(httpx.AsyncClient):
+        async def post(self, *a, **k):
+            raise httpx.ConnectError("refused")
+
+    for transport, expected in ((Slow, "didn't answer within"), (Down, "couldn't reach the gateway")):
+        monkeypatch.setattr(
+            G,
+            "httpx",
+            types.SimpleNamespace(
+                AsyncClient=transport, HTTPError=httpx.HTTPError, TimeoutException=httpx.TimeoutException
+            ),
+        )
+        r = await client.post("/api/gateway/aliases/slow-local/test")
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["ok"] is False and body["status"] == 0 and expected in body["error"]
+
+    async with db.sessions()() as session:
+        events = (
+            await session.scalars(select(db.AuditEvent).where(db.AuditEvent.action == "gateway.alias.test"))
+        ).all()
+    assert [e.outcome for e in events] == ["failed", "failed"]
