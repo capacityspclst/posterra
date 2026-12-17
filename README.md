@@ -278,8 +278,8 @@ Start with the [contributor guide](CONTRIBUTING.md) for a lightweight setup with
 | 🏛️ [Architecture](docs/architecture.md) | Goals, technology choices, components, security model, deployment profiles |
 | [Feature validation](docs/feature-validation.md) | Verified workflows, Beta status and remaining checks |
 | 🗺️ [Delivery plan](docs/mvp-plan.md) | Phases, scope and exit checks |
-| 🔧 [Posterra that runs itself](docs/runs-itself.md) | The plan for a self-caring install: health checks, emergency stop and automatic blocking |
-| 🧾 [Decision records](docs/adr/) | 24 ADRs, from the builder choice to the licence, vendor-agnostic coding agents and a self-caring install |
+| 🔧 [Posterra that runs itself](docs/runs-itself.md) | The plan, release by release: an easy start (Essentials, one-command install, emergency stop), then updates and backups that look after themselves, then automatic blocking |
+| 🧾 [Decision records](docs/adr/) | 25 ADRs, from the builder choice to the licence, vendor-agnostic coding agents, a self-caring install and an easy start |
 | 🧑‍💻 [Coding agents API](docs/ide-api.md) | Setup, alias capabilities and action checks for coding agents, with one Posterra key |
 | 🧩 [Posterra Code](docs/posterra-code.md) | Posterra's VS Code coding agent: one Posterra key, any model, with a spend badge, rules and policies |
 | 🗺️ [Coding agents plan](docs/vscode-extension.md) | How Posterra covers coding agents: stock tools, the API, Posterra Code, and a Cline fork as an option |

@@ -11,6 +11,32 @@
 - Next: verify GitHub controls, Cloudflare preview isolation and an isolated fork PR. Validate the container build and compare audited dependencies with the image inventory.
 - Pending decisions: secure reporting destination, GitHub administrative rules and approval to push or open a PR. Deployment, release and publication each require separate authorization.
 
+## December 17 plan: easy start first
+
+Branch `claude/easy-start-plan` from `main` at `e2740f8`, by Claude Code. The founder's goal is for Posterra and Posterra Code to be easy to use and set up for IT departments that aren't very technical, while still supporting the most complex use cases.
+
+The founder decided on 2026-12-17, recorded in [ADR-0025](adr/0025-easy-start-and-posterra-everywhere.md):
+- **Order:** easy start first, then Care, then Control and depth.
+- **Essentials:** new installs start with sign-in, console, gateway and database; Studio, traces and dashboards are add-ons.
+- **Rename:** no trace of `loom` anywhere, with a tested migration for existing installs. This supersedes ADR-0021's internal names.
+- **Enterprise:** AKS validation when a test subscription is ready.
+- **Marketplace:** the trademark search doesn't hold anything else up.
+
+Scope: documentation only.
+- [runs-itself.md](runs-itself.md) gets:
+  - the review;
+  - three measures of "easy";
+  - Essentials, the one-command install with an internal-only option, and the full rename (R5 to R7);
+  - an enterprise track, X1 to X4;
+  - the new release order: 0.7.2, then 0.8 Easy start, 0.9 Care, 0.10 Control and depth.
+- The README's plan line and ADR count are updated.
+
+Expected paths: `docs/runs-itself.md`, `docs/adr/0025-easy-start-and-posterra-everywhere.md`, `docs/adr/0021-rename-to-posterra.md` (status line), `README.md`, this file. Overlap: no open pull requests.
+
+Next:
+1. **0.7.2:** re-run feature validation on 0.7.1, fix the docs, fix the demo home page.
+2. **0.8:** the rename and its migration, on their own branch before any other 0.8 work.
+
 ## December 16 README and code comments
 
 Branch `claude/readme-comments` from `main` at `376e37c`, by Claude Code, at the founder's request ("make sure the Posterra code is very well commented and the README is current with all the changes we've made"). No behaviour changes.

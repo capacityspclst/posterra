@@ -1,6 +1,39 @@
 # Posterra that runs itself: the plan
 
-**Status:** Proposed · **Date:** 2026-12-15 · Decisions in [ADR-0024](adr/0024-posterra-cares-for-itself.md)
+**Status:** Accepted, order revised 2026-12-17 · **Date:** 2026-12-15 · Decisions in [ADR-0024](adr/0024-posterra-cares-for-itself.md) and [ADR-0025](adr/0025-easy-start-and-posterra-everywhere.md)
+
+## Revised 2026-12-17: easy start first
+
+The founder's goal is for Posterra and Posterra Code to be easy to use and to set up for IT departments that aren't very technical, while still supporting the most complex use cases. A review on `main` at `e2740f8` found that what stops a small team should come first, not last. The founder decided (ADR-0025):
+
+1. **Easy start first.** The releases are 0.8 Easy start, 0.9 Care and 0.10 Control and depth, with an enterprise track (X) alongside them. The [table below](#releases) is the current order.
+2. **Essentials by default.** A new install starts with sign-in, the console, the gateway and the database. Studio, traces and dashboards are add-ons from the same chart.
+3. **No trace of `loom`.** The rename (R7) covers every identifier, not only what people see. It ships first in 0.8, with a tested migration for existing installs.
+4. **Enterprise validation on real AKS** happens when the founder is ready to fund a test subscription.
+5. **The Marketplace waits for the trademark search,** and nothing else waits for it.
+
+What a small team runs into today, and which item fixes it:
+
+| Today | Fixed by |
+|---|---|
+| About 20 pods and 18 GB of images, at least 16 GB of memory, even with no need for the agent builder, traces or dashboards | Essentials (R6), target 8 GB |
+| The VM install needs a public IP address, ports 80 and 443 open to the internet, a wildcard DNS record and an unpacked source archive | One-command install with an internal option (R5) |
+| `loom-admin`, `kubectl -n loom`, `loom-tls`, `LOOM_*` | No trace of `loom` (R7) |
+| Every governance choice left to the admin | Recommended setup (S1) |
+| Posterra Code takes six steps: request a key, wait, download, install, paste the address, paste the key | Open in VS Code and automatic approval (P1, P2) |
+| Upgrades and backups from a terminal | Care (0.9) |
+
+What the complex end still needs to show is listed under [X. Proven at scale](#x-proven-at-scale).
+
+### How we measure easy
+
+Each release's install test records three times:
+
+- **Install:** from one command on a fresh VM to the console. Target: 15 minutes.
+- **First governed AI call:** from the start of the install to a model call through the gateway with a policy applied. Target: 30 minutes.
+- **Posterra Code:** from key approval to a developer running a task. Target: 5 minutes.
+
+After 0.8, three IT admins who aren't specialists try five tasks in the public demo (S5), and again after 0.10.
 
 ## The goal
 
@@ -46,9 +79,41 @@ Most self-hosted AI platforms hand the customer twenty components and a Helm cha
 - **R2** **Install from the release** in CI: after every tag (and in the release rehearsal with a locally built image), run `deploy/install.sh` from the release's own source archive on a fresh cluster, then `helm test`, then sign in. A release that doesn't install isn't announced.
 - **R3** **Upgrade from the last two releases** in CI, with data in place, before every release.
 - **R4** Published sizing: a table of users to vCPU, memory and disk, measured on the CI install.
-- **R5** A one-command VM install (`curl … | sh` that downloads the verified release), then ready-made VM images (Azure, AWS, OVA).
-- **R6** An **Essentials** profile: sign-in, console, gateway, database. Studio, Langfuse and the Grafana stack are add-ons.
-- **R7** Rename what the customer sees from `loom` (`loom-admin`, the namespace, `loom-tls`) with a compatible migration for existing installs.
+- **R5** A **one-command VM install**: a short script attached to each release downloads that release, checks its checksum and signature, and runs the guided installer. It offers three ways to reach Posterra:
+  - a public name with Let's Encrypt, as today;
+  - the organisation's own certificate;
+  - **internal only**, with no public DNS and no open ports: Posterra creates its own certificate authority and gives the admin a file to trust on their devices, or uses an automatic name that points at the VM's address.
+
+  Ready-made VM images (Azure, AWS, OVA) come later.
+- **R6** **Essentials**, the default for new installs: sign-in, the console and its API, the gateway, PostgreSQL and Valkey, with a target of 8 GB of memory.
+  - **Add-ons:** Studio (the agent builder), traces (Langfuse with ClickHouse and file storage) and dashboards (Prometheus, Grafana, Loki, Tempo). Each is turned on through the installer or a values setting, and from the console once the care service exists (0.9).
+  - **Missing add-ons:** the console works without them. Pages that need one say what it adds and how to turn it on.
+  - **Measured:** the install test measures Essentials and the full set.
+- **R7** **No trace of `loom`** (ADR-0025). Every identifier becomes Posterra:
+  - the chart, release and namespace;
+  - the Python package and `LOOM_*` settings;
+  - the internal-token header;
+  - the Keycloak realm, groups and `loom-admin`;
+  - the local hostnames;
+  - Secrets, ConfigMaps and labels;
+  - database names and roles;
+  - metric names, and trace and spend metadata keys;
+  - the published chart's address.
+
+  The only remaining mentions are records of the past: ADR-0021 and ADR-0025, release notes for versions that shipped with the old names, and the migration itself.
+
+  **The migration** takes a backup first. It then installs under the new names, restores the databases with renamed databases, roles and metadata keys, moves file storage, and checks sign-in, a gateway call and an agent run before it removes the old namespace. People keep their accounts, passwords, keys and history, and sign in again once.
+
+  CI runs the migration from 0.7.1 with data in place. The founder's Spark install is the first real move.
+
+### X. Proven at scale
+
+The complex end is supported only where there is evidence for it. Each item ends with a run summary and a row in [feature validation](feature-validation.md).
+
+- **X1** The **enterprise profile on real AKS** with Entra ID sign-in, managed PostgreSQL, the organisation's certificate and three nodes, installed from the release and checked with the same sign-in, gateway and agent checks as the install test. This happens when the founder makes a test subscription available.
+- **X2** A **load test**: concurrent console users, gateway calls per second through the policy hook, and Studio runs. It replaces "not yet load-tested" in [sizing](install/sizing.md) with numbers of people.
+- **X3** **Internal-only and offline installs**: images from a private registry or mirror, an outbound proxy, no internet from the cluster, and the organisation's certificate authority. Documented and tested on a VM with outbound access blocked.
+- **X4** **High availability**: more than one replica for the console, its API, the gateway and sign-in, with disruption budgets, plus a tested node loss on the X1 cluster.
 
 ### M. Keeping components current (our side)
 
@@ -113,12 +178,14 @@ Most self-hosted AI platforms hand the customer twenty components and a Helm cha
 |---|---|
 | **0.7.0** | Tag what is on `main` at `809dded` (R1). |
 | **0.7.1** | The open security fix held for this release, install-from-release in CI (R2), out-of-date Posterra Code text, published sizing (R4). |
-| **0.8.0 · Control** | Emergency stop (K1), automatic blocking rules in monitor and enforce (K2), the incident timeline and Posterra's own health targets (K3, first part), component register, upstream watch and contract tests (M1 to M3). |
-| **0.9.0 · Care** | Updates page and safe update with rollback (C1, C2), proven backups (C3), daily checks (C4), release manifest (M6), upgrade tests (R3), security fast path (M4, M5). |
-| **0.10.0 · Simple** | Recommended setup, Simple / Advanced, help on every setting (S1 to S4), Open in VS Code and automatic approval (P1, P2), sending the executive report with its summary (E1, E2). |
-| **Later** | Settings that follow upgrades (C5), support bundle (C6), Essentials profile and VM images (R5, R6), the `loom` rename (R7), Microsoft sign-in and approved versions for Posterra Code (P3 to P6), E3, E4, SOAR in and the status page (K3, rest). |
+| **0.7.2** | An honest baseline: feature validation re-run on 0.7.1 and Beta labels updated to match; the install guide's sizing line and the My workspace guide brought up to date; the demo home page's overlapping owner and badge fixed. |
+| **0.8.0 · Easy start** | First, alone: **no trace of `loom`** (R7) with its migration, tested from 0.7.1 in CI (the first part of R3). Then **Essentials** with add-ons (R6); a **one-command install** that also works without public DNS (R5, first part); **recommended setup** (S1); **Open in VS Code** and **automatic approval** (P1, P2); the **emergency stop** (K1). |
+| **0.9.0 · Care** | Updates page and safe update with rollback (C1, C2), one-click add-ons from the console, proven backups (C3), daily checks (C4), component register, upstream watch and contract tests (M1 to M3), release manifest (M6), upgrade tests from the last two releases (R3), security fast path (M4, M5). |
+| **0.10.0 · Control and depth** | Automatic blocking rules in monitor and enforce (K2), the incident timeline and Posterra's own health targets (K3, first part), Simple / Advanced and help on every setting (S2 to S4), sending the executive report with its summary (E1, E2). |
+| **Alongside** | The enterprise track, X1 to X4, as the founder makes infrastructure available. |
+| **Later** | Settings that follow upgrades (C5), support bundle (C6), ready-made VM images (R5, rest), Microsoft sign-in and approved versions for Posterra Code (P3, P4, P6), the Marketplace listings once the trademark search clears (P5), E3, E4, SOAR in and the status page (K3, rest). |
 
-Each release ends with the public demo and thebayesgroup.com brought up to date.
+Each release ends with the public demo and thebayesgroup.com brought up to date, and records the three times in [How we measure easy](#how-we-measure-easy).
 
 ## Security
 
