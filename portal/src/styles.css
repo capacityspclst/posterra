@@ -2344,6 +2344,25 @@ main {
   .report-kpi-value {
     font-size: 1.5rem;
   }
+  /* The report is one A4 page for leaders: tighter spacing on paper, so a
+     month with every section filled in still fits with Decisions waiting. */
+  .report.stack {
+    gap: 10px !important;
+  }
+  .report .card,
+  .report-kpi {
+    padding: 10px 12px;
+  }
+  .report-grid,
+  .report-kpis {
+    gap: 10px;
+  }
+  .report .empty {
+    padding: 8px;
+  }
+  .report-head .lead {
+    margin-bottom: 0;
+  }
 }
 
 /* ---------- approvals */
