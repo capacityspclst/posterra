@@ -46,7 +46,7 @@ Most organisations already use AI in dozens of places: sanctioned chatbots, shad
 - One gateway key per agent; models switch behind the scenes
 - Run on local open models, or frontier models when allowed
 - Coding agents in VS Code with **Posterra Code**, or Cline, Continue, Cursor and Claude Code, all on one Posterra key
-- **My workspace**: your agents, publishing requests, keys and your own usage in one place
+- **[My workspace](docs/my-workspace.md)**: your agents, publishing requests, keys and your own usage in one place
 
 </td>
 <td width="50%" valign="top">
@@ -274,6 +274,7 @@ Start with the [contributor guide](CONTRIBUTING.md) for a lightweight setup with
 | | |
 |---|---|
 | [Getting started](docs/install/first-steps.md) | Verify your install, add users, connect a model, and publish your first agent |
+| [My workspace](docs/my-workspace.md) | For everyone who signs in: your agents, a key for your coding tools, your own use and what Posterra keeps |
 | [Microsoft Entra ID connection](docs/connectors/microsoft-graph.md) | Register the app, grant Microsoft Graph permissions, and test the connection |
 | 🏛️ [Architecture](docs/architecture.md) | Goals, technology choices, components, security model, deployment profiles |
 | [Feature validation](docs/feature-validation.md) | Verified workflows, Beta status and remaining checks |

@@ -1664,6 +1664,16 @@ main {
   flex: 1;
   min-width: 0;
 }
+/* Long names and owner emails have no spaces to wrap at: cut them off rather
+   than run under the badge. The full text is in the row's title. */
+.attn-list .one-line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.attn-list .badge {
+  flex-shrink: 0;
+}
 .greeting {
   font-size: 1.6rem;
 }

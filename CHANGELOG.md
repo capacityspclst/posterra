@@ -8,6 +8,15 @@ The Posterra Admin Console shows this history on its **Releases** page, and the 
 
 ## Unreleased
 
+### Added
+
+- **A guide to My workspace.** [docs/my-workspace.md](docs/my-workspace.md) explains My agents, Access & requests (getting a key for a coding tool) and My usage & privacy, for everyone who signs in. It replaces the old My AI fragment, which now points to it.
+
+### Fixed
+
+- **Long owner names on Overview.** In **Agents needing attention**, an owner's email address no longer runs under the agent's badge; it ends in "…", with the full address on hover.
+- **Install guide.** The Linux VM steps no longer tell you to ask your infrastructure team about sizing; they link to [sizing](docs/install/sizing.md).
+
 ### Changed
 
 - **Messages point to My workspace.** Sign-in errors from the coding agents API and the Connector Hub, ServiceNow ticket comments, the console's Coding agents page and Posterra Code now send people to **My workspace › Access & requests**. My AI was renamed in 0.7.1.

@@ -6,7 +6,7 @@ called My AI before 0.7.1).
 Your model calls and spend, your keys and their limits, the policies that
 apply to you and what they blocked or redacted on your calls, the AI apps
 Posterra found you using, and how long your prompts are kept. Metadata only: the
-page never shows prompt text, not even your own (docs/my-ai.md).
+page never shows prompt text, not even your own (docs/my-workspace.md).
 """
 
 from __future__ import annotations
