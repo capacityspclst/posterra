@@ -76,9 +76,12 @@ def tools(settings: Settings) -> list[dict[str, str]]:
         {
             "id": "keycloak",
             "name": "Sign-in admin (Keycloak)",
-            "description": "Keycloak's admin console for the Posterra realm. Opens with your Posterra sign-in.",
-            # The Posterra realm's own admin console: platform admins hold realm-admin
-            # there. kcadmin (master realm) stays the break-glass sign-in.
+            "description": (
+                "Keycloak's admin console for the Posterra realm: users and groups. Opens with your Posterra sign-in."
+            ),
+            # The Posterra realm's own admin console: platform admins manage users and
+            # groups there (keycloak.adminConsole.roles). kcadmin (master realm) stays
+            # the break-glass sign-in with full control.
             "url": url(settings.auth_public_url, f"/admin/{settings.keycloak_realm}/console/"),
         },
     ]

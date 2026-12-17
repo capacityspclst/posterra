@@ -11,6 +11,24 @@
 - Next: verify GitHub controls, Cloudflare preview isolation and an isolated fork PR. Validate the container build and compare audited dependencies with the image inventory.
 - Pending decisions: secure reporting destination, GitHub administrative rules and approval to push or open a PR. Deployment, release and publication each require separate authorization.
 
+## December 17 platform admins from the console
+
+Branch `claude/admin-access` from `claude/release-0.7.2` at `6c9f732`, by Claude Code, to fold into 0.7.2. Found on the Spark: adding a user as Platform admin from **Users** failed with Keycloak 403 and left a user without roles (that user was deleted on the founder's request).
+
+Cause: since 0.4.0 `keycloak.adminConsole.roles` gave the Platform admins group `realm-admin`. Keycloak 26 refuses a group join that gives a role the caller doesn't hold, and the Platform API's service account holds only `REALM_MGMT_ROLES`. Shown on a throwaway Keycloak 26.8.2: a group with `realm-admin` or `view-clients` answers 403, and a group within the service account's roles answers 204. A member of that group still opens the realm's admin console (`whoami` 200) and manages users and groups.
+
+Done:
+- Default console roles are now `view-realm`, `view-users`, `query-users`, `query-groups`, `manage-users`. The chart fails on any role outside the service account's set.
+- The bootstrap takes every realm-management role outside that set off every Posterra group and console group, and adds the configured ones. It was run twice against a Keycloak seeded like 0.7.1: `realm-admin` came off, the roles went on, the second run changed nothing, and the service account then added a user to Platform admins (204).
+- `POST /api/users` is all or nothing. A refused group gives a plain message instead of Keycloak's bare 403.
+- Tests: `tests/test_users.py` and `tests/test_realm_admin_console.py` (8 tests). Full API suite 235 passed, 1 skipped. Ruff, Helm lint and renders, and the console build pass.
+
+Security: this lowers privilege. Platform admins lose full realm control in Keycloak (clients, realm settings), and `kcadmin` keeps it. The service account's roles don't change.
+
+Open: founder approval to push and fold into 0.7.2. The Spark gets the fix with its 0.7.2 upgrade (separate approval).
+
+Paths: `platform-api/loom_platform/{cli.py,adapters/keycloak.py,routers/users.py,routers/misc.py}`, `platform-api/tests/`, `deploy/helm/loom/{values.yaml,templates/keycloak.yaml}`, `deploy/README.md`, `portal/src/pages/Users.tsx`, `CHANGELOG.md`, this file. Overlap: none with the 0.7.2 session's paths except `CHANGELOG.md` and this file (separate entries).
+
 ## December 17 release 0.7.2 (in progress)
 
 Branch `claude/release-0.7.2` from `claude/easy-start-plan`, by Claude Code. This is the 0.7.2 row of [runs-itself.md](runs-itself.md).

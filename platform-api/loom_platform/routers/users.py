@@ -108,6 +108,26 @@ async def list_users(_: Principal = Depends(require_admin)) -> dict[str, Any]:
     }
 
 
+async def _join(user_id: str, group_id: str, label: str) -> None:
+    """Add a user to one group. Keycloak answers 403 when the group would give the
+    user a role the Platform API's own service account doesn't hold (it refuses to
+    let an account hand out more than it has); say that plainly instead of passing
+    on Keycloak's bare "HTTP 403 Forbidden".
+    """
+    try:
+        await adapters().identity.add_to_group(user_id, group_id)
+    except IdentityError as exc:
+        if exc.status == 403:
+            raise IdentityError(
+                f"Keycloak would not let Posterra give this user {label}. The group carries a "
+                "Keycloak admin role that Posterra's own service account does not hold, so Keycloak "
+                "refuses the grant. Upgrade Posterra (the group's roles are corrected on upgrade) "
+                "or keep keycloak.adminConsole.roles to the roles Posterra holds.",
+                403,
+            ) from exc
+        raise
+
+
 async def _sync_groups(user_id: str, roles: list[str] | None, workspaces: list[str] | None) -> None:
     """Make the user's Keycloak role and workspace groups match these lists. None
     leaves that kind of group alone; unknown names are refused with a 400.
@@ -121,7 +141,7 @@ async def _sync_groups(user_id: str, roles: list[str] | None, workspaces: list[s
             raise HTTPException(400, f"Unknown role: {', '.join(bad)}")
         have = {g["name"] for g in current if g["name"] in ROLE_GROUPS}
         for r in set(roles) - have:
-            await kc.add_to_group(user_id, role_ids[r])
+            await _join(user_id, role_ids[r], ROLE_GROUPS[r])
         for r in have - set(roles):
             await kc.remove_from_group(user_id, role_ids[r])
     if workspaces is not None:
@@ -130,7 +150,7 @@ async def _sync_groups(user_id: str, roles: list[str] | None, workspaces: list[s
             raise HTTPException(400, f"Unknown workspace: {', '.join(bad)}")
         have = {g["path"].rsplit("/", 1)[-1] for g in current if g.get("path", "").startswith("/workspaces/")}
         for w in set(workspaces) - have:
-            await kc.add_to_group(user_id, ws_ids[w])
+            await _join(user_id, ws_ids[w], f"the {w} workspace")
         for w in have - set(workspaces):
             await kc.remove_from_group(user_id, ws_ids[w])
 
@@ -138,16 +158,28 @@ async def _sync_groups(user_id: str, roles: list[str] | None, workspaces: list[s
 @router.post("/users")
 async def create_user(body: UserIn, who: Principal = Depends(require_admin)) -> dict[str, Any]:
     """Create a user in Keycloak with a temporary password, put them in their groups
-    and return the password once. Audited.
+    and return the password once. All or nothing: if a group can't be set, the user
+    is deleted again. Audited.
     """
     password = temp_password()
+    kc = adapters().identity
     try:
-        user_id = await adapters().identity.create_user(
-            body.username, body.email, body.first_name, body.last_name, password
-        )
-        await _sync_groups(user_id, body.roles, body.workspaces)
+        user_id = await kc.create_user(body.username, body.email, body.first_name, body.last_name, password)
     except IdentityError as exc:
         await audit.record(who.username, "users.create", body.username, body.model_dump(), "failed")
+        raise _wrap(exc) from exc
+    try:
+        await _sync_groups(user_id, body.roles, body.workspaces)
+    except (IdentityError, HTTPException) as exc:
+        # All or nothing: a user left without their roles can't be used (the
+        # temporary password was never shown) and blocks adding them again.
+        try:
+            await kc.delete_user(user_id)
+        except IdentityError:
+            pass  # the original error is the one to show
+        await audit.record(who.username, "users.create", body.username, body.model_dump(), "failed")
+        if isinstance(exc, HTTPException):
+            raise
         raise _wrap(exc) from exc
     await audit.record(who.username, "users.create", body.username, body.model_dump())
     return {"id": user_id, "temporary_password": password}
