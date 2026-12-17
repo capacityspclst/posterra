@@ -4,6 +4,7 @@ import os
 from contextlib import ExitStack
 from uuid import uuid4
 
+from console import nav_link
 from playwright.sync_api import expect, sync_playwright
 
 
@@ -34,9 +35,7 @@ def test_activity_filters_actor_outcomes_and_redaction():
             return page
 
         admin = sign_in("/activity", admin_name, os.environ["POSTERRA_TEST_PASSWORD"])
-        nav = admin.get_by_role("navigation").get_by_role(
-            "button", name="Activity", exact=True
-        )
+        nav = nav_link(admin, "Activity")
         expect(nav).to_have_attribute("aria-current", "page")
         builder = sign_in(
             "/my-ai", builder_name, os.environ["POSTERRA_TEST_BUILDER_PASSWORD"]

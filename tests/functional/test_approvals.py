@@ -8,6 +8,7 @@ from pathlib import Path
 from time import monotonic, sleep
 from uuid import uuid4
 
+from console import nav_link
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import expect, sync_playwright
 
@@ -49,7 +50,7 @@ def test_approval_workflows():
             administrator.get_by_role("heading", name="Approvals", exact=True)
         ).to_be_visible()
         navigation = administrator.get_by_role("navigation")
-        expect(navigation.get_by_role("button", name="Approvals", exact=True)).to_have_attribute("aria-current", "page")
+        expect(nav_link(administrator, "Approvals")).to_have_attribute("aria-current", "page")
         admin = administrator.request
         state = checked(admin.get("/api/agents/reviews"))
         assert state["can_change"]

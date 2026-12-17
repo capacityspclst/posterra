@@ -7,6 +7,7 @@ from time import monotonic, sleep
 from uuid import uuid4
 
 import pytest
+from console import nav_link
 from playwright.sync_api import expect, sync_playwright
 
 
@@ -31,9 +32,7 @@ def console():
         expect(
             page.get_by_role("heading", name="Gateway", exact=False).first
         ).to_be_visible()
-        gateway_nav = page.get_by_role("navigation").get_by_role(
-            "button", name="Gateway", exact=True
-        )
+        gateway_nav = nav_link(page, "Gateway")
         expect(gateway_nav).to_have_attribute("aria-current", "page")
         yield playwright, page.request
 

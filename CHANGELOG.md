@@ -14,6 +14,8 @@ The Posterra Admin Console shows this history on its **Releases** page, and the 
 
 ### Fixed
 
+- **Testing a slow model on Gateway.** When a model took longer than three minutes to answer (a local model still loading, for example), **Test** failed with "Internal Server Error". It now says the model didn't answer in time, and a gateway Posterra can't reach is reported the same way.
+- **The executive report puts decisions first.** **Decisions waiting** now follows the headline figures, so on paper it is always on the first page; a month with every section filled in continues on the next pages instead of pushing the decisions to the last. The printed report is also more compact.
 - **Pages could show data for the wrong period, or stay on "Loading".** When you changed a period or filter while the page was still loading, the older answer could arrive last and replace the newer one. Overview's daily spend, for example, stayed on "Loading spend…" until its next refresh two minutes later. Pages now keep only the answer to the latest request.
 - **"Alerts firing" counted alerts that had already cleared.** The console header counted every "firing" event among the last 100 alert events, so an alert that fired and resolved still added to it: one install showed "50 alerts firing" with none firing. It now counts alerts whose latest event is "firing" and arrived in the last 12 hours, from a new `GET /api/observability/alerts/firing` (Alertmanager re-sends a firing alert every 4 hours).
 - **Long owner names on Overview.** In **Agents needing attention**, an owner's email address no longer runs under the agent's badge; it ends in "…", with the full address on hover.

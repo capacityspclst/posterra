@@ -160,7 +160,7 @@ def test_savings_shadow_run():
 
         page.reload()
         page.get_by_role("row").filter(has_text=marker).get_by_role(
-            "button", name="Open", exact=True
+            "button", name="View results", exact=True
         ).click()
         expect(page.get_by_role("heading", name=marker, exact=True)).to_be_visible()
         expect(

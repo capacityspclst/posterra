@@ -6,6 +6,7 @@ from contextlib import ExitStack
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
+from console import nav_link
 from playwright.sync_api import expect, sync_playwright
 
 
@@ -41,9 +42,7 @@ def test_ai_ledger_month_end():
             page.get_by_role("heading", name="AI ledger", exact=True)
         ).to_be_visible()
         expect(
-            page.get_by_role("navigation").get_by_role(
-                "button", name="AI ledger Beta", exact=True
-            )
+            nav_link(page, "AI ledger")
         ).to_be_visible()
         api = page.request
         ledger = "/api/ledger"

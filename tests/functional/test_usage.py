@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from time import monotonic, sleep
 from uuid import uuid4
 
+from console import nav_link
 from playwright.sync_api import expect, sync_playwright
 
 
@@ -35,9 +36,7 @@ def test_ai_usage_gateway_and_csv():
         page.locator("#kc-login").click()
         expect(page.get_by_role("heading", name="AI usage", exact=True)).to_be_visible()
         expect(
-            page.get_by_role("navigation").get_by_role(
-                "button", name="AI usage Beta", exact=True
-            )
+            nav_link(page, "AI usage")
         ).to_be_visible()
         api = page.request
 
@@ -103,7 +102,7 @@ def test_ai_usage_gateway_and_csv():
         )
 
         page.get_by_role("button", name="Add a source").click()
-        dialog = page.get_by_role("dialog", name="Add a usage source")
+        dialog = page.get_by_role("dialog", name="Add a source")
         dialog.get_by_role("combobox").select_option("csv")
         dialog.get_by_role("textbox", name="Name", exact=True).fill(marker)
         with page.expect_response("**/api/usage/sources") as added:
