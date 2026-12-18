@@ -1,6 +1,6 @@
 """Unit tests for the migration's rename rules (no cluster needed).
 
-python3 -m pytest scripts/migrate-from-loom
+python3 -m pytest scripts/migrate-to-posterra
 """
 
 import json
@@ -136,3 +136,46 @@ def test_demo_addresses_renamed_real_ones_kept():
     names = m.keycloak_names(m.Ctx())
     assert m.exact_names("admin@loom.local", names) == "admin@posterra.local"
     assert m.exact_names("ann@loom.example.com", names) == "ann@loom.example.com"
+
+
+def test_values_keep_an_organisations_domain():
+    """Only the chart's default local domain is renamed; an organisation's DNS and
+    certificates stay valid, even when its domain says loom."""
+    text = "global:\n  baseDomain: loom.acme.com\n  tls:\n    secretName: loom-tls\n"
+    out = m.values_text(text, "loom.acme.com")
+    assert "baseDomain: loom.acme.com" in out and "secretName: posterra-tls" in out
+    local = m.values_text("global:\n  baseDomain: loom.localtest.me\n", "loom.localtest.me")
+    assert "baseDomain: posterra.localtest.me" in local
+    assert m.new_domain("ai.example.com") == "ai.example.com"
+
+
+def test_row_updates_domain_only_when_default():
+    rows = [{"id": "(0,1)", "v": {"url": "https://console.loom.localtest.me/x"}}]
+    assert m.row_updates("settings", {"url": "text"}, rows, [], [], "loom.localtest.me") == [
+        'update "settings" set "url" = $posterra$https://console.posterra.localtest.me/x$posterra$::text '
+        "where ctid = '(0,1)';"
+    ]
+    rows = [{"id": "(0,1)", "v": {"url": "https://console.loom.acme.com/x"}}]
+    assert m.row_updates("settings", {"url": "text"}, rows, [], [], "loom.acme.com") == []
+
+
+def test_studio_flows_from_templates_match_the_renamed_templates():
+    """Flows saved from the 0.7.1 templates come out exactly as the rename tool turns
+    the templates themselves (fixture: our nodes in full, others trimmed). The one
+    exception is what a builder sees and may have changed: the example address."""
+    import sys
+    from pathlib import Path
+
+    here = Path(__file__).parent
+    sys.path.insert(0, str(here.parent / "rename"))
+    import posterra_rename
+
+    flows = json.loads((here / "fixtures" / "studio-flows-0.7.1.json").read_text())
+    assert len(flows) == 4
+    for name, flow in flows.items():
+        old = json.dumps(flow, ensure_ascii=False)
+        want = json.loads(posterra_rename.rename_text(old).replace("wiki/Posterra", "wiki/Loom"))
+        got = m.studio_flow(json.loads(old))
+        assert got == want, name
+        text = json.dumps(got, ensure_ascii=False)
+        assert "loom" not in text.lower().replace("wiki/loom", ""), name

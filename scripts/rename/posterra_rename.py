@@ -11,9 +11,10 @@ example the 0.7.2 tag) instead of rebasing a 250-file diff. Hand-made follow-ups
 (compatibility with names already issued, such as `loom_ingest_` tokens) are
 separate commits after it; see docs/rename-to-posterra.md.
 
-What it keeps, as ADR-0025 allows: ADR-0021 and ADR-0025, the release notes of
+What it keeps, as ADR-0025 allows: ADR-0021 and ADR-0025 (and the rename's own
+record, docs/rename-to-posterra.md), the release notes of
 versions that shipped under the old names, and the migration that moves an
-install from the old names (scripts/migrate-from-loom/), which must recognise
+install from the old names (scripts/migrate-to-posterra/), which must recognise
 them. This script is in that set too.
 
 Rules, by letter case, so that words such as "bloom" are left alone:
@@ -33,8 +34,9 @@ from pathlib import Path
 KEEP_FILES = {
     "docs/adr/0021-rename-to-posterra.md",
     "docs/adr/0025-easy-start-and-posterra-everywhere.md",
+    "docs/rename-to-posterra.md",  # the rename's own record: its tables name both sides
 }
-KEEP_DIRS = ("scripts/rename/", "scripts/migrate-from-loom/")
+KEEP_DIRS = ("scripts/rename/", "scripts/migrate-to-posterra/")
 CHANGELOG = "CHANGELOG.md"
 
 UPPER = re.compile(r"LOOM")

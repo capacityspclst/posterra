@@ -40,6 +40,9 @@ from typing import Any
 
 OLD, NEW = "loom", "posterra"
 OLD_ADMIN, NEW_ADMIN = "loom-admin", "posterra-admin"
+# The chart's default local domain is renamed with everything else. Any other
+# domain is the organisation's own (DNS, certificates) and is never changed.
+OLD_LOCAL_DOMAIN, NEW_LOCAL_DOMAIN = "loom.localtest.me", "posterra.localtest.me"
 PROMETHEUS_KEEP_DAYS = 30  # founder's decision: metrics start fresh, old volume kept 30 days
 
 # Columns that are records of what happened, or what people wrote. Never rewritten.
@@ -91,25 +94,41 @@ STUDIO_IDS = re.compile(r"(?<![A-Za-z0-9_])Loom(Model|Connector|Knowledge|AgentC
 
 def studio_flow(flow: dict[str, Any]) -> dict[str, Any]:
     """Rename Posterra's own Studio components inside a saved flow: their types,
-    node ids, edge handles and the component code Langflow stores with each node.
-    Everything else a builder wrote (prompts, names, notes) is left alone.
+    extension and module names, the ids of their nodes (also inside edge ids and
+    handles), and the component code Langflow stores with each node. Everything a
+    builder wrote (prompts, names, notes, example addresses) is left alone.
     """
     data = flow
-    nodes = data.get("nodes") or []
-    for node in nodes:
+    ours = []
+    for node in data.get("nodes") or []:
         nd = node.get("data") or {}
         if not STUDIO_IDS.search(str(nd.get("type", ""))):
             continue
+        ours += [i for i in {node.get("id"), nd.get("id")} if isinstance(i, str) and OLD in i]
         code = ((nd.get("node") or {}).get("template") or {}).get("code") or {}
         if isinstance(code.get("value"), str):
             code["value"] = rename(code["value"])  # our own code: renamed like the repository
     text = json.dumps(data, ensure_ascii=False)  # keep œ as is, or \u0153 would hide the names
     text = STUDIO_IDS.sub(lambda m: "Posterra" + m.group(1) + (m.group(2) or ""), text)
-    text = re.sub(r"(?<![A-Za-z0-9_])extra\.loom\.loom_", "extra.posterra.posterra_", text)  # Langflow's module path
-    text = re.sub(
-        r"(?<![A-Za-z0-9_])LOOM_([A-Z0-9_]+)", r"POSTERRA_\1", text
-    )  # global variable names (LOOM_GATEWAY_KEY)
+    for old, new in STUDIO_NAMES:
+        text = old.sub(new, text)
+    for node_id in sorted(set(ours), key=len, reverse=True):
+        # In edge ids the node id follows a "-" ("reactflow__edge-…]}-loom-14a33{…").
+        text = re.sub(rf"(?<![A-Za-z0-9_]){re.escape(node_id)}(?![A-Za-z0-9_])", rename(node_id), text)
     return json.loads(text)
+
+
+# Our components' names in Langflow's metadata (ASCII boundaries: see STUDIO_IDS).
+STUDIO_NAMES = [
+    (re.compile(r"(?<![A-Za-z0-9_])ext:loom:"), "ext:posterra:"),  # namespaced component type
+    (re.compile(r'"(extension|bundle)": "loom"'), r'"\1": "posterra"'),
+    (re.compile(r"(?<![A-Za-z0-9_])extra\.loom\.loom_"), "extra.posterra.posterra_"),  # module path
+    (
+        re.compile(r"(?<![A-Za-z0-9_])loom_(model|knowledge|connector|agent_call|client)(?![A-Za-z0-9_])"),
+        r"posterra_\1",
+    ),
+    (re.compile(r"(?<![A-Za-z0-9_])LOOM_([A-Z0-9_]+)"), r"POSTERRA_\1"),  # global variable names (LOOM_GATEWAY_KEY)
+]
 
 
 def secret_data(data: dict[str, str]) -> dict[str, str]:
@@ -119,11 +138,19 @@ def secret_data(data: dict[str, str]) -> dict[str, str]:
     return {rename(k): v for k, v in data.items()}
 
 
-def values_text(text: str) -> str:
-    """Helm values under the new names: settings, group names, hostnames such as
-    console.loom.localtest.me, Secret names.
+def new_domain(domain: str) -> str:
+    """The base domain after the move: only the chart's default local one changes."""
+    return NEW_LOCAL_DOMAIN if domain == OLD_LOCAL_DOMAIN else domain
+
+
+def values_text(text: str, domain: str = OLD_LOCAL_DOMAIN) -> str:
+    """Helm values under the new names: settings, group names, Secret names, and the
+    base domain only if it is the chart's default local one.
     """
-    return rename(text)
+    out = rename(text)
+    if new_domain(domain) == domain and rename(domain) != domain:
+        out = out.replace(rename(domain), domain)  # an organisation's domain that says loom
+    return out
 
 
 # ------------------------------------------------------------------ plumbing
@@ -136,6 +163,7 @@ class Ctx:
     chart: str = ""
     values: list[str] = field(default_factory=list)  # extra values files, after the renamed ones
     old_revision: int = 0
+    domain: str = OLD_LOCAL_DOMAIN  # the old install's base domain
     backup: Path = field(default_factory=lambda: Path.home() / f"posterra-migration-{dt.datetime.now():%Y%m%d-%H%M%S}")
     dry: bool = True
     done: list[str] = field(default_factory=list)  # steps finished, for the undo advice
@@ -204,6 +232,12 @@ def preflight(ctx: Ctx) -> None:
         raise RuntimeError(f"no Helm release {ctx.old_release} in namespace {ctx.old_ns}")
     print(f"   found Helm release {ctx.old_release} in namespace {ctx.old_ns}: {found[0]['chart']}")
     ctx.old_revision = int(found[0]["revision"])
+    computed = json.loads(sh(["helm", "get", "values", ctx.old_release, "-n", ctx.old_ns, "--all", "-o", "json"]))
+    ctx.domain = computed["global"]["baseDomain"]
+    print(
+        f"   base domain {ctx.domain}"
+        + (f" -> {new_domain(ctx.domain)}" if new_domain(ctx.domain) != ctx.domain else " (kept)")
+    )
     if sh(["kubectl", "get", "ns", ctx.new_ns, "--ignore-not-found"]).strip():
         raise RuntimeError(f"namespace {ctx.new_ns} already exists; this migration creates it")
     if not ctx.dry and not ctx.chart:
@@ -228,7 +262,7 @@ def back_up(ctx: Ctx) -> None:
     )
     (ctx.backup / "pg_dumpall.sql").write_text(dump)
     (ctx.backup / "secrets.json").write_text(kubectl(ctx, ctx.old_ns, "get", "secret", "-o", "json"))
-    release = {"revision": ctx.old_revision, "old_ns": ctx.old_ns, "old_release": ctx.old_release}
+    release = {"revision": ctx.old_revision, "old_ns": ctx.old_ns, "old_release": ctx.old_release, "domain": ctx.domain}
     (ctx.backup / "release.json").write_text(json.dumps(release))
     (ctx.backup / "values.yaml").write_text(
         sh(["helm", "-n", ctx.old_ns, "get", "values", ctx.old_release, "-o", "yaml"])
@@ -252,8 +286,9 @@ def ok(r):
     return r
 import re
 def ren(n): return json.loads(os.environ["MAP"]).get(n, n)
-def ren_url(u):  # hostnames such as console.loom.localtest.me
-    return re.sub(r"(?<![a-z])loom", "posterra", u.replace("Loom", "Posterra"))
+def ren_url(u):  # the realm's path, and the base domain only if it is the default local one
+    u = u.replace(f"/realms/{realm}/", f"/realms/{new}/")
+    return u.replace(os.environ["OLD_DOMAIN"], os.environ["NEW_DOMAIN"])
 R = f"/admin/realms/{realm}"
 out = {"groups": [], "roles": [], "clients": [], "users": []}
 for cl in ok(c.get(f"{R}/clients", headers=H)).json():
@@ -311,6 +346,17 @@ def keycloak_names(ctx: Ctx) -> list[str]:
     return names
 
 
+# Secrets never go on a command line (any local user can read those with ps): the
+# settings travel on standard input as the first line, the script after it.
+POD_PYTHON = "import json, os, sys; os.environ.update(json.loads(sys.stdin.readline())); exec(sys.stdin.read())"
+
+
+def pod_python(ctx: Ctx, ns: str, release: str, script: str, env: dict[str, str]) -> str:
+    """Run Python in the Platform API pod (it has httpx and reaches the namespace's services)."""
+    args = ["exec", "-i", f"deploy/{release}-platform-api", "-c", "platform-api", "--", "python", "-c", POD_PYTHON]
+    return kubectl(ctx, ns, *args, input=json.dumps(env) + "\n" + script)
+
+
 def keycloak(ctx: Ctx) -> None:
     if not step(ctx, f"Rename in Keycloak: realm {OLD} -> {NEW}, clients, roles, groups, {OLD_ADMIN} -> {NEW_ADMIN}"):
         print("   in place, through Keycloak's admin API: passwords, client secrets and ids stay")
@@ -327,11 +373,10 @@ def keycloak(ctx: Ctx) -> None:
         "KC_USER": "kcadmin",
         "KC_PASSWORD": b64d(s["keycloak-admin-password"]),
         "MAP": json.dumps(mapping),
+        "OLD_DOMAIN": ctx.domain,
+        "NEW_DOMAIN": new_domain(ctx.domain),
     }
-    # The Platform API's image has Python and httpx, and can reach Keycloak inside the namespace.
-    args = ["exec", "-i", f"deploy/{ctx.old_release}-platform-api", "-c", "platform-api", "--", "env"]
-    args += [f"{k}={v}" for k, v in env.items()] + ["python", "-"]
-    out = kubectl(ctx, ctx.old_ns, *args, input=KC_RENAME)
+    out = pod_python(ctx, ctx.old_ns, ctx.old_release, KC_RENAME, env)
     print("   renamed:", out.strip().splitlines()[-1])
     mark(ctx, "keycloak")
 
@@ -377,7 +422,12 @@ def platform_columns(ctx: Ctx, db: str) -> dict[str, dict[str, str]]:
 
 
 def row_updates(
-    table: str, types: dict[str, str], rows: list[dict[str, Any]], names: list[str], services: list[str]
+    table: str,
+    types: dict[str, str],
+    rows: list[dict[str, Any]],
+    names: list[str],
+    services: list[str],
+    domain: str = "",
 ) -> list[str]:
     """One UPDATE per row that changes, setting every renamed column at once.
 
@@ -392,6 +442,8 @@ def row_updates(
             if v is None:
                 continue
             new = json_keys(service_addresses(exact_names(v, names), services))
+            if domain and new_domain(domain) != domain:
+                new = new.replace(domain, new_domain(domain))  # public addresses on the default local domain
             if new != v:
                 if "$posterra$" in new:
                     raise RuntimeError(f"{table}.{c} holds the text $posterra$; rename that row by hand")
@@ -461,7 +513,7 @@ def _platform_sql(ctx: Ctx, db: str, names: list[str], services: list[str]) -> s
             from "{t}" where {where};""",
         )
         rows = [json.loads(line) for line in out.splitlines()]
-        stmts += row_updates(t, types, rows, names, services)
+        stmts += row_updates(t, types, rows, names, services, ctx.domain)
     return "begin;\n" + "\n".join(stmts) + "\ncommit;\n"
 
 
@@ -607,18 +659,88 @@ def secrets(ctx: Ctx) -> None:
             "kind": "Secret",
             "type": s.get("type", "Opaque"),
             "metadata": meta,
-            "data": secret_data(s.get("data") or {}) if name == f"{ctx.old_release}-secrets" else (s.get("data") or {}),
+            # Keys renamed too: loom-admin-password in the generated credentials and in the
+            # installer's initial-admin Secret. TLS and CA keys (tls.crt, ca.crt) don't change.
+            "data": secret_data(s.get("data") or {}),
         }
         kubectl(ctx, ctx.new_ns, "apply", "-f", "-", input=json.dumps(body))
         print(f"   {name} -> {new_name}")
+    cert_manager(ctx, [s["metadata"]["name"] for s in items])
     mark(ctx, "secrets")
+
+
+def cert_manager(ctx: Ctx, secret_names: list[str]) -> None:
+    """Copy the installer's cert-manager Issuer and Certificate (automatic HTTPS) under
+    their new names, so the certificate keeps being renewed.
+    """
+    found: dict[str, list[dict[str, Any]]] = {}
+    for kind in ("issuers.cert-manager.io", "certificates.cert-manager.io"):
+        out = sh(["kubectl", "-n", ctx.old_ns, "get", kind, "-o", "json"], check=False, quiet=True)
+        found[kind] = json.loads(out)["items"] if out.strip() else []  # no cert-manager: nothing to do
+    names = secret_names + [i["metadata"]["name"] for items in found.values() for i in items]
+    for items in found.values():
+        for item in items:
+            spec = exact_names(json.dumps(item["spec"]), names)
+            if new_domain(ctx.domain) != ctx.domain:
+                spec = spec.replace(ctx.domain, new_domain(ctx.domain))
+            body = {
+                "apiVersion": item["apiVersion"],
+                "kind": item["kind"],
+                "metadata": {"name": rename(item["metadata"]["name"]), "namespace": ctx.new_ns},
+                "spec": json.loads(spec),
+            }
+            kubectl(ctx, ctx.new_ns, "apply", "-f", "-", input=json.dumps(body))
+            print(f"   {item['kind']} {item['metadata']['name']} -> {body['metadata']['name']}")
+
+
+def cluster_dns(ctx: Ctx) -> None:
+    """The VM installer's CoreDNS entry (kube-system/coredns-custom, key loom.override)
+    resolves the base domain inside the cluster. Add it under the new key; `finish`
+    removes the old one, `undo` the new one.
+    """
+    out = sh(["kubectl", "-n", "kube-system", "get", "configmap", "coredns-custom", "-o", "json"], check=False)
+    data = (json.loads(out).get("data") or {}) if out.strip() else {}
+    if f"{OLD}.override" not in data:
+        return
+    rule = data[f"{OLD}.override"]
+    if new_domain(ctx.domain) != ctx.domain:
+        rule = rule.replace(ctx.domain.replace(".", "\\."), new_domain(ctx.domain).replace(".", "\\."))
+    patch = {"data": {f"{NEW}.override": rule}}
+    sh(
+        [
+            "kubectl",
+            "-n",
+            "kube-system",
+            "patch",
+            "configmap",
+            "coredns-custom",
+            "--type",
+            "merge",
+            "-p",
+            json.dumps(patch),
+        ]
+    )
+    sh(["kubectl", "-n", "kube-system", "rollout", "restart", "deployment/coredns"])
+    sh(["kubectl", "-n", "kube-system", "rollout", "status", "deployment/coredns", "--timeout=120s"])
+    print(f"   cluster DNS: kube-system/coredns-custom key {NEW}.override added")
+
+
+def drop_dns_key(key: str) -> None:
+    """Remove one key from the CoreDNS entry, if it is there."""
+    out = sh(["kubectl", "-n", "kube-system", "get", "configmap", "coredns-custom", "-o", "json"], check=False)
+    if out.strip() and key in (json.loads(out).get("data") or {}):
+        patch = json.dumps([{"op": "remove", "path": f"/data/{key}"}])
+        sh(["kubectl", "-n", "kube-system", "patch", "configmap", "coredns-custom", "--type", "json", "-p", patch])
+        sh(["kubectl", "-n", "kube-system", "rollout", "restart", "deployment/coredns"])
+        sh(["kubectl", "-n", "kube-system", "rollout", "status", "deployment/coredns", "--timeout=120s"])
 
 
 def install(ctx: Ctx) -> None:
     if not step(ctx, f"Install Helm release {ctx.new_release} in namespace {ctx.new_ns}"):
         print("   with the old release's values under the new names")
         return
-    values = values_text((ctx.backup / "values.yaml").read_text())
+    values = values_text((ctx.backup / "values.yaml").read_text(), ctx.domain)
+    cluster_dns(ctx)
     vf = ctx.backup / "values-posterra.yaml"
     vf.write_text(values)
     os.chmod(vf, 0o600)
@@ -667,21 +789,8 @@ def gateway(ctx: Ctx) -> None:
         return
     services = {s: rename(s) for s in json.loads((ctx.backup / "services.json").read_text())}
     mk = b64d(secret(ctx, ctx.new_ns, f"{ctx.new_release}-secrets")["litellm-master-key"])
-    args = [
-        "exec",
-        "-i",
-        f"deploy/{ctx.new_release}-platform-api",
-        "-c",
-        "platform-api",
-        "--",
-        "env",
-        f"GW=http://{ctx.new_release}-litellm:4000",
-        f"MK={mk}",
-        f"SERVICES={json.dumps(services)}",
-        "python",
-        "-",
-    ]
-    n = kubectl(ctx, ctx.new_ns, *args, input=GATEWAY_REPOINT).strip()
+    env = {"GW": f"http://{ctx.new_release}-litellm:4000", "MK": mk, "SERVICES": json.dumps(services)}
+    n = pod_python(ctx, ctx.new_ns, ctx.new_release, GATEWAY_REPOINT, env).strip()
     print(f"   {n} models re-pointed")
 
 
@@ -771,6 +880,7 @@ def undo(ctx: Ctx) -> None:
             claim(ctx, ctx.old_ns, ctx.old_release, v["old"], v["pv"], v["spec"])
         print(f"   {v['pv']} -> {ctx.old_ns}/{v['old']}")
     sh(["kubectl", "delete", "namespace", ctx.new_ns, "--ignore-not-found", "--wait=true", "--timeout=10m"])
+    drop_dns_key(f"{NEW}.override")
     if "keycloak" in done:
         restore_databases(ctx)
     sh(["helm", "rollback", ctx.old_release, str(rel["revision"]), "-n", ctx.old_ns, "--wait", "--timeout", "30m"])
@@ -789,6 +899,7 @@ def finish(ctx: Ctx) -> None:
         return
     sh(["helm", "uninstall", ctx.old_release, "-n", ctx.old_ns], check=False)
     sh(["kubectl", "delete", "namespace", ctx.old_ns, "--wait=true", "--timeout=10m"])
+    drop_dns_key(f"{OLD}.override")
     print("   removed. Old metrics volume: see `kubectl get pv -l posterra.io/was=old-prometheus-metrics`.")
 
 

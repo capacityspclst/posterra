@@ -14,7 +14,7 @@ Status: **design, with the code rename and the two riskiest migration steps prov
 | `Loom` | `LoomModelComponent`, `X-Loom-Trace-Id` | `PosterraModelComponent`, `X-Posterra-Trace-Id` |
 | `loom` (no lower-case letter before it) | `loom-platform-admins`, `loom_platform`, `deploy/helm/loom` | `posterra-platform-admins`, `posterra_platform`, `deploy/helm/posterra` |
 
-It keeps what ADR-0025 allows: ADR-0021, ADR-0025, the release notes of versions that shipped under the old names, the migration (`scripts/migrate-from-loom/`) and itself. `--check` lists what's left and changes nothing.
+It keeps what ADR-0025 allows: ADR-0021, ADR-0025, this record, the release notes of versions that shipped under the old names, the migration (`scripts/migrate-to-posterra/`, a folder whose name doesn't say `loom`, so links to it survive the rename) and itself. `--check` lists what's left and changes nothing.
 
 **Trial on 0.7.2 plus the admin-access fix (`9abeb8c`), discarded afterwards:** 256 files changed, 173 paths moved, and no mention left outside the kept files. The chart linted and every profile rendered. All 236 API tests passed, the starter template check passed, and the console and demo builds passed. Afterwards, `ruff format` must be run on 28 files and a few long lines wrapped, because `posterra` is longer than `loom`.
 
@@ -44,7 +44,7 @@ Taken from the Spark install (0.7.1) on 2026-12-17, read-only:
 
 ## 3. Migration: in place, on the same cluster
 
-`scripts/migrate-from-loom/` is the one place, besides history, that knows the old names. It runs as one command with a maintenance window of minutes:
+`scripts/migrate-to-posterra/` is the one place, besides history, that knows the old names. It runs as one command with a maintenance window of minutes:
 
 1. **Back up.** `pg_dumpall`, the Secrets, Helm values and the realm export go to a folder only the admin can read, the same way the Spark upgrades are backed up today.
 2. **Rename in Keycloak while the old install still runs.** Rename the realm, clients, roles and groups. Allow username edits for a moment, rename `loom-admin` to `posterra-admin`, and turn username edits off again. *Proven on Keycloak 26.8.2:* the user then signed in with their old password through the renamed client with its old secret, and their token carried `iss …/realms/posterra`, the renamed role and the renamed group. User IDs don't change, so nothing that refers to a user breaks.
@@ -61,7 +61,7 @@ Everyone signs in once more, because the sign-in cookie name and realm address c
 
 ## 4. Tests before release
 
-- **R3 upgrade test in CI.** Install 0.7.2 under the old names, add a user, a key, a flow, a prompt record and a model server, run the migration, then run the section 3 checks and the existing `helm test`.
+- **R3 upgrade test in CI.** Install 0.7.2 under the old names, add a user, a key, a flow, a prompt record and a model server, run the migration, then run the section 3 checks and the existing `helm test`. Built: see "Automated migration test" below.
 - **The Spark is the first real move,** with a fresh backup, after the CI test passes and with the founder's approval.
 
 ### End-to-end test on the preview cluster, 2026-12-18
@@ -90,6 +90,40 @@ Limits of this test:
 - Two other flows stopped on preview settings, not on the move: they ask for the `agent-default` model alias, which the preview cluster doesn't have, or for an uploaded file.
 - The preview has no Langfuse, ClickHouse or S3, so those volumes and the Langfuse e-mail step were not exercised here. The R3 CI test should switch them on.
 - The production image lacks `libatomic`, which only the in-process policy evaluator needs. In a cluster, policies run on the OPA sidecar. This is not related to the rename.
+
+### Automated migration test (R3)
+
+`.github/workflows/migration-test.yml` runs on demand, and on pull requests that change the migration or the workflow. Run it by hand before a release. It has one input, `from`: the release to move from, 0.7.1 by default. The harness is in `scripts/migrate-to-posterra/ci`:
+1. **Old install.** `old-install.sh` installs k3s at the old installer's version and runs that release's own `deploy/install.sh`, as a VM install. It uses an organisation domain (`acme.localtest.me`), which the move must keep. Langfuse, ClickHouse and S3 are on. `old-models.yaml` adds a small Ollama model (`qwen2.5:0.5b`), because the runner has no GPU.
+2. **Seed.** `seed.py` does what people do through the console:
+   - the admin adds two users, alice (builders) and bob (platform admins), who sign in and set their passwords;
+   - the admin adds a model server, a model and the `team-chat` alias;
+   - alice requests a coding-tool key, the admin approves it, and alice uses it at the gateway;
+   - a builder saves four flows from that release's templates and runs two of them, email triage and agent team.
+3. **Snapshot.** `snapshot.py` records the old side: Keycloak users, groups, clients and roles; row counts for every platform table; checksums of prompt records and the audit trail; Studio flows, connections and variables; gateway metadata; database names.
+4. **Move.** The workflow builds the Platform API image from the branch, then runs `migrate.py plan` and `run`.
+5. **Check.** `check.py` compares the two snapshots: the same rows, the expected renames, unchanged history. It then repeats what people do the day after: `posterra-admin`, alice and bob sign in, bob can list users and alice is refused, alice's old key works, and both flows run.
+6. **Finish.** After `finish`, `check.py --finished` checks that nothing named `loom` is left except the labelled metrics volume, and no old DNS entry.
+
+Passwords and keys stay off command lines; they reach pods on standard input. The harness's state file is readable only by its owner.
+
+Building the harness found and fixed more cases in `migrate.py`:
+- Installer-made Secrets (`loom-initial-admin`) keep old key names, so Keycloak would not start. Keys are now renamed in every copied Secret.
+- cert-manager Issuers and Certificates (installer's AKS and EKS paths) are copied under the new names.
+- The installer's CoreDNS entry gets a `posterra.override` twin before the install. `finish` removes the old entry and waits for CoreDNS to restart.
+- Flows saved from the 0.7.1 templates use component ids and fields that the 0.7.2 trial didn't show. This was hidden because Studio re-syncs its starter projects. A unit test now checks the migration against the rename tool on those templates (`fixtures/studio-flows-0.7.1.json`).
+- An organisation's own base domain is kept. Only the default `loom.localtest.me` becomes `posterra.localtest.me`.
+
+The seed also works around a 0.7.1 bug: adding a platform admin from the console fails with a Keycloak 403, which 0.7.2 fixes. The seed then joins the group through Keycloak's admin API.
+
+The 14 unit tests in `scripts/migrate-to-posterra` also run in the main CI workflow.
+
+**Local result, 2026-12-18.** The workflow's steps ran on the `posterra-preview` k3d cluster: the published 0.7.1 chart and image, with the installer's settings, the default local domain and Langfuse on, moved to an image built from the renamed trial branch. The third clean run passed all 192 checks, before and after `finish`. The whole run took about 8 minutes; the move itself, from backup to a passing `helm test`, took 154 seconds.
+
+Limits:
+- The local runs used Helm with the installer's settings, not `install.sh` itself, which needs a VM with sudo. `old-install.sh` runs for the first time in CI.
+- The workflow exists only on the trial branch until the real rename run on the 0.7.2 tag.
+- The seed caps the agent at 3 steps and 200 tokens, because the test model runs on the CPU.
 
 ## 5. Decisions
 
