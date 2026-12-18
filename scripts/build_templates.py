@@ -324,7 +324,7 @@ def web_page_summary() -> None:
         ["web-scraping", "q-a", "posterra"],
     )
     chat = f.node("ChatInput", 0, 320)
-    page = f.node("URLComponent", 0, -60, {"urls": ["https://en.wikipedia.org/wiki/Posterra"]})
+    page = f.node("URLComponent", 0, -60, {"urls": ["https://en.wikipedia.org/wiki/Large_language_model"]})
     prompt = f.prompt(
         460,
         100,

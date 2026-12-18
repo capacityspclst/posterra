@@ -1,0 +1,132 @@
+name: migration test
+
+# R3 (docs/runs-itself.md, ADR-0025): an install made under the old names by that
+# release's own installer, used the way a team uses it, moves to the Posterra names
+# with scripts/migrate-to-posterra/migrate.py onto the chart and an image built here.
+# Then people sign in with their old passwords, their key from before still works,
+# their agents still run, history is unchanged and nothing has the old name.
+#
+# HTTPS with a certificate authority made for the run, and an organisation's own
+# domain, which the move must keep. The harness is scripts/migrate-to-posterra/ci;
+# design and the first runs: docs/rename-to-posterra.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      from:
+        description: "Release to move from, installed under the old names (v0.7.1, v0.7.2)"
+        required: false
+        default: v0.7.1
+  pull_request:
+    paths:
+      - scripts/migrate-to-posterra/**
+      - .github/workflows/migration-test.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: migration-test-${{ inputs.from || 'default' }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  migrate:
+    name: Move an install to the Posterra names
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      FROM: ${{ inputs.from || 'v0.7.1' }}
+      DOMAIN: acme.localtest.me
+      CI_DIR: scripts/migrate-to-posterra/ci
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: The old release's source
+        run: |
+          [[ "$FROM" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Not a release tag: $FROM"; exit 1; }
+          curl -fsSL "https://github.com/${GITHUB_REPOSITORY}/archive/refs/tags/${FROM}.tar.gz" -o "$RUNNER_TEMP/old.tgz"
+          mkdir "$RUNNER_TEMP/old"
+          tar -xzf "$RUNNER_TEMP/old.tgz" -C "$RUNNER_TEMP/old" --strip-components=1
+          echo "OLD=$RUNNER_TEMP/old" >> "$GITHUB_ENV"
+          mkdir -m 700 "$RUNNER_TEMP/state"
+          echo "STATE=$RUNNER_TEMP/state" >> "$GITHUB_ENV"
+
+      - name: Free disk space for the images
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Install k3s (the old installer's version)
+        run: |
+          version="$(sed -n 's/^k3s_version=//p' "$OLD/deploy/install.sh")"
+          [[ -n "$version" ]] || { echo "::error::No k3s_version in the old install.sh"; exit 1; }
+          curl -fsSL https://get.k3s.io -o "$RUNNER_TEMP/k3s.sh"
+          sudo env INSTALL_K3S_VERSION="$version" sh "$RUNNER_TEMP/k3s.sh" --write-kubeconfig-mode 0600
+          # shellcheck disable=SC2024  # Read the root-owned file into a private user file.
+          sudo cat /etc/rancher/k3s/k3s.yaml > "$RUNNER_TEMP/kubeconfig"
+          chmod 600 "$RUNNER_TEMP/kubeconfig"
+          echo "KUBECONFIG=$RUNNER_TEMP/kubeconfig" >> "$GITHUB_ENV"
+          export KUBECONFIG="$RUNNER_TEMP/kubeconfig"
+          for _ in $(seq 1 30); do kubectl get nodes 2>/dev/null | grep -q ' Ready' && break; sleep 5; done
+
+      - name: Admin password
+        run: |
+          umask 077
+          openssl rand -base64 24 | tr -d '\n' > "$STATE/admin-password"
+          echo "::add-mask::$(cat "$STATE/admin-password")"
+
+      - name: Install the old release with its own installer
+        run: |
+          "$CI_DIR/old-install.sh" "$OLD" "$DOMAIN" "$STATE/admin-password"
+
+      - name: Use it the way a team does
+        run: |
+          python3 "$CI_DIR/seed.py" --console "https://console.$DOMAIN" --gateway "https://gateway.$DOMAIN" \
+            --admin-password-file "$STATE/admin-password" --old-src "$OLD" --state "$STATE"
+
+      - name: Picture before the move
+        run: |
+          python3 "$CI_DIR/snapshot.py" --side old --out "$STATE/before.json"
+
+      - name: Build the Platform API image here
+        run: |
+          docker build -f platform-api/Dockerfile -t docker.io/posterra/platform-api:migration .
+          docker save docker.io/posterra/platform-api:migration | sudo k3s ctr images import -
+          printf 'platform:\n  image:\n    repository: docker.io/posterra/platform-api\n    tag: migration\n' > "$STATE/image.yaml"
+
+      - name: Move
+        run: |
+          python3 scripts/migrate-to-posterra/migrate.py plan
+          started=$(date +%s)
+          python3 scripts/migrate-to-posterra/migrate.py run --yes --chart deploy/helm/posterra \
+            --values "$STATE/image.yaml" --backup-dir "$STATE/backup"
+          echo "### Moved from ${FROM} in $(( $(date +%s) - started )) s" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check the moved install
+        run: |
+          python3 "$CI_DIR/snapshot.py" --side new --out "$STATE/after.json"
+          python3 "$CI_DIR/check.py" --console "https://console.$DOMAIN" --gateway "https://gateway.$DOMAIN" \
+            --state "$STATE" --before "$STATE/before.json" --after "$STATE/after.json" | tee check.txt
+          { echo '```'; cat check.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Finish, then check nothing has the old name
+        run: |
+          python3 scripts/migrate-to-posterra/migrate.py finish --yes
+          python3 "$CI_DIR/check.py" --console "https://console.$DOMAIN" --gateway "https://gateway.$DOMAIN" \
+            --state "$STATE" --before "$STATE/before.json" --after "$STATE/after.json" --finished
+
+      - name: What went wrong
+        if: failure()
+        run: |
+          for ns in $(kubectl get ns -o name | cut -d/ -f2 | grep -v -E '^(kube-|default)'); do
+            echo "::group::namespace $ns"
+            kubectl -n "$ns" get pods -o wide || true
+            kubectl -n "$ns" get events --sort-by=.lastTimestamp | tail -30 || true
+            for p in $(kubectl -n "$ns" get pods --no-headers | awk '$2 !~ /^([0-9]+)\/\1$/ && $3 != "Completed" {print $1}'); do
+              kubectl -n "$ns" describe pod "$p" | tail -20
+              kubectl -n "$ns" logs "$p" --all-containers --tail 60 || true
+            done
+            echo "::endgroup::"
+          done

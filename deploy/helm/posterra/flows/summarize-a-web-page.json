@@ -709,7 +709,7 @@
         "track_in_telemetry": false,
         "type": "str",
         "value": [
-         "https://en.wikipedia.org/wiki/Posterra"
+         "https://en.wikipedia.org/wiki/Large_language_model"
         ]
        },
        "use_async": {
