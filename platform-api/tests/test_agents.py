@@ -55,7 +55,10 @@ class FakeStudio:
                         "type": "genericNode",
                         "data": {"type": "ChatInput", "node": {"display_name": "Chat Input"}},
                     },
-                    {"type": "genericNode", "data": {"type": "PosterraModel", "node": {"display_name": "Posterra Model"}}},
+                    {
+                        "type": "genericNode",
+                        "data": {"type": "PosterraModel", "node": {"display_name": "Posterra Model"}},
+                    },
                     {"type": "noteNode", "data": {"node": {"description": "a sticky note"}}},
                 ]
             },

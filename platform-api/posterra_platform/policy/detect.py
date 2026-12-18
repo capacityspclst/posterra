@@ -83,7 +83,9 @@ SECRETS: list[tuple[str, re.Pattern[str]]] = [
     ("SLACK_TOKEN", re.compile(r"\bxox[abposr]-[A-Za-z0-9-]{10,}")),
     ("GOOGLE_API_KEY", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
     ("AZURE_STORAGE_KEY", re.compile(r"AccountKey=[A-Za-z0-9+/=]{60,}")),
-    ("POSTERRA_KEY", re.compile(r"\bloom_(?:ingest_)?[A-Za-z0-9_-]{24,}")),
+    # Ingest tokens by shape (<name>_ingest_<random>), so tokens issued before the
+    # rename (ADR-0025) are still caught without naming the old prefix here.
+    ("POSTERRA_KEY", re.compile(r"\b(?:[a-z]+_ingest_|posterra_)[A-Za-z0-9_-]{24,}")),
     ("JWT", re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}")),
     ("PASSWORD_ASSIGNMENT", re.compile(r"(?i)\b(?:password|passwd|pwd|secret)\s*[:=]\s*['\"]?[^\s'\"]{6,}")),
 ]

@@ -17,7 +17,9 @@ from posterra_platform.inventory import discovery
 
 ADMIN = {
     "Authorization": "Bearer "
-    + jwt.encode({"sub": "u1", "preferred_username": "admin", "realm_access": {"roles": ["posterra-platform-admin"]}}, "x")
+    + jwt.encode(
+        {"sub": "u1", "preferred_username": "admin", "realm_access": {"roles": ["posterra-platform-admin"]}}, "x"
+    )
 }
 ENV = "https://contoso.crm.dynamics.com"
 BOT = "11111111-2222-3333-4444-555555555555"

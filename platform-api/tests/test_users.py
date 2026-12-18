@@ -91,7 +91,9 @@ class Dummy:
 
 ADMIN = {
     "Authorization": "Bearer "
-    + jwt.encode({"sub": "a1", "preferred_username": "admin", "realm_access": {"roles": ["posterra-platform-admin"]}}, "x")
+    + jwt.encode(
+        {"sub": "a1", "preferred_username": "admin", "realm_access": {"roles": ["posterra-platform-admin"]}}, "x"
+    )
 }
 
 
@@ -107,7 +109,9 @@ async def make(tmp_path, monkeypatch):
 
     async def build(refuse=()):
         fake = FakeKeycloakAdmin(refuse)
-        kc = Keycloak("http://kc", "posterra", "posterra-platform-api", "s", transport=httpx.MockTransport(fake.handler))
+        kc = Keycloak(
+            "http://kc", "posterra", "posterra-platform-api", "s", transport=httpx.MockTransport(fake.handler)
+        )
         set_adapters(Adapters(gateway=Dummy(), identity=kc, kube=Dummy(), builder=Dummy()))  # type: ignore[arg-type]
         from posterra_platform.main import create_app
 
@@ -135,7 +139,9 @@ async def test_create_platform_admin(make):
 
 async def test_create_refused_group_leaves_no_user(make):
     client, fake = await make(refuse={"g-admin"})
-    r = await client.post("/api/users", json={"username": "dana", "roles": ["posterra-builders", "posterra-platform-admins"]})
+    r = await client.post(
+        "/api/users", json={"username": "dana", "roles": ["posterra-builders", "posterra-platform-admins"]}
+    )
     assert r.status_code == 502
     detail = r.json()["detail"]
     assert "Platform admin" in detail and "service account" in detail

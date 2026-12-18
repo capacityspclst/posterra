@@ -168,7 +168,10 @@ async def apply(session: AsyncSession, settings: Settings, force: bool = False) 
         {
             "apiVersion": "v1",
             "kind": "Secret",
-            "metadata": {"name": settings.otel_destinations_secret, "labels": {"app.kubernetes.io/part-of": "posterra"}},
+            "metadata": {
+                "name": settings.otel_destinations_secret,
+                "labels": {"app.kubernetes.io/part-of": "posterra"},
+            },
             "type": "Opaque",
             # data, not stringData: server-side apply then removes keys of
             # destinations that were deleted.

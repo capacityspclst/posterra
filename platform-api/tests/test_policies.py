@@ -19,7 +19,9 @@ from posterra_platform.policy import detect, engine, service
 
 ADMIN = {
     "Authorization": "Bearer "
-    + jwt.encode({"sub": "u1", "preferred_username": "admin", "realm_access": {"roles": ["posterra-platform-admin"]}}, "x")
+    + jwt.encode(
+        {"sub": "u1", "preferred_username": "admin", "realm_access": {"roles": ["posterra-platform-admin"]}}, "x"
+    )
 }
 BUILDER = {
     "Authorization": "Bearer "
@@ -32,7 +34,9 @@ ENGINES = ["rego-cpp"] + (["opa"] if os.environ.get("POSTERRA_TEST_OPA_URL") els
 
 @pytest.fixture(params=ENGINES)
 async def api(request, tmp_path):
-    os.environ.update(POSTERRA_AUTH_INSECURE_DEV="true", POSTERRA_ENCRYPTION_KEY="k", POSTERRA_INTERNAL_TOKEN="internal-secret")
+    os.environ.update(
+        POSTERRA_AUTH_INSECURE_DEV="true", POSTERRA_ENCRYPTION_KEY="k", POSTERRA_INTERNAL_TOKEN="internal-secret"
+    )
     config.get_settings.cache_clear()
     db.init_engine(f"sqlite+aiosqlite:///{tmp_path}/p.db")
     await db.create_schema()
@@ -381,3 +385,11 @@ async def test_gateway_hook_handles_policy_service_failure(monkeypatch, fail_ope
                 await callback.async_pre_call_hook({}, None, data, "acompletion")
             assert exc.value.status_code == 503
             assert exc.value.detail["type"] == "posterra_policy"
+
+
+def test_ingest_tokens_by_shape():
+    """Ingest tokens are caught by shape, so tokens issued under an earlier name are too."""
+    rnd = "Q2hhbmdlTWVQbGVhc2UtcmFuZG9tLXRva2Vu"
+    for token in (f"posterra_ingest_{rnd}", f"acme_ingest_{rnd}", f"posterra_{rnd}"):
+        assert detect.scan(f"use {token} here").secrets == {"POSTERRA_KEY": 1}, token
+    assert detect.scan("the posterra_platform package").secrets == {}

@@ -294,7 +294,9 @@ async def capabilities(session: AsyncSession, names: list[str]) -> dict[str, dic
         a = aliases.get(name)
         if a is None:
             continue
-        deployments = {str((d.get("model_info") or {}).get("posterra_model_id") or ""): d for d in by_alias.get(name, [])}
+        deployments = {
+            str((d.get("model_info") or {}).get("posterra_model_id") or ""): d for d in by_alias.get(name, [])
+        }
         parts = []
         for mid in a.model_ids or []:
             m = models.get(mid)

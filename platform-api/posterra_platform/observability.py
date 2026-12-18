@@ -704,7 +704,13 @@ async def _probe(c: httpx.AsyncClient, d: Dest) -> tuple[bool, str]:  # noqa: C9
     if t == "splunk-observability":
         r = await c.post(
             f"https://ingest.{d.v('realm')}.signalfx.com/v2/event",
-            json=[{"eventType": "posterra.destination.test", "category": "USER_DEFINED", "dimensions": {"source": "posterra"}}],
+            json=[
+                {
+                    "eventType": "posterra.destination.test",
+                    "category": "USER_DEFINED",
+                    "dimensions": {"source": "posterra"},
+                }
+            ],
             headers={"X-SF-Token": d.v("token")},
         )
         return (True, "Splunk Observability accepted a test event.") if _ok(r) else (False, _why(r))
@@ -955,7 +961,9 @@ def spend_points(keys: list[dict[str, Any]]) -> list[tuple[float, float, dict[st
         attrs = {
             "posterra.key.kind": kind,
             "posterra.key.alias": str(k.get("key_alias") or ""),
-            "posterra.workspace.id": str(meta.get("posterra_workspace") or meta.get("workspace") or k.get("team_id") or ""),
+            "posterra.workspace.id": str(
+                meta.get("posterra_workspace") or meta.get("workspace") or k.get("team_id") or ""
+            ),
         }
         if kind == "agent":
             attrs["posterra.agent.id"] = owner
@@ -985,7 +993,9 @@ def install_spend_gauges() -> None:
     meter.create_observable_gauge(
         "posterra.gateway.key.spend_usd", [spend], description="Spend so far per gateway key (USD)"
     )
-    meter.create_observable_gauge("posterra.gateway.key.budget_usd", [budget], description="Budget per gateway key (USD)")
+    meter.create_observable_gauge(
+        "posterra.gateway.key.budget_usd", [budget], description="Budget per gateway key (USD)"
+    )
 
 
 async def spend_loop(list_keys: Any, interval: int) -> None:

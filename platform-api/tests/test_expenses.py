@@ -13,7 +13,9 @@ from posterra_platform.expenses import csv_import, pull, vendors
 
 ADMIN = {
     "Authorization": "Bearer "
-    + jwt.encode({"sub": "u1", "preferred_username": "admin", "realm_access": {"roles": ["posterra-platform-admin"]}}, "x")
+    + jwt.encode(
+        {"sub": "u1", "preferred_username": "admin", "realm_access": {"roles": ["posterra-platform-admin"]}}, "x"
+    )
 }
 TODAY = datetime.now(UTC).date()
 D0, D3 = TODAY.isoformat(), (TODAY - timedelta(days=3)).isoformat()
@@ -166,7 +168,9 @@ class FakeExpenseSystems:
 @pytest.fixture
 async def api(tmp_path):
     os.environ.update(
-        POSTERRA_AUTH_INSECURE_DEV="true", POSTERRA_ENCRYPTION_KEY="k", POSTERRA_CONSOLE_PUBLIC_URL="https://console.acme"
+        POSTERRA_AUTH_INSECURE_DEV="true",
+        POSTERRA_ENCRYPTION_KEY="k",
+        POSTERRA_CONSOLE_PUBLIC_URL="https://console.acme",
     )
     config.get_settings.cache_clear()
     db.init_engine(f"sqlite+aiosqlite:///{tmp_path}/e.db")

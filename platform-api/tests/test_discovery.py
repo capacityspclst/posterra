@@ -252,7 +252,9 @@ async def test_only_compliance_role_can_use_discovery(client):
     assert (await client.post("/api/discovery/search", json={"matter": "M-1"})).status_code == 401
     assert ("adam", "discovery.denied", "failed") in await audit_actions()
     # Never through Studio's host prefix, whoever you are
-    assert (await client.post("/posterra-api/discovery/search", json={"matter": "M-1"}, headers=OFFICER)).status_code == 404
+    assert (
+        await client.post("/posterra-api/discovery/search", json={"matter": "M-1"}, headers=OFFICER)
+    ).status_code == 404
     assert (await client.get("/api/me", headers=OFFICER)).json()["is_compliance"] is True
     assert (await client.get("/api/me", headers=ADMIN)).json()["is_compliance"] is False
 
@@ -376,7 +378,9 @@ def test_callback_maps_litellm_payload():
                 "requester_metadata": {"posterra_flow_id": "flow1", "session_id": "s1"},
             },
         },
-        "litellm_params": {"metadata": {"user_api_key_metadata": {"posterra_key_id": "k9", "posterra_agent_id": "flow1"}}},
+        "litellm_params": {
+            "metadata": {"user_api_key_metadata": {"posterra_key_id": "k9", "posterra_agent_id": "flow1"}}
+        },
     }
     out = cb.normalize(kwargs, None, None, None, failed=False)
     assert out["response"] == "hello" and out["workspace"] == "finance" and out["user"] == ""

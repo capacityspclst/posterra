@@ -476,7 +476,9 @@ async def ingest(source_id: str, request: Request, session: AsyncSession = Depen
     trace is an agent run, aiops/reliability.py); span content is never stored."""
     s = await session.get(UsageSource, source_id)
     auth = request.headers.get("authorization", "")
-    token = auth[7:].strip() if auth.lower().startswith("bearer ") else request.headers.get("x-posterra-ingest-token", "")
+    token = (
+        auth[7:].strip() if auth.lower().startswith("bearer ") else request.headers.get("x-posterra-ingest-token", "")
+    )
     if s is None or s.kind != "otlp" or not s.token_sha256 or not hmac.compare_digest(_sha(token), s.token_sha256):
         return JSONResponse({"detail": "Unknown source or wrong ingest token."}, status_code=401)
     if not s.enabled:

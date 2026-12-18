@@ -210,7 +210,9 @@ class Keycloak:
             except ValueError:
                 claims = []
             gid = next((c.get("value") for c in claims if c.get("key") == "groups"), "")
-            groups.append({"entra_group_id": gid, "posterra_group": (m.get("config") or {}).get("group", "").lstrip("/")})
+            groups.append(
+                {"entra_group_id": gid, "posterra_group": (m.get("config") or {}).get("group", "").lstrip("/")}
+            )
         return {
             "configured": True,
             "alias": alias,

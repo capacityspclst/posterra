@@ -75,7 +75,9 @@ async def test_only_admins_on_the_gateway_host(setup):
 
 async def test_tools_links_use_the_posterra_sign_in(setup):
     app, _ = setup
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://console.posterra.example") as c:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="https://console.posterra.example"
+    ) as c:
         me = (await c.get("/api/me", headers={"Authorization": f"Bearer {_token(['posterra-platform-admin'])}"})).json()
     urls = {t["id"]: t["url"] for t in me["tools"]}
     assert urls["gateway"] == f"{GATEWAY}/posterra-sso/gateway-ui"

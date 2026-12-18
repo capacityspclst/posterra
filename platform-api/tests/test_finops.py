@@ -12,7 +12,9 @@ from posterra_platform.ledger import compute as ledger
 
 ADMIN = {
     "Authorization": "Bearer "
-    + jwt.encode({"sub": "u1", "preferred_username": "admin", "realm_access": {"roles": ["posterra-platform-admin"]}}, "x")
+    + jwt.encode(
+        {"sub": "u1", "preferred_username": "admin", "realm_access": {"roles": ["posterra-platform-admin"]}}, "x"
+    )
 }
 NOW = datetime(2026, 6, 15, 12, tzinfo=UTC)
 

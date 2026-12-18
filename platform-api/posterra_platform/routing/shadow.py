@@ -141,7 +141,11 @@ def _meta(t: ShadowTest, role: str) -> dict[str, Any]:
     """Gateway metadata that marks a shadow call, so the prompt record leaves it out:
     replays and judge calls aren't usage.
     """
-    return {"posterra_shadow": True, "posterra_shadow_test": t.id, "tags": ["posterra-shadow", f"posterra-shadow-{role}"]}
+    return {
+        "posterra_shadow": True,
+        "posterra_shadow_test": t.id,
+        "tags": ["posterra-shadow", f"posterra-shadow-{role}"],
+    }
 
 
 async def run_one(session: AsyncSession, t: ShadowTest, r: PromptRecord) -> ShadowSample:

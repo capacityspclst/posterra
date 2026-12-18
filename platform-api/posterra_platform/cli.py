@@ -70,7 +70,11 @@ async def ensure_database() -> None:
 
     host, port = env("PGHOST"), int(env("PGPORT", "5432"))
     admin_user, admin_pw = env("PGADMIN_USER", "postgres"), env("PGADMIN_PASSWORD")
-    db, user, pw = env("POSTERRA_DB_NAME", "posterra_platform"), env("POSTERRA_DB_USER", "posterra_platform"), env("POSTERRA_DB_PASSWORD")
+    db, user, pw = (
+        env("POSTERRA_DB_NAME", "posterra_platform"),
+        env("POSTERRA_DB_USER", "posterra_platform"),
+        env("POSTERRA_DB_PASSWORD"),
+    )
     ssl = os.environ.get("PGSSLMODE", "disable")
     for _ in range(60):
         try:
@@ -351,7 +355,10 @@ def main() -> None:
         import uvicorn
 
         uvicorn.run(
-            "posterra_platform.main:hub_app", host="0.0.0.0", port=int(os.environ.get("PORT", "8080")), proxy_headers=True
+            "posterra_platform.main:hub_app",
+            host="0.0.0.0",
+            port=int(os.environ.get("PORT", "8080")),
+            proxy_headers=True,
         )
         return
     if cmd == "mock-saas":

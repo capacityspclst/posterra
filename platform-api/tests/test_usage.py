@@ -15,7 +15,9 @@ from posterra_platform.usage import csv_import, otlp, pull
 
 ADMIN = {
     "Authorization": "Bearer "
-    + jwt.encode({"sub": "u1", "preferred_username": "admin", "realm_access": {"roles": ["posterra-platform-admin"]}}, "x")
+    + jwt.encode(
+        {"sub": "u1", "preferred_username": "admin", "realm_access": {"roles": ["posterra-platform-admin"]}}, "x"
+    )
 }
 BUILDER = {
     "Authorization": "Bearer "
@@ -95,7 +97,9 @@ class FakeProviders:
 @pytest.fixture
 async def api(tmp_path):
     os.environ.update(
-        POSTERRA_AUTH_INSECURE_DEV="true", POSTERRA_ENCRYPTION_KEY="k", POSTERRA_CONSOLE_PUBLIC_URL="https://console.acme"
+        POSTERRA_AUTH_INSECURE_DEV="true",
+        POSTERRA_ENCRYPTION_KEY="k",
+        POSTERRA_CONSOLE_PUBLIC_URL="https://console.acme",
     )
     config.get_settings.cache_clear()
     db.init_engine(f"sqlite+aiosqlite:///{tmp_path}/u.db")
@@ -279,7 +283,9 @@ async def test_otlp_ingest_with_token(api):
     )
     src = r.json()
     token = src["ingest_token"]
-    assert src["ingest_url"] == "https://console.acme/ingest/usage/kong-ai-gateway" and token.startswith("posterra_ingest_")
+    assert src["ingest_url"] == "https://console.acme/ingest/usage/kong-ai-gateway" and token.startswith(
+        "posterra_ingest_"
+    )
     assert token not in (await api.get("/api/usage", headers=ADMIN)).text
     url = f"/ingest/usage/{src['id']}/v1/traces"
 
@@ -355,7 +361,12 @@ async def test_ingest_rejects_gzip_bomb(api):
 async def test_disabled_overlap_source_does_not_reduce_unrelated_usage(api):
     overlap = await api.post(
         "/api/usage/sources",
-        json={"kind": "anthropic", "name": "Disabled shared org", "admin_key": "sk-ant-admin", "includes_posterra": True},
+        json={
+            "kind": "anthropic",
+            "name": "Disabled shared org",
+            "admin_key": "sk-ant-admin",
+            "includes_posterra": True,
+        },
         headers=ADMIN,
     )
     assert overlap.status_code == 201

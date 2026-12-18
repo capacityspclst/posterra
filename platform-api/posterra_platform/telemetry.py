@@ -129,7 +129,9 @@ def setup(service_name: str, salt: str = "") -> bool:
     HTTPXClientInstrumentor().instrument()
     _setup_log_export(resource)
     _enabled = True
-    logging.getLogger("posterra").info("exporting traces and metrics to %s", os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT"))
+    logging.getLogger("posterra").info(
+        "exporting traces and metrics to %s", os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT")
+    )
     return True
 
 

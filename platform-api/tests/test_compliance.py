@@ -9,7 +9,9 @@ import jwt
 import pytest
 from sqlalchemy import select
 
-os.environ.update(POSTERRA_AUTH_INSECURE_DEV="true", POSTERRA_ENCRYPTION_KEY="test-encryption-key", POSTERRA_CONNECTOR_HUB_URL="")
+os.environ.update(
+    POSTERRA_AUTH_INSECURE_DEV="true", POSTERRA_ENCRYPTION_KEY="test-encryption-key", POSTERRA_CONNECTOR_HUB_URL=""
+)
 
 from posterra_platform import config, db, deps, records  # noqa: E402
 from posterra_platform.policy import service as policy  # noqa: E402
@@ -79,7 +81,9 @@ async def seed():
                     published_at=t,
                 ),
                 db.PolicyDecision(policy_id="no-pii", mode="enforce", action="deny", point="gateway", at=t),
-                db.AlertEvent(name="PosterraSpendSpike", status="firing", severity="critical", summary="Spend up", at=t),
+                db.AlertEvent(
+                    name="PosterraSpendSpike", status="firing", severity="critical", summary="Spend up", at=t
+                ),
                 db.Connection(id="c1", name="ServiceNow", type="servicenow", allow_write=True, rate_limit=0),
                 db.AuditEvent(actor="admin", action="policy.publish", target="no-pii", at=t),
             ]

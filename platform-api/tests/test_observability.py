@@ -181,7 +181,12 @@ async def test_probe_refuses_env_refs():
 # ------------------------------------------------------------------ alerts
 AM_ALERT = {
     "status": "firing",
-    "labels": {"alertname": "PosterraAgentErrors", "severity": "critical", "posterra_agent": "hr-bot", "posterra_workspace": "hr"},
+    "labels": {
+        "alertname": "PosterraAgentErrors",
+        "severity": "critical",
+        "posterra_agent": "hr-bot",
+        "posterra_workspace": "hr",
+    },
     "annotations": {"summary": "hr-bot fails 20% of runs", "description": "Over 10 minutes"},
     "fingerprint": "abc123",
     "startsAt": "2026-11-30T03:00:00Z",
@@ -233,13 +238,22 @@ def test_spend_points_pseudonymise_people():
                 "max_budget": 10,
                 "metadata": {"posterra_owner_type": "agent", "posterra_owner": "f1", "posterra_workspace": "hr"},
             },
-            {"key_alias": "me", "spend": 0.2, "metadata": {"posterra_owner_type": "user", "posterra_owner": "ann@example.com"}},
+            {
+                "key_alias": "me",
+                "spend": 0.2,
+                "metadata": {"posterra_owner_type": "user", "posterra_owner": "ann@example.com"},
+            },
         ]
     )
     assert pts[0] == (
         1.5,
         10.0,
-        {"posterra.key.kind": "agent", "posterra.key.alias": "agent-hr", "posterra.workspace.id": "hr", "posterra.agent.id": "f1"},
+        {
+            "posterra.key.kind": "agent",
+            "posterra.key.alias": "agent-hr",
+            "posterra.workspace.id": "hr",
+            "posterra.agent.id": "f1",
+        },
     )
     assert "ann" not in json.dumps(pts[1]) and len(pts[1][2]["posterra.user.pseudo_id"]) == 16
 

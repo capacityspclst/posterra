@@ -492,7 +492,11 @@ async def people_status(
     )
     today = datetime.now(UTC).date().isoformat()
     out: dict[str, dict[str, str]] = {}
-    attrs = {"posterra.connection.id": conn.id, "posterra.connector.action": "people_status", "posterra.connector.via": caller.via}
+    attrs = {
+        "posterra.connection.id": conn.id,
+        "posterra.connector.action": "people_status",
+        "posterra.connector.via": caller.via,
+    }
     with telemetry.span(f"people_status {conn.id}", attrs, carrier=caller.trace) as span:
         try:
             ctx = context(conn, key, secret_dir, caller.trace)
@@ -538,7 +542,11 @@ async def scan_estate(
         caller=caller.name[:200],
         trace_id=telemetry.current_trace_id() or caller.trace_id,
     )
-    attrs = {"posterra.connection.id": conn.id, "posterra.connector.action": "ai_estate_scan", "posterra.connector.via": caller.via}
+    attrs = {
+        "posterra.connection.id": conn.id,
+        "posterra.connector.action": "ai_estate_scan",
+        "posterra.connector.via": caller.via,
+    }
     with telemetry.span(f"ai_estate_scan {conn.id}", attrs, carrier=caller.trace) as span:
         try:
             result = await msgraph.collect_ai_signals(context(conn, key, secret_dir, caller.trace), days)

@@ -281,7 +281,11 @@ async def test_salesforce(api):
         name="Salesforce",
         allow_write=True,
         enabled_actions=["soql_query", "search_records", "create_record", "get_record"],
-        settings={"login_url": f"{M}/salesforce", "client_id": "posterra-demo", "client_secret": "posterra-demo-secret"},
+        settings={
+            "login_url": f"{M}/salesforce",
+            "client_id": "posterra-demo",
+            "client_secret": "posterra-demo-secret",
+        },
     )
     assert (await api.post("/api/connections/salesforce/test", headers=ADMIN)).json()["ok"]
     r = await try_(
@@ -325,7 +329,11 @@ async def test_hub_as_mcp_server(api):
         type="salesforce",
         name="Sales",
         workspaces=["sales"],
-        settings={"login_url": f"{M}/salesforce", "client_id": "posterra-demo", "client_secret": "posterra-demo-secret"},
+        settings={
+            "login_url": f"{M}/salesforce",
+            "client_id": "posterra-demo",
+            "client_secret": "posterra-demo-secret",
+        },
     )
     builder = {"Authorization": f"Bearer {token('sam', ('posterra-builder',), ['/workspaces/it'])}"}
 
@@ -541,7 +549,11 @@ async def test_entra_sign_in_wizard_reuses_graph_app(api):
     r = await api.put(
         "/api/identity/entra",
         headers=ADMIN,
-        json={"tenant_id": "t", "client_id": "c", "group_mappings": [{"entra_group_id": "x", "posterra_group": "root"}]},
+        json={
+            "tenant_id": "t",
+            "client_id": "c",
+            "group_mappings": [{"entra_group_id": "x", "posterra_group": "root"}],
+        },
     )
     assert r.status_code == 400
 

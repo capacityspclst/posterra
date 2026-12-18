@@ -790,5 +790,7 @@ async def retention_loop() -> None:
             await retention_once(settings)
         except Exception as exc:  # noqa: BLE001
             log.warning("retention run failed: %s", exc)
-            await audit("posterra-retention", "discovery.retention.purge", "", {"error": str(exc)[:300]}, outcome="failed")
+            await audit(
+                "posterra-retention", "discovery.retention.purge", "", {"error": str(exc)[:300]}, outcome="failed"
+            )
         await asyncio.sleep(timedelta(hours=settings.discovery_retention_interval_hours).total_seconds())
