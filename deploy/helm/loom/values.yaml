@@ -330,7 +330,7 @@ platform:
   # the checkout instead and loads it into the cluster under the same name.
   image:
     repository: ghcr.io/capacityspclst/posterra/platform-api
-    tag: "0.7.1"
+    tag: "0.7.2"
     pullPolicy: IfNotPresent
     # Set by bootstrap.sh to the ID of the image it just built. A rebuild keeps
     # the tag, so this pod annotation is what makes helm roll the pods onto it.

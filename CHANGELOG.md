@@ -8,6 +8,10 @@ The Posterra Admin Console shows this history on its **Releases** page, and the 
 
 ## Unreleased
 
+## 0.7.2 - 2026-12-17 · Tested on a real install, and the fixes it found
+
+Every browser test ran against a real install again, and the five problems they and a same-day check turned up are fixed: an alert count that included cleared alerts, pages that could stick on "Loading", a model test that failed on slow models, a report that printed its decisions last, and adding a platform admin from the console. There's also a guide to My workspace, and comments throughout the code.
+
 ### Added
 
 - **A guide to My workspace.** [docs/my-workspace.md](docs/my-workspace.md) explains My agents, Access & requests (getting a key for a coding tool) and My usage & privacy, for everyone who signs in. It replaces the old My AI fragment, which now points to it.
