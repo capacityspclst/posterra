@@ -49,9 +49,9 @@ Taken from the Spark install (0.7.1) on 2026-12-17, read-only:
 1. **Back up.** `pg_dumpall`, the Secrets, Helm values and the realm export go to a folder only the admin can read, the same way the Spark upgrades are backed up today.
 2. **Rename in Keycloak while the old install still runs.** Rename the realm, clients, roles and groups. Allow username edits for a moment, rename `loom-admin` to `posterra-admin`, and turn username edits off again. *Proven on Keycloak 26.8.2:* the user then signed in with their old password through the renamed client with its old secret, and their token carried `iss …/realms/posterra`, the renamed role and the renamed group. User IDs don't change, so nothing that refers to a user breaks.
 3. **Rename in PostgreSQL.** Rename the database and role, the column, and the data in section 2's exact list. LiteLLM metadata keys and Studio flows are renamed the same way.
-4. **Stop the old release and move the volumes.** Set each volume to Retain, delete the old claim, release the volume, and create a claim under the new name in `posterra` that points at it. *Proven on k3d with local-path:* a file written under `mvtest-old/data-loom-postgres-0` was read back from `mvtest-new/data-posterra-postgres-0`. Nothing is copied, so the 30 GiB of models stay put.
-5. **Install `posterra`** with the old values renamed, the copied Secret values and the moved volumes. Keycloak doesn't import the realm again, because realm `posterra` now exists.
-6. **Check.** Sign in, list users, make a gateway call with an existing key, run an existing agent and open the Studio flows. Only after every check passes does the migration delete namespace `loom` and the old Helm release. If a check fails, it stops and prints the rollback: rename back, re-point the volumes and `helm rollback`.
+4. **Stop the old release and move the volumes.** Remove the old Ingresses (saved in the backup), because the new release serves the same hostnames and the ingress controller would otherwise keep routing them to stopped services. Set each volume to Retain, delete the old claim, release the volume, and create a claim under the new name in `posterra` that points at it. *Proven on k3d with local-path:* a file written under `mvtest-old/data-loom-postgres-0` was read back from `mvtest-new/data-posterra-postgres-0`. Nothing is copied, so the 30 GiB of models stay put.
+5. **Install `posterra`** with the old values renamed, the copied Secret values and the moved volumes. Only `loom-secrets` (the generated credentials) and Secrets the chart doesn't make are copied. The chart writes its own realm import, and a copied one would keep `loom-realm.json` next to `posterra-realm.json`, so Keycloak would import a second, empty `loom` realm. Keycloak doesn't import `posterra` again, because that realm now exists.
+6. **Check.** Sign in, list users, make a gateway call with an existing key, run an existing agent and open the Studio flows. Only after every check passes does `finish` delete namespace `loom` and the old Helm release. Until then, `undo` puts the old install back: it removes the new release, returns the volumes under their old names, restores every database from the backup and rolls the old release back to the revision it had (not the one before it, which on the Spark would be an older chart).
 
 Everyone signs in once more, because the sign-in cookie name and realm address change. Passwords, keys and history stay.
 
@@ -63,6 +63,33 @@ Everyone signs in once more, because the sign-in cookie name and realm address c
 
 - **R3 upgrade test in CI.** Install 0.7.2 under the old names, add a user, a key, a flow, a prompt record and a model server, run the migration, then run the section 3 checks and the existing `helm test`.
 - **The Spark is the first real move,** with a fresh backup, after the CI test passes and with the founder's approval.
+
+### End-to-end test on the preview cluster, 2026-12-18
+
+The `posterra-preview` k3d cluster was converted with the founder's approval. It started on 0.7.2 under the old names, built from `2ec35cf`. It held 34 Studio flows (8 using Posterra's components, 150 connections), Studio variables, 2 gateway keys, a model, 5 connections, 9 prompt records, an audit trail and a key request. Two test users were added: alice (builders) and bob (platform admins). The new release used a Platform API image built from the renamed code: the rename script, the detector follow-up and `ruff format`, with all 237 API tests passing.
+
+The first run found six problems, all fixed in the script:
+1. The old Ingresses kept the hostnames, so sign-in returned 503.
+2. A copied realm import recreated an empty `loom` realm.
+3. The stop step waited on the finished smoke-test pod.
+4. A row with two renamed columns kept one of the old names, because rows are found by `ctid` and the first update moved the row.
+5. The demo accounts kept `@loom.local` addresses, which Langfuse uses to link sign-ins.
+6. `helm rollback` without a revision would have gone back one revision too far.
+
+`undo` was added and used twice. Each time the old install came back with every database restored, the same users, flows, keys and models, and a passing `helm test`.
+
+The third run, with every fix in place, needed no manual step. It took under two minutes from backup to a passing `helm test`.
+- **People:** the same user IDs, with groups renamed. Alice, bob and `posterra-admin` signed in through the console with their old passwords; `posterra-admin` was `loom-admin`. Bob listed users and alice was refused.
+- **Studio:** all 8 flows now use the renamed components and keep all 150 connections. The variables are `POSTERRA_GATEWAY_*`. "Email triage" ran end to end through the renamed component and gateway.
+- **Gateway and data:** gateway keys and models carry `posterra_` metadata, and the model points at `posterra-ollama`. Key-request groups and `decided_by` are renamed.
+- **History:** the original prompt records and the whole audit trail have the same checksums as before the move.
+
+After `finish`, nothing in the cluster is named `loom` except the old Prometheus volume. It is labelled `old-prometheus-metrics`, with a delete-after date of 2027-01-17.
+
+Limits of this test:
+- Two other flows stopped on preview settings, not on the move: they ask for the `agent-default` model alias, which the preview cluster doesn't have, or for an uploaded file.
+- The preview has no Langfuse, ClickHouse or S3, so those volumes and the Langfuse e-mail step were not exercised here. The R3 CI test should switch them on.
+- The production image lacks `libatomic`, which only the in-process policy evaluator needs. In a cluster, policies run on the OPA sidecar. This is not related to the rename.
 
 ## 5. Decisions
 

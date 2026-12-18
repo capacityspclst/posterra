@@ -115,3 +115,24 @@ def test_litellm_sql_renames_keys_only():
 def test_history_never_rewritten():
     assert m.HISTORY_COLUMNS["audit_events"] is None
     assert {"prompt", "response"} <= m.HISTORY_COLUMNS["prompt_records"]
+
+
+def test_row_updates_one_statement_per_row():
+    """Two renamed columns in one row: one UPDATE (a second one by ctid would miss)."""
+    rows = [
+        {"id": "(0,2)", "v": {"groups": '["loom-builders"]', "decided_by": "loom-admin", "note": "loom of a weaver"}},
+        {"id": "(0,3)", "v": {"groups": "[]", "decided_by": None, "note": "nothing"}},
+    ]
+    types = {"groups": "json", "decided_by": "text", "note": "text"}
+    names = m.keycloak_names(m.Ctx())
+    stmts = m.row_updates("key_requests", types, rows, names, [])
+    assert stmts == [
+        'update "key_requests" set "groups" = $posterra$["posterra-builders"]$posterra$::json, '
+        "\"decided_by\" = $posterra$posterra-admin$posterra$::text where ctid = '(0,2)';"
+    ]
+
+
+def test_demo_addresses_renamed_real_ones_kept():
+    names = m.keycloak_names(m.Ctx())
+    assert m.exact_names("admin@loom.local", names) == "admin@posterra.local"
+    assert m.exact_names("ann@loom.example.com", names) == "ann@loom.example.com"

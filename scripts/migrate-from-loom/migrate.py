@@ -9,10 +9,12 @@ evidence behind each step: docs/rename-to-posterra.md.
     python3 migrate.py plan                         # what would happen; changes nothing
     python3 migrate.py run --chart <chart> --yes    # back up, rename, move, install, check
     python3 migrate.py finish --yes                 # after you've checked: remove the old namespace
+    python3 migrate.py undo --yes --backup-dir <dir> # before finish: back to the old install
 
-`run` stops at the first failed step and prints how to undo what it did. The old
-namespace and Helm release stay until `finish`, so `helm rollback` still works
-until then.
+`run` stops at the first failed step and says how to undo. Until `finish`, the old
+namespace and Helm release stay, and `undo` puts the old install back from the
+backup (databases restored, volumes back under their old names, old release
+rolled back to the revision it had).
 
 Needs kubectl and helm pointed at the cluster, Python 3.10+ and nothing else.
 
@@ -31,6 +33,7 @@ import re
 import shlex
 import subprocess
 import sys
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -131,6 +134,8 @@ class Ctx:
     old_release: str = OLD
     new_release: str = NEW
     chart: str = ""
+    values: list[str] = field(default_factory=list)  # extra values files, after the renamed ones
+    old_revision: int = 0
     backup: Path = field(default_factory=lambda: Path.home() / f"posterra-migration-{dt.datetime.now():%Y%m%d-%H%M%S}")
     dry: bool = True
     done: list[str] = field(default_factory=list)  # steps finished, for the undo advice
@@ -148,6 +153,12 @@ def sh(args: list[str], *, input: str | None = None, check: bool = True, quiet: 
 
 def kubectl(ctx: Ctx, ns: str, *args: str, input: str | None = None, check: bool = True) -> str:
     return sh(["kubectl", "-n", ns, *args], input=input, check=check)
+
+
+def mark(ctx: Ctx, what: str) -> None:
+    """Record a finished step, in memory and in the backup folder (for undo)."""
+    ctx.done.append(what)
+    (ctx.backup / "progress.json").write_text(json.dumps(ctx.done))
 
 
 def step(ctx: Ctx, title: str) -> bool:
@@ -192,6 +203,7 @@ def preflight(ctx: Ctx) -> None:
     if not found:
         raise RuntimeError(f"no Helm release {ctx.old_release} in namespace {ctx.old_ns}")
     print(f"   found Helm release {ctx.old_release} in namespace {ctx.old_ns}: {found[0]['chart']}")
+    ctx.old_revision = int(found[0]["revision"])
     if sh(["kubectl", "get", "ns", ctx.new_ns, "--ignore-not-found"]).strip():
         raise RuntimeError(f"namespace {ctx.new_ns} already exists; this migration creates it")
     if not ctx.dry and not ctx.chart:
@@ -216,11 +228,15 @@ def back_up(ctx: Ctx) -> None:
     )
     (ctx.backup / "pg_dumpall.sql").write_text(dump)
     (ctx.backup / "secrets.json").write_text(kubectl(ctx, ctx.old_ns, "get", "secret", "-o", "json"))
-    (ctx.backup / "values.yaml").write_text(sh(["helm", "-n", ctx.old_ns, "get", "values", ctx.old_release]))
+    release = {"revision": ctx.old_revision, "old_ns": ctx.old_ns, "old_release": ctx.old_release}
+    (ctx.backup / "release.json").write_text(json.dumps(release))
+    (ctx.backup / "values.yaml").write_text(
+        sh(["helm", "-n", ctx.old_ns, "get", "values", ctx.old_release, "-o", "yaml"])
+    )
     for f in ctx.backup.iterdir():
         os.chmod(f, 0o600)
     print(f"   {len(dump) // 1_000_000} MB of databases, secrets and values saved")
-    ctx.done.append("backup")
+    mark(ctx, "backup")
 
 
 KC_RENAME = r"""
@@ -269,8 +285,11 @@ realm_rep = ok(c.get(R, headers=H)).json()
 ok(c.put(R, headers=H, json={"editUsernameAllowed": True}))
 try:
     for u in ok(c.get(f"{R}/users", headers=H, params={"max": 100000, "briefRepresentation": "false"})).json():
-        if ren(u["username"]) != u["username"]:
-            ok(c.put(f"{R}/users/{u['id']}", headers=H, json={**u, "username": ren(u["username"])}))
+        new_u = {**u, "username": ren(u["username"])}
+        if u.get("email"):
+            new_u["email"] = ren(u["email"])  # only the chart's demo addresses are in the map
+        if new_u != u:
+            ok(c.put(f"{R}/users/{u['id']}", headers=H, json=new_u))
             out["users"].append(u["username"])
 finally:
     ok(c.put(R, headers=H, json={"editUsernameAllowed": bool(realm_rep.get("editUsernameAllowed"))}))
@@ -282,6 +301,7 @@ print(json.dumps(out))
 def keycloak_names(ctx: Ctx) -> list[str]:
     """Every old name Keycloak holds that the migration renames (for the data step)."""
     names = [OLD_ADMIN, f"{OLD}-builder", "service-account-loom-platform-api", "default-roles-loom"]
+    names += [f"admin@{OLD}.local", f"builder@{OLD}.local"]  # the chart's demo accounts' addresses
     for g in ("viewers", "builders", "workspace-owners", "reviewers", "platform-admins", "compliance-officers"):
         names.append(f"{OLD}-{g}")
     for r in ("viewer", "builder", "workspace-owner", "reviewer", "platform-admin", "compliance"):
@@ -313,7 +333,7 @@ def keycloak(ctx: Ctx) -> None:
     args += [f"{k}={v}" for k, v in env.items()] + ["python", "-"]
     out = kubectl(ctx, ctx.old_ns, *args, input=KC_RENAME)
     print("   renamed:", out.strip().splitlines()[-1])
-    ctx.done.append("keycloak")
+    mark(ctx, "keycloak")
 
 
 def stop_old(ctx: Ctx, keep: tuple[str, ...] = ()) -> None:
@@ -322,39 +342,63 @@ def stop_old(ctx: Ctx, keep: tuple[str, ...] = ()) -> None:
         for name in kubectl(ctx, ctx.old_ns, "get", kind, "-o", "name").split():
             if not any(name.endswith(f"/{ctx.old_release}-{k}") for k in keep):
                 kubectl(ctx, ctx.old_ns, "scale", name, "--replicas=0")
-    for kind in ("deployment", "statefulset"):
-        for name in kubectl(ctx, ctx.old_ns, "get", kind, "-o", "name").split():
-            if not any(name.endswith(f"/{ctx.old_release}-{k}") for k in keep):
-                kubectl(ctx, ctx.old_ns, "rollout", "status", name, "--timeout=10m", check=False)
-    kubectl(
-        ctx,
-        ctx.old_ns,
-        "wait",
-        "--for=delete",
-        "pod",
-        "-l",
-        "app.kubernetes.io/component!=postgres",
-        "--timeout=10m",
-        check=False,
-    )
+    # Wait for the workloads' pods to go. Finished pods (the smoke test) don't count.
+    for _ in range(120):
+        left = [
+            p["metadata"]["name"]
+            for p in json.loads(kubectl(ctx, ctx.old_ns, "get", "pod", "-o", "json"))["items"]
+            if any(o["kind"] in ("ReplicaSet", "StatefulSet") for o in p["metadata"].get("ownerReferences", []))
+            and not any(p["metadata"]["name"].startswith(f"{ctx.old_release}-{k}") for k in keep)
+        ]
+        if not left:
+            return
+        time.sleep(5)
+    raise RuntimeError(f"pods still running after 10 minutes: {', '.join(left)}")
 
 
-def platform_columns(ctx: Ctx, db: str) -> list[tuple[str, str]]:
-    """The Platform database's text and JSON columns that aren't history."""
+def platform_columns(ctx: Ctx, db: str) -> dict[str, dict[str, str]]:
+    """The Platform database's text and JSON columns that aren't history, by table,
+    with the type to cast renamed text back to.
+    """
     rows = psql(
         ctx,
         db,
-        """select table_name, column_name from information_schema.columns
+        """select table_name, column_name, data_type from information_schema.columns
         where table_schema = 'public' and data_type in ('text', 'character varying', 'json', 'jsonb');""",
     )
-    out = []
+    out: dict[str, dict[str, str]] = {}
     for line in rows.splitlines():
-        t, c = line.split("|")
+        t, c, typ = line.split("|")
         hist = HISTORY_COLUMNS.get(t, set())
         if t in HISTORY_COLUMNS and (hist is None or c in hist):
             continue
-        out.append((t, c))
+        out.setdefault(t, {})[c] = typ if typ in ("json", "jsonb") else "text"
     return out
+
+
+def row_updates(
+    table: str, types: dict[str, str], rows: list[dict[str, Any]], names: list[str], services: list[str]
+) -> list[str]:
+    """One UPDATE per row that changes, setting every renamed column at once.
+
+    Rows are found by ctid, which changes when a row is updated, so a second
+    statement for the same row would find nothing: everything goes in one.
+    """
+    stmts = []
+    for row in rows:
+        sets = []
+        for c, typ in types.items():
+            v = row["v"].get(c)
+            if v is None:
+                continue
+            new = json_keys(service_addresses(exact_names(v, names), services))
+            if new != v:
+                if "$posterra$" in new:
+                    raise RuntimeError(f"{table}.{c} holds the text $posterra$; rename that row by hand")
+                sets.append(f'"{c}" = $posterra${new}$posterra$::{typ}')
+        if sets:
+            stmts.append(f"update \"{table}\" set {', '.join(sets)} where ctid = '{row['id']}';")
+    return stmts
 
 
 def database(ctx: Ctx) -> None:
@@ -365,7 +409,11 @@ def database(ctx: Ctx) -> None:
         print("   Posterra's own components in Studio flows. Audit trail, prompts and responses untouched.")
         return
     stop_old(ctx, keep=("postgres",))
-    ctx.done.append("stopped")
+    mark(ctx, "stopped")
+    # The new release serves the same hostnames: the old Ingresses must go, or the
+    # ingress controller keeps routing to stopped services (503).
+    (ctx.backup / "ingresses.yaml").write_text(kubectl(ctx, ctx.old_ns, "get", "ingress", "-o", "yaml"))
+    kubectl(ctx, ctx.old_ns, "delete", "ingress", "--all")
     names = keycloak_names(ctx)
     services = kubectl(ctx, ctx.old_ns, "get", "svc", "-o", "jsonpath={.items[*].metadata.name}").split()
     psql(
@@ -392,50 +440,29 @@ def database(ctx: Ctx) -> None:
     psql(ctx, db, _platform_sql(ctx, db, names, services))
     psql(ctx, "litellm", _litellm_sql())
     _langflow(ctx)
-    ctx.done.append("database")
+    _langfuse(ctx)
+    mark(ctx, "database")
 
 
 def _platform_sql(ctx: Ctx, db: str, names: list[str], services: list[str]) -> str:
     """UPDATE statements for configuration columns, built here (in Python, with the
-    same rules as the unit tests) and sent as literal values: each row is read,
-    renamed and written back only if it changed.
+    same rules as the unit tests) and sent as literal values: each row that mentions
+    the old name is read, renamed and written back only if it changed.
     """
-    rows_sql = []
-    for t, c in platform_columns(ctx, db):
-        # Pull the rows that mention the old name at all; rename them here.
+    stmts = []
+    for t, types in platform_columns(ctx, db).items():
+        keys = ", ".join(f"'{c}'" for c in types)
+        vals = ", ".join(f'"{c}"::text' for c in types)
+        where = " or ".join(f"\"{c}\"::text ilike '%{OLD}%'" for c in types)
         out = psql(
             ctx,
             db,
-            f'''select json_build_object('id', ctid::text, 'v', "{c}"::text)
-            from "{t}" where "{c}"::text ilike '%{OLD}%';''',
+            f"""select json_build_object('id', ctid::text, 'v', json_object(array[{keys}], array[{vals}]))
+            from "{t}" where {where};""",
         )
-        for line in out.splitlines():
-            row = json.loads(line)
-            v = row["v"]
-            new = json_keys(service_addresses(exact_names(v, names), services))
-            if new != v:
-                if "$posterra$" in new:
-                    raise RuntimeError(f"{t}.{c} holds the text $posterra$; rename that row by hand")
-                rows_sql.append(
-                    f'update "{t}" set "{c}" = $posterra${new}$posterra$::{_coltype(ctx, db, t, c)} '
-                    f"where ctid = '{row['id']}';"
-                )
-    return "begin;\n" + "\n".join(rows_sql) + "\ncommit;\n"
-
-
-_TYPES: dict[tuple[str, str], str] = {}
-
-
-def _coltype(ctx: Ctx, db: str, t: str, c: str) -> str:
-    """A column's SQL type, for casting the renamed text back."""
-    if (t, c) not in _TYPES:
-        _TYPES[(t, c)] = psql(
-            ctx,
-            db,
-            f"""select case when data_type in ('json','jsonb') then data_type
-            else 'text' end from information_schema.columns where table_name = '{t}' and column_name = '{c}';""",
-        ).strip()
-    return _TYPES[(t, c)]
+        rows = [json.loads(line) for line in out.splitlines()]
+        stmts += row_updates(t, types, rows, names, services)
+    return "begin;\n" + "\n".join(stmts) + "\ncommit;\n"
 
 
 def _litellm_sql() -> str:
@@ -477,6 +504,20 @@ def _langflow(ctx: Ctx) -> None:
     print(f"   {len(stmts) - 2} Studio flows renamed")
 
 
+def _langfuse(ctx: Ctx) -> None:
+    """Langfuse links a Keycloak sign-in to its user by email: rename the demo
+    addresses the Keycloak step renamed. Real people's addresses are left alone.
+    """
+    dbs = psql(ctx, "postgres", "select datname from pg_database;").split()
+    if "langfuse" not in dbs or not psql(ctx, "langfuse", "select to_regclass('public.users');").strip():
+        return
+    stmts = [
+        f"update users set email = '{who}@{NEW}.local' where email = '{who}@{OLD}.local';"
+        for who in ("admin", "builder")
+    ]
+    psql(ctx, "langfuse", "\n".join(["begin;", *stmts, "commit;"]))
+
+
 def volumes(ctx: Ctx) -> None:
     if not step(ctx, f"Move the volumes to namespace {ctx.new_ns} (re-attached, not copied)"):
         print(f"   Prometheus starts fresh; its old volume is kept, unattached, for {PROMETHEUS_KEEP_DAYS} days")
@@ -485,9 +526,19 @@ def volumes(ctx: Ctx) -> None:
     sh(["kubectl", "create", "namespace", ctx.new_ns])
     delete_after = (dt.date.today() + dt.timedelta(days=PROMETHEUS_KEEP_DAYS)).isoformat()
     claims = json.loads(kubectl(ctx, ctx.old_ns, "get", "pvc", "-o", "json"))["items"]
+    moved = []
     for pvc in claims:
         old_name, pv = pvc["metadata"]["name"], pvc["spec"]["volumeName"]
+        spec = {
+            k: pvc["spec"][k]
+            for k in ("accessModes", "resources", "storageClassName", "volumeMode")
+            if k in pvc["spec"]
+        }
         sh(["kubectl", "patch", "pv", pv, "-p", '{"spec":{"persistentVolumeReclaimPolicy":"Retain"}}'])
+        moved.append(
+            {"old": old_name, "new": rename(old_name), "pv": pv, "spec": spec, "kept": "prometheus" in old_name}
+        )
+        (ctx.backup / "volumes.json").write_text(json.dumps(moved))
         if "prometheus" in old_name:
             sh(
                 [
@@ -504,60 +555,63 @@ def volumes(ctx: Ctx) -> None:
             print(f"   kept {pv} (old metrics) until {delete_after}")
             continue
         kubectl(ctx, ctx.old_ns, "delete", "pvc", old_name, "--wait=true")
-        sh(["kubectl", "patch", "pv", pv, "--type", "json", "-p", '[{"op":"remove","path":"/spec/claimRef"}]'])
         new_name = rename(old_name)
-        spec = {
-            k: pvc["spec"][k]
-            for k in ("accessModes", "resources", "storageClassName", "volumeMode")
-            if k in pvc["spec"]
-        }
-        body = {
-            "apiVersion": "v1",
-            "kind": "PersistentVolumeClaim",
-            "metadata": {
-                "name": new_name,
-                "namespace": ctx.new_ns,
-                "labels": {"app.kubernetes.io/managed-by": "Helm"},
-                "annotations": {
-                    "meta.helm.sh/release-name": ctx.new_release,
-                    "meta.helm.sh/release-namespace": ctx.new_ns,
-                },
-            },
-            "spec": {**spec, "volumeName": pv},
-        }
-        kubectl(ctx, ctx.new_ns, "apply", "-f", "-", input=json.dumps(body))
+        claim(ctx, ctx.new_ns, ctx.new_release, new_name, pv, spec)
         print(f"   {ctx.old_ns}/{old_name} -> {ctx.new_ns}/{new_name}")
-    ctx.done.append("volumes")
+    mark(ctx, "volumes")
+
+
+def claim(ctx: Ctx, ns: str, release: str, name: str, pv: str, spec: dict[str, Any]) -> None:
+    """Bind an existing volume to a new claim that the release will adopt."""
+    sh(["kubectl", "patch", "pv", pv, "--type", "json", "-p", '[{"op":"remove","path":"/spec/claimRef"}]'], check=False)
+    body = {
+        "apiVersion": "v1",
+        "kind": "PersistentVolumeClaim",
+        "metadata": {
+            "name": name,
+            "namespace": ns,
+            "labels": {"app.kubernetes.io/managed-by": "Helm"},
+            "annotations": {"meta.helm.sh/release-name": release, "meta.helm.sh/release-namespace": ns},
+        },
+        "spec": {**spec, "volumeName": pv},
+    }
+    kubectl(ctx, ns, "apply", "-f", "-", input=json.dumps(body))
 
 
 def secrets(ctx: Ctx) -> None:
     if not step(ctx, "Copy the Secrets under their new names"):
-        print(f"   {OLD}-secrets -> {NEW}-secrets with renamed keys; TLS and CA Secrets; values unchanged")
+        print(f"   {OLD}-secrets -> {NEW}-secrets with renamed keys, and Secrets the chart doesn't make")
+        print("   (TLS, CA, exporter settings); values unchanged")
         return
     items = json.loads(kubectl(ctx, ctx.old_ns, "get", "secret", "-o", "json"))["items"]
     for s in items:
         name = s["metadata"]["name"]
         if s.get("type") == "helm.sh/release.v1" or name.startswith("sh.helm.") or name == "default-token":
             continue
+        managed = (s["metadata"].get("labels") or {}).get("app.kubernetes.io/managed-by") == "Helm"
+        if managed and name != f"{ctx.old_release}-secrets":
+            # Rendered by the chart (the realm import): the new release writes its own.
+            # A copy would keep old keys next to the new ones, and Keycloak would import both.
+            continue
         new_name = rename(name)
+        meta: dict[str, Any] = {"name": new_name, "namespace": ctx.new_ns}
+        if managed:
+            # The generated credentials: the new release adopts them and keeps their values.
+            meta["labels"] = {"app.kubernetes.io/managed-by": "Helm"}
+            meta["annotations"] = {
+                "meta.helm.sh/release-name": ctx.new_release,
+                "meta.helm.sh/release-namespace": ctx.new_ns,
+            }
         body = {
             "apiVersion": "v1",
             "kind": "Secret",
             "type": s.get("type", "Opaque"),
-            "metadata": {
-                "name": new_name,
-                "namespace": ctx.new_ns,
-                "labels": {"app.kubernetes.io/managed-by": "Helm"},
-                "annotations": {
-                    "meta.helm.sh/release-name": ctx.new_release,
-                    "meta.helm.sh/release-namespace": ctx.new_ns,
-                },
-            },
+            "metadata": meta,
             "data": secret_data(s.get("data") or {}) if name == f"{ctx.old_release}-secrets" else (s.get("data") or {}),
         }
         kubectl(ctx, ctx.new_ns, "apply", "-f", "-", input=json.dumps(body))
         print(f"   {name} -> {new_name}")
-    ctx.done.append("secrets")
+    mark(ctx, "secrets")
 
 
 def install(ctx: Ctx) -> None:
@@ -568,8 +622,24 @@ def install(ctx: Ctx) -> None:
     vf = ctx.backup / "values-posterra.yaml"
     vf.write_text(values)
     os.chmod(vf, 0o600)
-    sh(["helm", "install", ctx.new_release, ctx.chart, "-n", ctx.new_ns, "-f", str(vf), "--wait", "--timeout", "30m"])
-    ctx.done.append("installed")
+    extra = [a for f in ctx.values for a in ("-f", f)]
+    sh(
+        [
+            "helm",
+            "install",
+            ctx.new_release,
+            ctx.chart,
+            "-n",
+            ctx.new_ns,
+            "-f",
+            str(vf),
+            *extra,
+            "--wait",
+            "--timeout",
+            "30m",
+        ]
+    )
+    mark(ctx, "installed")
 
 
 GATEWAY_REPOINT = r"""
@@ -628,17 +698,88 @@ def check(ctx: Ctx) -> None:
 def undo_advice(ctx: Ctx) -> None:
     print("\nStopped. What was done:", ", ".join(ctx.done) or "nothing")
     print(f"Backup: {ctx.backup}")
-    if "volumes" in ctx.done:
-        print(
-            f"- Volumes: delete the claims in {ctx.new_ns}, remove each volume's claimRef and re-create the old claims"
-        )
-        print("  with the same volumeName (the volumes are set to Retain, so nothing was lost).")
-    if "database" in ctx.done:
-        print(f"- PostgreSQL: rename {NEW}_platform back, or restore pg_dumpall.sql from the backup.")
-    if "keycloak" in ctx.done:
-        print(f"- Keycloak: rename realm {NEW} back to {OLD} in its admin console (or restore the backup).")
-    if "stopped" in ctx.done:
-        print(f"- Then: helm rollback {ctx.old_release} -n {ctx.old_ns} (scales everything back up).")
+    if any(d != "backup" for d in ctx.done):
+        print(f"To go back to the old install:  python3 {sys.argv[0]} undo --yes --backup-dir {ctx.backup}")
+
+
+def restore_databases(ctx: Ctx) -> None:
+    """Put every database back as the backup has it (Keycloak's included)."""
+    kubectl(ctx, ctx.old_ns, "scale", f"statefulset/{ctx.old_release}-postgres", "--replicas=1")
+    kubectl(ctx, ctx.old_ns, "rollout", "status", f"statefulset/{ctx.old_release}-postgres", "--timeout=10m")
+    sh(
+        [
+            "kubectl",
+            "-n",
+            ctx.old_ns,
+            "wait",
+            "--for=condition=Ready",
+            f"pod/{ctx.old_release}-postgres-0",
+            "--timeout=10m",
+        ]
+    )
+    dbs = psql(ctx, "postgres", "select datname from pg_database where not datistemplate and datname <> 'postgres';")
+    roles = psql(ctx, "postgres", "select rolname from pg_roles where rolname !~ '^pg_' and not rolsuper;")
+    drop = [f'drop database "{d}" with (force);' for d in dbs.split()] + [f'drop role "{r}";' for r in roles.split()]
+    psql(ctx, "postgres", "\n".join(drop))
+    # The dump re-creates the roles and databases. Its CREATE ROLE for the superuser
+    # fails (it exists), so this runs without ON_ERROR_STOP and checks for other errors.
+    r = subprocess.run(
+        [
+            "kubectl",
+            "-n",
+            ctx.old_ns,
+            "exec",
+            "-i",
+            f"{ctx.old_release}-postgres-0",
+            "--",
+            "sh",
+            "-c",
+            'psql -U "${POSTGRES_USER:-postgres}" -d postgres -q',
+        ],
+        input=(ctx.backup / "pg_dumpall.sql").read_text(),
+        capture_output=True,
+        text=True,
+    )
+    errors = [e for e in r.stderr.splitlines() if "ERROR" in e and "already exists" not in e]
+    if r.returncode != 0 or errors:
+        raise RuntimeError("restoring the databases failed:\n" + "\n".join(errors[:20] or [r.stderr[-2000:]]))
+    print("   databases restored from the backup")
+
+
+def undo(ctx: Ctx) -> None:
+    """Go back to the old install: the new release goes, the volumes return under their
+    old names, the databases come back from the backup, and the old release starts again.
+    """
+    step(ctx, f"Undo: back to Helm release {ctx.old_release} in namespace {ctx.old_ns}")
+    if not (ctx.backup / "release.json").exists():
+        raise RuntimeError(f"no migration backup in {ctx.backup} (give --backup-dir)")
+    rel = json.loads((ctx.backup / "release.json").read_text())
+    done = json.loads((ctx.backup / "progress.json").read_text()) if (ctx.backup / "progress.json").exists() else []
+    vols = json.loads((ctx.backup / "volumes.json").read_text()) if (ctx.backup / "volumes.json").exists() else []
+    print(f"   steps done: {', '.join(done) or 'none'}; back to revision {rel['revision']}")
+    if ctx.dry:
+        return
+    if sh(["helm", "status", ctx.new_release, "-n", ctx.new_ns], check=False).strip():
+        sh(["helm", "uninstall", ctx.new_release, "-n", ctx.new_ns, "--wait", "--timeout", "10m"])
+        print(f"   removed release {ctx.new_release}")
+    for v in vols:
+        if v["kept"]:
+            sh(["kubectl", "label", "pv", v["pv"], "posterra.io/delete-after-", "posterra.io/was-"], check=False)
+        else:
+            kubectl(ctx, ctx.new_ns, "delete", "pvc", v["new"], "--ignore-not-found", "--wait=true", check=False)
+        if not kubectl(ctx, ctx.old_ns, "get", "pvc", v["old"], "--ignore-not-found").strip():
+            claim(ctx, ctx.old_ns, ctx.old_release, v["old"], v["pv"], v["spec"])
+        print(f"   {v['pv']} -> {ctx.old_ns}/{v['old']}")
+    sh(["kubectl", "delete", "namespace", ctx.new_ns, "--ignore-not-found", "--wait=true", "--timeout=10m"])
+    if "keycloak" in done:
+        restore_databases(ctx)
+    sh(["helm", "rollback", ctx.old_release, str(rel["revision"]), "-n", ctx.old_ns, "--wait", "--timeout", "30m"])
+    # Pods that kept running (a failure before the stop) still cache the renamed realm.
+    sh(["kubectl", "-n", ctx.old_ns, "rollout", "restart", "deployment"])
+    for name in kubectl(ctx, ctx.old_ns, "get", "deployment", "-o", "name").split():
+        kubectl(ctx, ctx.old_ns, "rollout", "status", name, "--timeout=15m")
+    print(f"   release {ctx.old_release} is back at revision {rel['revision']} with its Ingresses")
+    print(f"   check it, then: helm test {ctx.old_release} -n {ctx.old_ns}")
 
 
 def finish(ctx: Ctx) -> None:
@@ -653,16 +794,25 @@ def finish(ctx: Ctx) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=["plan", "run", "finish"])
+    ap.add_argument("command", choices=["plan", "run", "finish", "undo"])
     ap.add_argument("--chart", default="", help="the Posterra chart to install (path or oci://…/charts/posterra)")
+    ap.add_argument(
+        "--values", action="append", default=[], help="an extra values file for the new release (repeatable)"
+    )
+    ap.add_argument("--backup-dir", help="where the backup goes (default ~/posterra-migration-<time>)")
     ap.add_argument("--yes", action="store_true", help="really do it (run and finish ask for this)")
     a = ap.parse_args()
-    ctx = Ctx(chart=a.chart, dry=(a.command == "plan" or not a.yes))
-    if a.command in ("run", "finish") and not a.yes:
+    ctx = Ctx(chart=a.chart, values=a.values, dry=(a.command == "plan" or not a.yes))
+    if a.backup_dir:
+        ctx.backup = Path(a.backup_dir).expanduser()
+    if a.command in ("run", "finish", "undo") and not a.yes:
         print("(add --yes to really do this; showing the plan)")
     try:
         if a.command == "finish":
             finish(ctx)
+            return
+        if a.command == "undo":
+            undo(ctx)
             return
         preflight(ctx)
         if not ctx.dry:

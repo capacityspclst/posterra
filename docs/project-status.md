@@ -20,9 +20,11 @@ Done:
 - `scripts/rename/posterra_rename.py`, a repeatable rename. A trial on this branch (discarded) changed 256 files and moved 173 paths. Chart lint and renders, 236 API tests, the template check and the console and demo builds passed. Formatting of 28 files is left for the real run.
 - Proven on throwaway systems: an in-place Keycloak 26.8.2 realm, client, role, group and username rename keeps passwords, client secrets and IDs. A volume moves to a new namespace with its data (k3d local-path). Both test setups were removed.
 
-Open: the 0.7.2 tag, then the real run with its follow-ups, `scripts/migrate-from-loom/`, the R3 CI test, and the founder's choices in the doc's section 5. The Spark move needs separate approval.
+December 18: rebased on `claude/release-0.7.2` at `2ec35cf`. The founder's choices are in the doc's section 5. `scripts/migrate-from-loom/migrate.py` (`plan`, `run`, `undo`, `finish`) passed an end-to-end move on the `posterra-preview` cluster (founder's approval), from 0.7.2 under the old names to a build of the renamed code: see the doc's section 4.
 
-Paths: `scripts/rename/`, `docs/rename-to-posterra.md`, this file. Overlap: none with 0.7.2 until the real run, which comes after the tag.
+Open: the 0.7.2 tag, then the real rename run with its follow-ups, the R3 CI test, and the Spark move (separate approval).
+
+Paths: `scripts/rename/`, `scripts/migrate-from-loom/`, `docs/rename-to-posterra.md`, this file. Overlap: none with 0.7.2 until the real run, which comes after the tag.
 
 ## December 17 platform admins from the console
 
