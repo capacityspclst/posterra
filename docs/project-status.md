@@ -29,20 +29,37 @@ Open: founder approval to push and fold into 0.7.2. The Spark gets the fix with 
 
 Paths: `platform-api/loom_platform/{cli.py,adapters/keycloak.py,routers/users.py,routers/misc.py}`, `platform-api/tests/`, `deploy/helm/loom/{values.yaml,templates/keycloak.yaml}`, `deploy/README.md`, `portal/src/pages/Users.tsx`, `CHANGELOG.md`, this file. Overlap: none with the 0.7.2 session's paths except `CHANGELOG.md` and this file (separate entries).
 
-## December 17 release 0.7.2 (in progress)
+## December 17 release 0.7.2
 
-Branch `claude/release-0.7.2` from `claude/easy-start-plan`, by Claude Code. This is the 0.7.2 row of [runs-itself.md](runs-itself.md).
+Branch `claude/release-0.7.2` from `claude/easy-start-plan`, by Claude Code. This is the 0.7.2 row of [runs-itself.md](runs-itself.md): an honest baseline before 0.8.
 
-Done:
-- [my-workspace.md](my-workspace.md), a full guide to My workspace; `my-ai.md` was a fragment and now points to it.
-- The install guide's sizing line.
-- Long owner names on Overview's **Agents needing attention**: in the demo, an email ran under the badge.
+**Done:**
+- **Docs:** [my-workspace.md](my-workspace.md), a full guide to My workspace; `my-ai.md` was a fragment and now points to it. Also the install guide's sizing line.
+- **Feature validation on the founder's Spark (0.7.1),** with the founder's approval. All results are in [feature-validation.md](feature-validation.md).
+  - The browser tests had been out of date since #78 and #79, and now follow the console.
+  - Every file passed. Gateway's embeddings test needed a second run while a CPU model loaded.
+  - The Beta labels stay: their exit checks need real provider accounts.
+- **Bugs the run found, fixed:**
+  - "Alerts firing" counted cleared alerts: a new `GET /api/observability/alerts/firing`.
+  - Stale answers when a page reloads: `useLoad` keeps only the newest answer.
+  - The model test returned a 500 on a slow model.
+  - The executive report printed its decisions last.
+  - Long owner names on Overview ran under their badges.
+- **Platform admins from the console:** merged from `claude/admin-access` (see its section).
 
-Checked in a demo build at 1440, 1100 and 390 px: no overlap and no script errors.
+**Validation:**
+- Platform API: 236 passed, 1 skipped, with the full repository and `libatomic1`.
+- ruff check and format: clean.
+- `check_templates`: passes.
+- Console and demo builds: pass.
+- Browser checks:
+  - the race, against the live API, with the old and new consoles;
+  - the report printed from Spark data (one page) and demo data (decisions on page one);
+  - the Overview list at three widths.
 
-Open: feature validation re-run on 0.7.1, Beta labels updated to match the evidence, then the version bump.
+**Open:** the version bump to 0.7.2, then the founder's approval for the PR, the tag, and the Spark upgrade.
 
-Expected paths: `docs/`, `README.md`, `CHANGELOG.md`, `portal/src/pages/Home.tsx`, `portal/src/styles.css`, `tests/functional/`, `portal/src/` (Beta labels), the version files, this file. Overlap: builds on the unmerged plan branch; no open pull requests.
+Expected paths: `docs/`, `README.md`, `CHANGELOG.md`, `portal/src/{ui.tsx,App.tsx,styles.css,pages/Home.tsx,pages/Report.tsx,demo/data.ts}`, `platform-api/loom_platform/routers/{observability.py,gateway.py,my_ai.py}`, `platform-api/tests/`, `tests/functional/`, the version files, this file. Overlap: builds on the unmerged plan branch (PR #84); `claude/admin-access` merged in.
 
 ## December 17 plan: easy start first
 
