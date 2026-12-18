@@ -1,0 +1,117 @@
+"""Unit tests for the migration's rename rules (no cluster needed).
+
+python3 -m pytest scripts/migrate-from-loom
+"""
+
+import json
+
+import migrate as m
+
+
+def test_rename_rules():
+    assert m.rename("loom-platform-admins") == "posterra-platform-admins"
+    assert m.rename("data-loom-postgres-0") == "data-posterra-postgres-0"
+    assert m.rename("loom-admin-password") == "posterra-admin-password"
+    assert m.rename("LOOM_GATEWAY_KEY") == "POSTERRA_GATEWAY_KEY"
+    assert m.rename("X-Loom-Trace-Id") == "X-Posterra-Trace-Id"
+    assert m.rename("default-roles-loom") == "default-roles-posterra"
+    assert m.rename("bloom filter") == "bloom filter"
+
+
+def test_json_keys_rename_keys_not_values():
+    text = json.dumps({"loom_key_id": "k1", "note": "loom_key_id stays as a value", "loom_managed": True})
+    out = json.loads(m.json_keys(text))
+    assert out == {"posterra_key_id": "k1", "note": "loom_key_id stays as a value", "posterra_managed": True}
+
+
+def test_exact_names_whole_identifiers_only():
+    names = ["loom-builders", "loom-platform-admins", "loom-admin"]
+    text = json.dumps(["loom-builders", "loom-platform-admins", "loom-builders-extra", "my-loom-admin"])
+    assert json.loads(m.exact_names(text, names)) == [
+        "posterra-builders",
+        "posterra-platform-admins",
+        "loom-builders-extra",
+        "my-loom-admin",
+    ]
+    assert m.exact_names("owner loom-admin.", names) == "owner posterra-admin."
+
+
+def test_service_addresses():
+    services = ["loom-ollama", "loom-mock-saas", "loom-litellm"]
+    assert m.service_addresses("http://loom-ollama:11434", services) == "http://posterra-ollama:11434"
+    assert m.service_addresses("http://loom-mock-saas/graph", services) == "http://posterra-mock-saas/graph"
+    assert m.service_addresses("http://loom-mock-saas", services) == "http://posterra-mock-saas"
+    assert (
+        m.service_addresses("loom-litellm.loom.svc.cluster.local:4000", services)
+        == "posterra-litellm.posterra.svc.cluster.local:4000"
+    )
+    # someone else's host that merely starts the same way is left alone
+    assert (
+        m.service_addresses("http://loom-ollama-backup.example.com", services)
+        == "http://loom-ollama-backup.example.com"
+    )
+
+
+def test_studio_flow_renames_our_components_only():
+    flow = {
+        "nodes": [
+            {
+                "id": "LoomModel-14a33",
+                "data": {
+                    "type": "LoomModelComponent",
+                    "id": "LoomModel-14a33",
+                    "node": {
+                        "template": {
+                            "code": {
+                                "value": "from loom_client import call\n"
+                                "class LoomModelComponent: url = os.environ['LOOM_GATEWAY_URL']"
+                            },
+                            "prompt": {"value": "Summarise the loom weaving notes"},
+                        }
+                    },
+                },
+            },
+            {
+                "id": "ChatInput-aaaaa",
+                "data": {"type": "ChatInput", "node": {"template": {"code": {"value": "x = 'loom'"}}}},
+            },
+        ],
+        "edges": [
+            {
+                "source": "LoomModel-14a33",
+                "sourceHandle": "{œdataTypeœ:œLoomModelœ,œidœ:œLoomModel-14a33œ}",
+                "target": "ChatInput-aaaaa",
+            }
+        ],
+    }
+    out = m.studio_flow(json.loads(json.dumps(flow)))
+    node = out["nodes"][0]
+    assert node["id"] == "PosterraModel-14a33" and node["data"]["type"] == "PosterraModelComponent"
+    code = node["data"]["node"]["template"]["code"]["value"]
+    assert "posterra_client" in code and "PosterraModelComponent" in code and "POSTERRA_GATEWAY_URL" in code
+    assert node["data"]["node"]["template"]["prompt"]["value"] == "Summarise the loom weaving notes"
+    assert out["nodes"][1]["data"]["node"]["template"]["code"]["value"] == "x = 'loom'"  # not ours: untouched
+    assert out["edges"][0]["source"] == "PosterraModel-14a33" and "LoomModel" not in out["edges"][0]["sourceHandle"]
+
+
+def test_secret_keys_renamed_values_kept():
+    data = {"loom-admin-password": "YWJj", "litellm-master-key": "c2stbG9vbS1tYXN0ZXI="}
+    assert m.secret_data(data) == {"posterra-admin-password": "YWJj", "litellm-master-key": "c2stbG9vbS1tYXN0ZXI="}
+
+
+def test_values_text():
+    text = "baseDomain: loom.localtest.me\nplatform:\n  studio:\n    allowedGroups: [loom-builders]\n"
+    assert (
+        m.values_text(text)
+        == "baseDomain: posterra.localtest.me\nplatform:\n  studio:\n    allowedGroups: [posterra-builders]\n"
+    )
+
+
+def test_litellm_sql_renames_keys_only():
+    sql = m._litellm_sql()
+    assert '"LiteLLM_SpendLogs"' in sql and "posterra_" in sql and "begin;" in sql
+
+
+def test_history_never_rewritten():
+    assert m.HISTORY_COLUMNS["audit_events"] is None
+    assert {"prompt", "response"} <= m.HISTORY_COLUMNS["prompt_records"]
