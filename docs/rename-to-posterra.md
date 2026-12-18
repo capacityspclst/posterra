@@ -31,7 +31,7 @@ Taken from the Spark install (0.7.1) on 2026-12-17, read-only:
 | Where | What | Migration step |
 |---|---|---|
 | Kubernetes | namespace `loom`, Helm release `loom` (rev 46), Secrets `loom-secrets` and `loom-keycloak-realm`, `loom-tls` and `loom-ca` where used | new release `posterra` in namespace `posterra`; Secret values copied under the new names |
-| Volumes | `data-loom-postgres-0`, `-clickhouse-0`, `-s3-0`, `-valkey-0`, `-prometheus-0`, `loom-langflow-data`, `models-loom-ollama-0` (30 GiB of models) | moved, not copied (section 3) |
+| Volumes | `data-loom-postgres-0`, `-clickhouse-0`, `-s3-0`, `-valkey-0`, `loom-langflow-data`, `models-loom-ollama-0` (30 GiB of models); `data-loom-prometheus-0` | moved, not copied (section 3); Prometheus starts fresh and its old volume is kept for 30 days (section 5) |
 | Keycloak | realm `loom`; clients `loom-oauth2-proxy`, `loom-platform-api`, `loom-langfuse`; `loom-*` roles and groups; user `loom-admin`; token claim `loom_group_paths` | renamed in place (section 3) |
 | PostgreSQL | database and role `loom_platform`; column `prompt_records.loom_key_id` | `ALTER DATABASE … RENAME`, `ALTER ROLE … RENAME` (passwords are SCRAM, which a rename keeps), and a schema-upgrade step for the column |
 | Platform data | group names in `api_keys.groups` and `key_requests.groups`; agent owner `loom-admin`; internal addresses such as `http://loom-ollama:11434` (model servers) and `http://loom-mock-saas` (5 demo connections, a setting) | rewritten by an exact list of old → new values, never by find-and-replace |
@@ -64,7 +64,9 @@ Everyone signs in once more, because the sign-in cookie name and realm address c
 - **R3 upgrade test in CI.** Install 0.7.2 under the old names, add a user, a key, a flow, a prompt record and a model server, run the migration, then run the section 3 checks and the existing `helm test`.
 - **The Spark is the first real move,** with a fresh backup, after the CI test passes and with the founder's approval.
 
-## 5. Open decisions for the founder
+## 5. Decisions
 
-1. Names: namespace and release `posterra`; admin account `posterra-admin`; settings prefix `POSTERRA_`. These are the defaults above.
-2. Prometheus history: start fresh under the new metric names and keep the old volume for 30 days. Or, the alternative, keep that volume too and accept two sets of series until the old ones age out.
+Founder, 2026-12-17:
+
+1. **Names.** Namespace and Helm release `posterra`, admin account `posterra-admin`, settings prefix `POSTERRA_`.
+2. **Metrics start fresh.** Prometheus starts with an empty volume under the new metric names. The migration keeps the old Prometheus volume, unattached and labelled with its delete-after date, for 30 days, then the admin deletes it. Langfuse traces keep their old keys until they age out, as ADR-0025 says.
