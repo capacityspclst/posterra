@@ -4,6 +4,7 @@ import os
 import re
 from datetime import UTC, datetime, timedelta
 
+from console import nav_link
 from playwright.sync_api import expect, sync_playwright
 
 
@@ -22,7 +23,7 @@ def test_ask_posterra():
         page = sign_in(browser, os.environ.get("POSTERRA_TEST_USER", "loom-admin"), os.environ["POSTERRA_TEST_PASSWORD"])
         expect(page.get_by_role("heading", name="Ask Posterra", exact=True)).to_be_visible()
         navigation = page.get_by_role("navigation")
-        expect(navigation.get_by_role("button", name="Ask Posterra", exact=True)).to_have_attribute(
+        expect(nav_link(page, "Ask Posterra")).to_have_attribute(
             "aria-current", "page"
         )
         expect(page.get_by_role("combobox", name="Model")).to_have_value(os.environ["POSTERRA_TEST_LOCAL_ALIAS"])
@@ -77,7 +78,7 @@ def test_ask_posterra():
         builder = sign_in(
             browser, os.environ.get("POSTERRA_TEST_BUILDER_USER", "builder"), os.environ["POSTERRA_TEST_BUILDER_PASSWORD"]
         )
-        expect(builder.get_by_role("heading", name=re.compile(r"^My AI(?: Beta)?$"))).to_be_visible()
+        expect(builder.get_by_role("heading", name="My agents", exact=True)).to_be_visible()
         expect(builder.get_by_role("textbox", name="Question")).to_have_count(0)
         assert builder.request.get("/api/copilot").status == 403
         assert builder.request.post("/api/copilot/ask", data={"question": "Show alerts"}).status == 403

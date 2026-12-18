@@ -7,6 +7,7 @@ from contextlib import ExitStack
 from pathlib import Path
 from uuid import uuid4
 
+from console import nav_link
 from playwright.sync_api import expect, sync_playwright
 
 
@@ -48,9 +49,7 @@ def test_users_changes_role_and_workspace_access():
 
         admin = sign_in("/users", admin_name, os.environ["POSTERRA_TEST_PASSWORD"])
         expect(admin.get_by_role("heading", name="Users", exact=True)).to_be_visible()
-        nav = admin.get_by_role("navigation").get_by_role(
-            "button", name="Users", exact=True
-        )
+        nav = nav_link(admin, "Users")
         expect(nav).to_have_attribute("aria-current", "page")
         api = admin.request
         own = next(
@@ -97,7 +96,7 @@ def test_users_changes_role_and_workspace_access():
         first.locator("#password-new").fill(password)
         first.locator("#password-confirm").fill(password)
         first.locator("#password-confirm").press("Enter")
-        expect(first.get_by_role("heading", name="My AI", exact=True)).to_be_visible()
+        expect(first.get_by_role("heading", name="My agents", exact=True)).to_be_visible()
         checked(first.request.get("/api/users"), 403)
         checked(first.request.get("/api/agents/reviews"), 403)
 
@@ -149,6 +148,6 @@ def test_users_changes_role_and_workspace_access():
 
         edit_membership(False)
         after = sign_in("/my-ai", username, password)
-        expect(after.get_by_role("heading", name="My AI", exact=True)).to_be_visible()
+        expect(after.get_by_role("heading", name="My agents", exact=True)).to_be_visible()
         checked(after.request.get("/api/agents/reviews"), 403)
         checked(after.request.post(publish_path, data=publish_data), 403)

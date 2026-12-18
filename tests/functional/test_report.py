@@ -6,6 +6,7 @@ import subprocess
 from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs, urlparse
 
+from console import nav_link
 from playwright.sync_api import expect, sync_playwright
 
 
@@ -54,7 +55,7 @@ def test_executive_report(tmp_path):
         current = now.strftime("%Y-%m")
         last_full_month = (now.replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
         navigation = page.get_by_role("navigation")
-        expect(navigation.get_by_role("button", name="Executive report", exact=True)).to_have_attribute(
+        expect(nav_link(page, "Executive report")).to_have_attribute(
             "aria-current", "page"
         )
         selector = page.get_by_role("combobox", name="Month")
@@ -91,8 +92,12 @@ def test_executive_report(tmp_path):
         page.pdf(path=pdf, prefer_css_page_size=True)
         printed = subprocess.check_output(["pdftotext", str(pdf), "-"], text=True)
         info = subprocess.check_output(["pdfinfo", str(pdf)], text=True)
-        assert re.search(r"^Pages:\s+1$", info, re.MULTILINE)
         assert re.search(r"^Page size:.*\(A4\)", info, re.MULTILINE)
+        # The headline figures and Decisions waiting are always on the first page;
+        # a month with every section filled in continues on the next.
+        first = subprocess.check_output(["pdftotext", "-f", "1", "-l", "1", str(pdf), "-"], text=True)
+        for text in ("Total AI cost", "Decisions waiting"):
+            assert text in first
         for text in ("AI across the organisation", "Total AI cost", "Decisions waiting", "Prepared by Posterra"):
             assert text in printed
         for text in ("Print or save as PDF", "Go to a page or tool"):

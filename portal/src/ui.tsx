@@ -11,14 +11,22 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[] = [], refresh
   const [loading, setLoading] = useState(true);
   const loader = useRef(load);
   loader.current = load;
+  // Only the newest load may set state. When deps change while an older load is
+  // still in flight (a period picked quickly), the older answer can arrive last;
+  // it would otherwise replace the newer data with data for the old choice.
+  const latest = useRef(0);
   const reload = useCallback(async () => {
+    const mine = ++latest.current;
     try {
-      setData(await loader.current());
+      const result = await loader.current();
+      if (mine !== latest.current) return;
+      setData(result);
       setError("");
     } catch (e) {
+      if (mine !== latest.current) return;
       setError((e as Error).message);
     } finally {
-      setLoading(false);
+      if (mine === latest.current) setLoading(false);
     }
   }, []);
   useEffect(() => {

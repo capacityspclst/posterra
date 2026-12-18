@@ -34,7 +34,7 @@ Connect to the EKS cluster, then [run the installer](#run-the-installer) and cho
 
 ### Before you start
 
-Use a dedicated Linux VM with systemd, sudo access, and a stable public IP address: at least 4 vCPU, 16 GB of memory and a 100 GB disk ([sizing](sizing.md)). Have a domain you can edit and allow inbound TCP ports 80 and 443 so the installer can obtain and renew a certificate. Ask your infrastructure team for sizing and persistent disk capacity using the [deployment reference](../../deploy/README.md).
+Use a dedicated Linux VM with systemd, sudo access, and a stable public IP address: at least 4 vCPU, 16 GB of memory and a 100 GB disk ([sizing](sizing.md)). Have a domain you can edit and allow inbound TCP ports 80 and 443 so the installer can obtain and renew a certificate.
 
 Open a terminal on the VM. The VM needs Bash, curl, Python 3, and standard Linux archive tools. The installer sets up k3s, uses its Kubernetes client if needed, downloads Helm if needed, and configures HTTPS with Let’s Encrypt. It asks for an email address for certificate notices. If you already have a wildcard certificate, your infrastructure team can put it in a Kubernetes TLS Secret instead.
 

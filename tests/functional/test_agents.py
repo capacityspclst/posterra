@@ -2,11 +2,13 @@
 
 import json
 import os
+import re
 import secrets
 from contextlib import ExitStack
 from pathlib import Path
 from uuid import uuid4
 
+from console import nav_link
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import expect, sync_playwright
 
@@ -77,7 +79,7 @@ def test_studio_agent_ownership_and_kill_switch():
         ).to_be_visible()
         navigation = admin_page.get_by_role("navigation")
         expect(
-            navigation.get_by_role("button", name="Agents", exact=True)
+            nav_link(admin_page, "Agents")
         ).to_have_attribute("aria-current", "page")
         admin = admin_page.request
         studio = checked(admin.get("/api/me"))["studio_url"].rstrip("/")
@@ -93,9 +95,7 @@ def test_studio_agent_ownership_and_kill_switch():
         expect(
             catalog_page.get_by_role("heading", name="Studio", exact=False).first
         ).to_be_visible()
-        studio_nav = catalog_page.get_by_role("navigation").get_by_role(
-            "button", name="Studio", exact=True
-        )
+        studio_nav = nav_link(catalog_page, "Studio catalog")
         expect(studio_nav).to_have_attribute("aria-current", "page")
         catalog_page.get_by_role("button", name="Show all components").click()
         expect(
@@ -105,7 +105,7 @@ def test_studio_agent_ownership_and_kill_switch():
         builder = sign_in(
             "/my-ai", builder_name, os.environ["POSTERRA_TEST_BUILDER_PASSWORD"]
         )
-        expect(builder.get_by_role("heading", name="My AI", exact=True)).to_be_visible()
+        expect(builder.get_by_role("heading", name="My agents", exact=True)).to_be_visible()
         checked(builder.request.get(catalog_url), 403)
         studio_page = builder.context.new_page()
         studio_page.goto(studio)
@@ -120,7 +120,7 @@ def test_studio_agent_ownership_and_kill_switch():
         agent_path = f"/api/agents/{flow_id}"
         studio_page.goto(f"{studio}/flow/{flow_id}")
         publish_button = studio_page.locator(".loom-publish")
-        expect(publish_button).to_have_text("Publish", timeout=20_000)
+        expect(publish_button).to_have_text("Publish agent", timeout=20_000)
 
         def publish_from_editor():
             publish_button.click()
@@ -129,7 +129,10 @@ def test_studio_agent_ownership_and_kill_switch():
                 lambda response: response.url.endswith(f"/loom-api/agents/{flow_id}/publish"),
                 timeout=30_000,
             ) as response:
-                dialog.get_by_role("button", name="Publish", exact=True).click()
+                # "Publish agent", or "Submit for review" when the agent needs a reviewer.
+                dialog.get_by_role(
+                    "button", name=re.compile(r"^(Publish agent|Submit for review|Resubmit for review)$")
+                ).click()
             return checked(response.value)
 
         published = publish_from_editor()
@@ -149,7 +152,7 @@ def test_studio_agent_ownership_and_kill_switch():
                 )
             )
             studio_page.reload()
-            expect(publish_button).to_have_text("Publish", timeout=20_000)
+            expect(publish_button).to_have_text("Publish agent", timeout=20_000)
             published = publish_from_editor()
         live = studio_page.get_by_role("dialog")
         expect(live.get_by_text(f"{marker} is live", exact=True)).to_be_visible()
@@ -191,7 +194,7 @@ def test_studio_agent_ownership_and_kill_switch():
         observer_page.locator("#password-confirm").fill(password)
         observer_page.locator("#password-confirm").press("Enter")
         expect(
-            observer_page.get_by_role("heading", name="My AI", exact=True)
+            observer_page.get_by_role("heading", name="My agents", exact=True)
         ).to_be_visible()
         assert checked(observer_page.request.get(agent_path))["status"] == "draft"
         checked(observer_page.request.post(f"{agent_path}/retire"), 403)

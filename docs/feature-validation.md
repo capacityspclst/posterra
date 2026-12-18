@@ -1,10 +1,69 @@
-# Posterra 0.4.0 feature validation
+# Posterra feature validation
 
-Reviewed December 5–6, 2026 against the local `k3d-loom` Helm release, revision 33, and the repository test inventory. A workflow earns validated status when its main path and relevant role or failure checks pass in a deployed environment. The portal uses **Beta** where that evidence is incomplete. Each result applies to the environment and path exercised.
+A workflow earns validated status when its main path and relevant role or failure checks pass in a deployed environment. The console marks a page **Beta** where that evidence is incomplete. Each result applies to the environment and path exercised.
 
-The live checks below ran on the 0.4.0 deployment. The validation changes have since been rebased onto the 0.6.0 source tree. Deployed results for 0.6.0 are pending.
+## 0.7.1 on the DGX Spark, December 17, 2026
 
-## Validated on the local deployment
+Every browser test in [tests/functional](../tests/functional) ran against the founder's DGX Spark install (Helm release `loom`, revision 46, Posterra 0.7.1 from the published image) with the founder's approval. The tests create and remove their own users, keys, agents, flows and model aliases. Their model calls and audit records stay in that install's history.
+
+**Why it was needed.** The suite hadn't run since 0.4.0. The console's navigation changed in 0.7.0, and the tests weren't updated with it. 19 of 21 files failed before reaching what they test. The 0.7.2 branch updates them:
+- a shared sidebar helper, [console.py](../tests/functional/console.py);
+- the My workspace pages;
+- the current setup checklist, dialogs and Studio buttons.
+
+**How it ran.** The API, Studio, gateway and models were the live 0.7.1 install. Two kinds of file came from the 0.7.2 branch:
+- **The console:** the branch build, served for the console's address in the test browser. This tests the console fixes below against live data.
+- **The tests:** the branch's test files, with Studio flow templates from 0.7.1 so that they match the components Studio runs.
+
+**Result.** The run covered 21 files: every test file except Agent fleet, which runs separately against synthetic data.
+- 20 files passed first time, with 22 tests.
+- In the 21st file, Gateway, the embeddings test timed out once. Its model, `bge-m3`, had to load into the Spark's CPU-only Ollama after another model had been in use. Both Gateway tests passed when the file was run again.
+- Agent fleet passed against a static copy of the branch console.
+
+| Area | Test | Result |
+|---|---|---|
+| Overview and setup checklist | [test_home.py](../tests/functional/test_home.py) | Passed (with the stale-answer fix below) |
+| Executive report | [test_report.py](../tests/functional/test_report.py) | Passed: A4, decisions on page one |
+| Ask Posterra | [test_copilot.py](../tests/functional/test_copilot.py) | Passed, live local model |
+| My workspace and coding keys | [test_my_ai.py](../tests/functional/test_my_ai.py) | Passed: request, simulated ServiceNow, approval, one-time key, scoped model and MCP calls, revocation |
+| Policies | [test_policies.py](../tests/functional/test_policies.py) | Passed, OPA in the gateway |
+| Agents and Studio publishing | [test_agents.py](../tests/functional/test_agents.py) | Passed: ownership, review, endpoint key, kill switch |
+| Studio starter templates | [test_studio_bot_templates.py](../tests/functional/test_studio_bot_templates.py) | Passed, both templates |
+| Approvals | [test_approvals.py](../tests/functional/test_approvals.py) | Passed |
+| Compliance | [test_compliance.py](../tests/functional/test_compliance.py) | Passed: signed evidence pack |
+| Legal discovery | [test_discovery.py](../tests/functional/test_discovery.py) | Passed: search, hold, signed export |
+| Health | [test_health.py](../tests/functional/test_health.py) | Passed: failing workload, audited restart |
+| Observability | [test_observability.py](../tests/functional/test_observability.py) | Passed: trace, alert delivery |
+| Activity | [test_activity.py](../tests/functional/test_activity.py) | Passed |
+| Users | [test_users.py](../tests/functional/test_users.py) | Passed (doesn't add a platform admin) |
+| Releases | [test_releases.py](../tests/functional/test_releases.py) | Passed |
+| Gateway | [test_gateway.py](../tests/functional/test_gateway.py) | Passed on the second run (CPU model load) |
+| Models (Beta) | [test_models.py](../tests/functional/test_models.py) | Passed: vLLM and Ollama, alias switch |
+| AI estate (Beta) | [test_estate.py](../tests/functional/test_estate.py) | Passed, Entra simulator |
+| AI usage (Beta) | [test_usage.py](../tests/functional/test_usage.py) | Passed |
+| AI ledger (Beta) | [test_ledger.py](../tests/functional/test_ledger.py) | Passed |
+| Savings (Beta) | [test_savings.py](../tests/functional/test_savings.py) | Passed, one sample |
+| Agent fleet | [test_fleet.py](../tests/functional/test_fleet.py) | Passed, synthetic data |
+
+### Bugs the run found, fixed in 0.7.2
+
+1. **"Alerts firing" counted alerts that had cleared.** The Spark's header showed "50 alerts firing" while nothing was firing. The badge now counts alerts still firing, using a new endpoint.
+2. **Stale answers on pages.** Changing a period while a page was loading could let the older answer land last. Overview then showed "Loading spend…" until its next refresh. This happened on the Spark and was confirmed with live data.
+3. **Testing a slow model** on Gateway returned "Internal Server Error" after three minutes. Seen when a CPU model loaded cold. It now reports that the model didn't answer in time.
+4. **The executive report** had grown past one page, with the decisions printed last. Decisions now come right after the headline figures.
+5. **Adding a platform admin** from Users failed with a Keycloak 403, and left behind a user with no groups. This was found the same day outside the suite and fixed in 0.7.2 by a separate change.
+
+The demo home page's long owner names, which ran under their badge, were fixed in the same release.
+
+### Beta labels
+
+They stay. The six Beta workflows passed their browser tests here, as they did on 0.4.0. Their exit checks below need real provider accounts: OpenAI and Anthropic usage, real bills, an Entra test tenant, and a 20-judgement savings run on an approved model pair. A local install can't supply those.
+
+## 0.4.0, December 5–6, 2026
+
+Reviewed against the local `k3d-loom` Helm release, revision 33, and the repository test inventory.
+
+### Validated on the local deployment
 
 | Check | Evidence | Coverage |
 | --- | --- | --- |
@@ -30,7 +89,7 @@ The live checks below ran on the 0.4.0 deployment. The validation changes have s
 
 The [Helm smoke test](../deploy/helm/loom/templates/tests/smoke-test.yaml) passed on December 5. It covers sign-in discovery, service health, gateway model listing and default chat. The remaining Beta features have separate exit checks below.
 
-## Repository verification
+### Repository verification
 
 - Platform API suite passed 134 tests. The PostgreSQL schema-upgrade case skipped because a dedicated test database URL was unavailable. Policy lifecycle tests ran with the embedded Rego engine. The live OPA integration requires a configured test server.
 - The portal TypeScript check and production build passed using Node 22. The build reported a runtime theme stylesheet and a bundle size warning.

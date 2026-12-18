@@ -1,4 +1,4 @@
-"""Validate the My AI workflow with a disposable builder, agents, and client key."""
+"""Validate My workspace (was My AI) with a disposable builder, agents, and client key."""
 
 import os
 import re
@@ -135,16 +135,24 @@ def test_my_ai_and_coding_tools():
             builder.locator("#password-new").fill(password)
             builder.locator("#password-confirm").fill(password)
             builder.locator("#password-confirm").press("Enter")
-            expect(builder.get_by_role("heading", name="My AI", exact=True)).to_be_visible()
+            expect(builder.get_by_role("heading", name="My agents", exact=True)).to_be_visible()
             expect(builder.get_by_text(own_agent, exact=True)).to_be_visible()
             expect(builder.get_by_text(other_agent, exact=True)).to_have_count(0)
             check(builder.request.get(f"/api/inventory/other:{other_agent}"), 403)
+            def tab(name):
+                # My workspace's pages: My agents, Access & requests, My usage & privacy.
+                builder.get_by_role("navigation", name="Your pages").get_by_role("link", name=name, exact=True).click()
+                expect(builder.get_by_role("heading", name=name, exact=True)).to_be_visible()
+
+            tab("My usage & privacy")
             expect(builder.get_by_text(re.compile(r"^No model calls through Posterra from you"))).to_be_visible()
             info = check(builder.request.get(coding), 200).json()
             assert info["key"] is None and alias in info["offered_models"]
             check(builder.request.get("/api/key-requests"), 403)
 
-            builder.get_by_role("button", name="Request a key", exact=True).click()
+            tab("Access & requests")
+            builder.get_by_role("button", name="Connect a coding tool", exact=True).click()
+            builder.get_by_role("combobox", name=re.compile(r"^Tool")).select_option("Posterra Code")
             builder.get_by_placeholder(re.compile(r"^For example:")).fill("Validate the disposable coding client key.")
             with builder.expect_response(f"**{requests}") as sent:
                 builder.get_by_role("button", name="Send request").click()
@@ -207,9 +215,11 @@ def test_my_ai_and_coding_tools():
             assert len(own_data["keys"]) == 1
 
             builder.reload()
+            expect(builder.locator("code.secret")).to_have_count(0)
+            tab("My usage & privacy")
             expect(builder.get_by_role("heading", name="Your keys and limits")).to_be_visible()
             expect(builder.get_by_role("row").filter(has_text=alias).first).to_be_visible()
-            expect(builder.locator("code.secret")).to_have_count(0)
+            tab("Access & requests")
             builder.once("dialog", lambda dialog: dialog.accept())
             with builder.expect_response(f"**{coding}/key") as response:
                 builder.get_by_role("button", name="Revoke my key").click()

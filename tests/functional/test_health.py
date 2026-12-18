@@ -6,6 +6,7 @@ import subprocess
 from contextlib import ExitStack
 from uuid import uuid4
 
+from console import nav_link
 from playwright.sync_api import expect, sync_playwright
 
 
@@ -118,9 +119,7 @@ def test_health_reports_failure_and_recovers_with_audited_restart():
 
         username = os.environ.get("POSTERRA_TEST_USER", "loom-admin")
         admin = sign_in("/health", username, os.environ["POSTERRA_TEST_PASSWORD"])
-        health_nav = admin.get_by_role("navigation").get_by_role(
-            "button", name="Health", exact=True
-        )
+        health_nav = nav_link(admin, "Health")
         expect(health_nav).to_have_attribute("aria-current", "page")
         api = admin.request
         assert checked(api.get("/api/health"))["service_actions"]["enabled"]
