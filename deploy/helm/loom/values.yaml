@@ -95,13 +95,18 @@ keycloak:
       groups: [loom-builders]
   # One sign-in for Keycloak's admin console: members of these groups open the
   # Posterra realm's own admin console (auth host, /admin/<realm>/console/) with
-  # their Posterra sign-in, holding these realm-management roles. realm-admin is
-  # full control of the Posterra realm (users, groups, roles, sign-in settings).
-  # kcadmin in the master realm stays the break-glass sign-in. Roles are added
-  # on every upgrade; removing a group or role here does not revoke it.
+  # their Posterra sign-in, holding these realm-management roles: see and manage
+  # users and groups. Platform admins add people to these groups from the
+  # Posterra console, and Keycloak only lets Posterra hand out roles its own
+  # service account holds, so roles are limited to: manage-users, view-users,
+  # query-users, query-groups, view-realm, manage-identity-providers (the chart
+  # refuses others; realm-admin, the 0.4.0-0.7.1 default, is taken off on
+  # upgrade). kcadmin in the master realm stays the break-glass sign-in with
+  # full control (clients, realm settings). Roles are added on every upgrade;
+  # removing a group or an allowed role here does not revoke it.
   adminConsole:
     groups: [loom-platform-admins]
-    roles: [realm-admin]
+    roles: [view-realm, view-users, query-users, query-groups, manage-users]
   # Microsoft Entra ID as an OIDC identity provider brokered by Keycloak.
   # Disabled for the local POC. See docs/runbooks/entra-id.md.
   entraId:
@@ -325,7 +330,7 @@ platform:
   # the checkout instead and loads it into the cluster under the same name.
   image:
     repository: ghcr.io/capacityspclst/posterra/platform-api
-    tag: "0.7.1"
+    tag: "0.7.2"
     pullPolicy: IfNotPresent
     # Set by bootstrap.sh to the ID of the image it just built. A rebuild keeps
     # the tag, so this pod annotation is what makes helm roll the pods onto it.

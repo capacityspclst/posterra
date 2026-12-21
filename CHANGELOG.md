@@ -8,6 +8,24 @@ The Posterra Admin Console shows this history on its **Releases** page, and the 
 
 ## Unreleased
 
+## 0.7.2 - 2026-12-17 · Tested on a real install, and the fixes it found
+
+Every browser test ran against a real install again, and the five problems they and a same-day check turned up are fixed: an alert count that included cleared alerts, pages that could stick on "Loading", a model test that failed on slow models, a report that printed its decisions last, and adding a platform admin from the console. There's also a guide to My workspace, and comments throughout the code.
+
+### Added
+
+- **A guide to My workspace.** [docs/my-workspace.md](docs/my-workspace.md) explains My agents, Access & requests (getting a key for a coding tool) and My usage & privacy, for everyone who signs in. It replaces the old My AI fragment, which now points to it.
+
+### Fixed
+
+- **Testing a slow model on Gateway.** When a model took longer than three minutes to answer (a local model still loading, for example), **Test** failed with "Internal Server Error". It now says the model didn't answer in time, and a gateway Posterra can't reach is reported the same way.
+- **The executive report puts decisions first.** **Decisions waiting** now follows the headline figures, so on paper it is always on the first page; a month with every section filled in continues on the next pages instead of pushing the decisions to the last. The printed report is also more compact.
+- **Pages could show data for the wrong period, or stay on "Loading".** When you changed a period or filter while the page was still loading, the older answer could arrive last and replace the newer one. Overview's daily spend, for example, stayed on "Loading spend…" until its next refresh two minutes later. Pages now keep only the answer to the latest request.
+- **"Alerts firing" counted alerts that had already cleared.** The console header counted every "firing" event among the last 100 alert events, so an alert that fired and resolved still added to it: one install showed "50 alerts firing" with none firing. It now counts alerts whose latest event is "firing" and arrived in the last 12 hours, from a new `GET /api/observability/alerts/firing` (Alertmanager re-sends a firing alert every 4 hours).
+- **Long owner names on Overview.** In **Agents needing attention**, an owner's email address no longer runs under the agent's badge; it ends in "…", with the full address on hover.
+- **Install guide.** The Linux VM steps no longer tell you to ask your infrastructure team about sizing; they link to [sizing](docs/install/sizing.md).
+- **Adding a platform admin from the console failed with "Keycloak refused … 403".** Since 0.4.0 the Platform admins group also gave Keycloak's `realm-admin` role, so its members could open Keycloak's admin console. Keycloak 26 won't let Posterra's own service account add anyone to a group carrying a role it doesn't hold, so **Users** could add viewers, builders and the rest but never a platform admin. Platform admins now get Keycloak's user and group roles instead (`view-realm`, `view-users`, `query-users`, `query-groups`, `manage-users`), so they still manage users and groups in Keycloak's admin console from the **Tools** menu. The upgrade takes `realm-admin` off the group, and off any Posterra group that carries a role Posterra can't hand out. The chart refuses such roles in `keycloak.adminConsole.roles`. Adding a user is now all or nothing: if a role or workspace can't be set, the user is removed again rather than left without roles and without the temporary password. **Upgrade note:** to change clients or realm settings in Keycloak, sign in as `kcadmin`, the break-glass account.
+
 ### Changed
 
 - **Messages point to My workspace.** Sign-in errors from the coding agents API and the Connector Hub, ServiceNow ticket comments, the console's Coding agents page and Posterra Code now send people to **My workspace › Access & requests**. My AI was renamed in 0.7.1.

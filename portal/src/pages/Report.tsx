@@ -193,6 +193,25 @@ export default function Report({ go }: { go: (id: PageId) => void }) {
         </div>
       </section>
 
+      {/* Decisions first: they are what the report is for, and on paper they stay on page one. */}
+      <section className="card report-section">
+        <h2>Decisions waiting</h2>
+        {decide.length ? (
+          <ol className="report-decisions">
+            {decide.map((d) => (
+              <li key={d.text}>
+                <span>{d.text}</span>
+                <button className="link-btn no-print" onClick={() => go(d.page)}>
+                  Open
+                </button>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p className="muted">Nothing is waiting for a decision this month.</p>
+        )}
+      </section>
+
       <div className="report-grid">
         <section className="card report-section">
           <h2>Cost over six months</h2>
@@ -331,24 +350,6 @@ export default function Report({ go }: { go: (id: PageId) => void }) {
           )}
         </section>
       </div>
-
-      <section className="card report-section">
-        <h2>Decisions waiting</h2>
-        {decide.length ? (
-          <ol className="report-decisions">
-            {decide.map((d) => (
-              <li key={d.text}>
-                <span>{d.text}</span>
-                <button className="link-btn no-print" onClick={() => go(d.page)}>
-                  Open
-                </button>
-              </li>
-            ))}
-          </ol>
-        ) : (
-          <p className="muted">Nothing is waiting for a decision this month.</p>
-        )}
-      </section>
 
       <footer className="muted small report-foot">
         Prepared by Posterra on {new Date().toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })}. Costs come from the AI ledger for{" "}

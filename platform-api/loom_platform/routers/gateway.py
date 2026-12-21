@@ -243,6 +243,11 @@ async def apply_now(
     return result
 
 
+# How long the console's model test waits for an answer. Local models loading
+# into memory can take minutes; the test says so rather than failing the page.
+TEST_TIMEOUT_S = 180
+
+
 @router.post("/aliases/{name}/test")
 async def test_alias(
     name: str,
@@ -250,26 +255,53 @@ async def test_alias(
     settings: Settings = Depends(get_settings),
     who: Principal = Depends(require_admin),
 ) -> dict[str, Any]:
-    """Send one short request through the gateway, as an agent would."""
+    """Send one short request through the gateway, as an agent would.
+
+    Returns whether it answered, how long it took, the answer and the model that
+    served it. A model that doesn't answer in time, or a gateway that can't be
+    reached, is a failed test with a plain reason, not a server error. Audited.
+    """
     alias = await session.get(Alias, name)
     if alias is None:
         raise HTTPException(404, "No such alias.")
     headers = {"Authorization": f"Bearer {settings.litellm_master_key}"}
     started = time.monotonic()
-    async with httpx.AsyncClient(base_url=settings.litellm_url, timeout=180) as c:
-        if alias.type == "embedding":
-            r = await c.post("/v1/embeddings", headers=headers, json={"model": name, "input": "Posterra test"})
-        else:
-            r = await c.post(
-                "/v1/chat/completions",
-                headers=headers,
-                json={
-                    "model": name,
-                    "messages": [{"role": "user", "content": "Reply with one short friendly sentence."}],
-                    "max_tokens": 60,
-                    "metadata": {"loom_test": True, "tags": ["loom-console-test"]},
-                },
+    try:
+        async with httpx.AsyncClient(base_url=settings.litellm_url, timeout=TEST_TIMEOUT_S) as c:
+            if alias.type == "embedding":
+                r = await c.post("/v1/embeddings", headers=headers, json={"model": name, "input": "Posterra test"})
+            else:
+                r = await c.post(
+                    "/v1/chat/completions",
+                    headers=headers,
+                    json={
+                        "model": name,
+                        "messages": [{"role": "user", "content": "Reply with one short friendly sentence."}],
+                        "max_tokens": 60,
+                        "metadata": {"loom_test": True, "tags": ["loom-console-test"]},
+                    },
+                )
+    except httpx.HTTPError as exc:
+        elapsed = round((time.monotonic() - started) * 1000)
+        if isinstance(exc, httpx.TimeoutException):
+            error = (
+                f"The model didn't answer within {TEST_TIMEOUT_S} seconds. A local model may still be loading; "
+                "try again in a minute, or check it on Models."
             )
+        else:
+            error = f"Posterra couldn't reach the gateway: {type(exc).__name__}."
+        await audit.record(
+            who.username, "gateway.alias.test", name, {"status": 0, "ms": elapsed, "error": error}, "failed"
+        )
+        return {
+            "ok": False,
+            "status": 0,
+            "latency_ms": elapsed,
+            "answer": "",
+            "model": "",
+            "served_by": "",
+            "error": error,
+        }
     elapsed = round((time.monotonic() - started) * 1000)
     ok = r.status_code == 200
     body = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}

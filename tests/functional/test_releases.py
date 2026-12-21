@@ -4,6 +4,7 @@ import os
 import re
 from pathlib import Path
 
+from console import nav_link
 from playwright.sync_api import expect, sync_playwright
 
 
@@ -77,16 +78,14 @@ def test_releases_matches_deployed_build_and_is_visible_to_both_roles():
                 "href", f"{history['repository']}/blob/main/CHANGELOG.md"
             )
 
-        admin_nav = admin.get_by_role("navigation").get_by_role(
-            "button", name="Releases", exact=True
-        )
+        admin_nav = nav_link(admin, "Releases")
         expect(admin_nav).to_have_attribute("aria-current", "page")
-        builder_nav = builder.get_by_role("navigation", name="Posterra pages")
+        builder_nav = builder.get_by_role("navigation", name="Your pages")
         expect(
             builder_nav.get_by_role("link", name="Releases", exact=True)
         ).to_have_attribute("aria-current", "page")
-        builder_nav.get_by_role("link", name="My AI", exact=True).click()
-        expect(builder.get_by_role("heading", name="My AI", exact=True)).to_be_visible()
+        builder_nav.get_by_role("link", name="My agents", exact=True).click()
+        expect(builder.get_by_role("heading", name="My agents", exact=True)).to_be_visible()
         builder_nav.get_by_role("link", name="Releases", exact=True).click()
         expect(
             builder.get_by_text(f"You're running Posterra {version}.", exact=False)

@@ -12,7 +12,7 @@ from playwright.sync_api import expect, sync_playwright
 
 
 def checked(response, status=200):
-    assert response.status == status, f"Expected HTTP {status}, got {response.status}"
+    assert response.status == status, f"Expected HTTP {status}, got {response.status}: {response.text()[:500]}"
     return response.json()
 
 
@@ -31,7 +31,7 @@ def test_published_bot_template_records_each_model_stage(template, stages):
             page.locator("#username").fill(user)
             page.locator("#password").fill(password)
             page.locator("#kc-login").click()
-            expect(page.get_by_role("heading", name="My AI", exact=True)).to_be_visible()
+            expect(page.get_by_role("heading", name="My agents", exact=True)).to_be_visible()
             return page
 
         administrator = sign_in(

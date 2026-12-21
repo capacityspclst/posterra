@@ -254,8 +254,8 @@ export default function Home({ me, go, accessRequests, skillRequests }: {
                   {attention.slice(0, 5).map((a) => (
                     <li key={a.id}>
                       <div className="grow">
-                        <div style={{ fontWeight: 600 }}>{a.name}</div>
-                        <div className="muted small">{a.owner || "No owner"}</div>
+                        <div className="one-line" style={{ fontWeight: 600 }} title={a.name}>{a.name}</div>
+                        <div className="muted small one-line" title={a.owner || undefined}>{a.owner || "No owner"}</div>
                       </div>
                       {a.killed ? (
                         <Badge tone="bad">Switched off</Badge>

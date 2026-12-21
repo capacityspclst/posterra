@@ -5,6 +5,7 @@ import os
 from contextlib import ExitStack
 from uuid import uuid4
 
+from console import nav_link
 from playwright.sync_api import expect, sync_playwright
 
 
@@ -34,7 +35,7 @@ def test_gateway_policy_lifecycle():
         page.locator("#kc-login").click()
         expect(page.get_by_role("heading", name="Policies", exact=True)).to_be_visible()
         navigation = page.get_by_role("navigation")
-        expect(navigation.get_by_role("button", name="Policies", exact=True)).to_have_attribute("aria-current", "page")
+        expect(nav_link(page, "Policies")).to_have_attribute("aria-current", "page")
         api = page.request
         assert checked(api.get("/api/policies"))["engine"] == "opa"
         gateway = checked(api.get("/api/me"))["gateway_url"].rstrip("/")

@@ -50,7 +50,7 @@ The script detects the profile, pulls the models the profile needs into Ollama, 
 | Gateway admin UI break-glass (admins open it from the console's **Tools** with their Posterra sign-in) | `admin` | `litellm-master-key` |
 | Keycloak admin console break-glass (`/admin`, master realm; admins use `/admin/loom/console/` with their Posterra sign-in) | `kcadmin` | `keycloak-admin-password` |
 
-Everything a platform admin opens from the console's **Tools** menu (Studio, the gateway admin UI, Grafana, Langfuse and Keycloak's admin console) uses their Posterra sign-in. The other passwords above are break-glass only, for when Keycloak is down. Which groups open Keycloak's admin console, and with which roles, is `keycloak.adminConsole` in the chart values.
+Everything a platform admin opens from the console's **Tools** menu (Studio, the gateway admin UI, Grafana, Langfuse and Keycloak's admin console) uses their Posterra sign-in. The other passwords above are break-glass only, for when Keycloak is down. Which groups open Keycloak's admin console, and with which roles, is `keycloak.adminConsole` in the chart values. Platform admins get Keycloak's user and group roles there, not `realm-admin`: Keycloak only lets Posterra add people to a group whose roles Posterra's own service account holds. For clients and realm settings, sign in as `kcadmin`.
 
 ## DGX Spark
 

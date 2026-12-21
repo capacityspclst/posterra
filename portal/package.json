@@ -2,7 +2,7 @@
   "name": "loom-portal",
   "private": true,
   "license": "Apache-2.0",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "description": "Posterra's web console: the admin console and My workspace.",
   "type": "module",
   "scripts": {

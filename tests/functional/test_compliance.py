@@ -8,6 +8,7 @@ from contextlib import ExitStack
 from time import monotonic, sleep
 from uuid import uuid4
 
+from console import nav_link
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import expect, sync_playwright
 
@@ -46,7 +47,7 @@ def test_signed_evidence_pack():
         ).to_be_visible()
         navigation = administrator.get_by_role("navigation")
         expect(
-            navigation.get_by_role("button", name="Compliance", exact=True)
+            nav_link(administrator, "Compliance")
         ).to_have_attribute("aria-current", "page")
         admin = administrator.request
         snapshot = checked(admin.get(f"{root}?days=30"))
@@ -93,7 +94,7 @@ def test_signed_evidence_pack():
             os.environ.get("POSTERRA_TEST_BUILDER_USER", "builder"),
             os.environ["POSTERRA_TEST_BUILDER_PASSWORD"],
         )
-        expect(builder.get_by_role("heading", name="My AI", exact=True)).to_be_visible()
+        expect(builder.get_by_role("heading", name="My agents", exact=True)).to_be_visible()
         checked(builder.request.get(root), 403)
         checked(
             builder.request.post(

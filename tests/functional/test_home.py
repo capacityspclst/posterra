@@ -4,6 +4,7 @@ import os
 import re
 from datetime import UTC, datetime
 
+from console import nav_link
 from playwright.sync_api import expect, sync_playwright
 
 
@@ -21,9 +22,7 @@ def test_home_and_setup_checklist():
         page.locator("#password").fill(os.environ["POSTERRA_TEST_PASSWORD"])
         page.locator("#kc-login").click()
         expect(page.get_by_role("heading", level=1)).to_be_visible()
-        expect(page.get_by_role("navigation").get_by_role("button", name="Home", exact=True)).to_have_attribute(
-            "aria-current", "page"
-        )
+        expect(nav_link(page, "Overview")).to_have_attribute("aria-current", "page")
 
         def live_data(path):
             response = page.request.get(path)
@@ -40,7 +39,10 @@ def test_home_and_setup_checklist():
 
         month = datetime.now(UTC).strftime("%Y-%m")
         steps = {
-            "Connect a frontier model": bool(live_data("/api/providers")["accounts"]),
+            "Get your first agent running": any(
+                agent["kind"] == "studio" and agent["state"] == "active" for agent in live_data("/api/inventory")["agents"]
+            ),
+            "Connect an additional model provider": bool(live_data("/api/providers")["accounts"]),
             "Let people sign in with Microsoft": bool(live_data("/api/identity/entra").get("enabled")),
             "Add your team": any(
                 user["username"] not in {"loom-admin", "builder"} for user in live_data("/api/users")["users"]
@@ -49,9 +51,6 @@ def test_home_and_setup_checklist():
                 policy["mode"] in {"enforce", "monitor"} for policy in live_data("/api/policies")["policies"]
             ),
             "Add your cost centres": bool(live_data(f"/api/ledger?month={month}")["cost_centres"]),
-            "Publish a first agent": any(
-                agent["kind"] == "studio" and agent["state"] != "retired" for agent in live_data("/api/inventory")["agents"]
-            ),
             "Send alerts where people look": any(
                 destination["enabled"] for destination in live_data("/api/observability")["destinations"]
             ),
@@ -66,9 +65,14 @@ def test_home_and_setup_checklist():
         progress = checklist.get_by_role("progressbar")
         completed = sum(steps.values())
         expect(progress).to_have_attribute("aria-valuenow", str(completed))
+        def step(label):
+            # The first-agent step links to Studio when it can; the others are buttons.
+            return checklist.get_by_role("button", name=label, exact=True).or_(
+                checklist.get_by_role("link", name=label, exact=True)
+            )
+
         for title, done in steps.items():
-            label = f"{title} (done)" if done else title
-            expect(checklist.get_by_role("button", name=label, exact=True)).to_be_visible()
+            expect(step(f"{title} (done)" if done else title)).to_be_visible()
 
         for title, done in steps.items():
             if done:

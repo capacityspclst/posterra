@@ -46,7 +46,7 @@ Most organisations already use AI in dozens of places: sanctioned chatbots, shad
 - One gateway key per agent; models switch behind the scenes
 - Run on local open models, or frontier models when allowed
 - Coding agents in VS Code with **Posterra Code**, or Cline, Continue, Cursor and Claude Code, all on one Posterra key
-- **My workspace**: your agents, publishing requests, keys and your own usage in one place
+- **[My workspace](docs/my-workspace.md)**: your agents, publishing requests, keys and your own usage in one place
 
 </td>
 <td width="50%" valign="top">
@@ -254,7 +254,8 @@ Posterra's own code and libraries use permissive licences only (MIT, BSD, Apache
 
 | Version | | Highlights |
 |---|---|---|
-| **[0.7.1](https://github.com/capacityspclst/posterra/releases/tag/v0.7.1)** | Safer Studio, installs tested before release | Studio reaches only Posterra's own services, every release installed and signed in to in CI, your own certificate authority, published sizing, installer fixes for Helm 4 and newer Ubuntu kernels, My workspace split into My agents, Access & requests and My usage & privacy |
+| **[0.7.2](https://github.com/capacityspclst/posterra/releases/tag/v0.7.2)** | Tested on a real install | Every browser test run on a live install, alert count that shows only firing alerts, pages that keep the newest data, a model test that handles slow models, the report's decisions first, platform admins from the console, a My workspace guide |
+| [0.7.1](https://github.com/capacityspclst/posterra/releases/tag/v0.7.1) | Safer Studio, installs tested before release | Studio reaches only Posterra's own services, every release installed and signed in to in CI, your own certificate authority, published sizing, installer fixes for Helm 4 and newer Ubuntu kernels, My workspace split into My agents, Access & requests and My usage & privacy |
 | [0.7.0](https://github.com/capacityspclst/posterra/releases/tag/v0.7.0) | Coding agents, Posterra Code and skills | Coding agents API, Posterra Code for VS Code, skills with guidance levels, policies on agent actions, Admin console and My workspace views, key requests on Approvals |
 | 0.6.0 | What AI costs, what it buys, and how it runs | Public demo, agents from Bedrock, Vertex AI, Foundry, Copilot Studio, Agentforce and more, AI on cards and expenses, budgets and forecasts, key governance, AI operations, value |
 | 0.5.0 | Approvals, coding tools and an executive view | Loom becomes Posterra, redesigned console, approval before publishing, coding-tools keys, executive report, signed releases, demo mode |
@@ -274,6 +275,7 @@ Start with the [contributor guide](CONTRIBUTING.md) for a lightweight setup with
 | | |
 |---|---|
 | [Getting started](docs/install/first-steps.md) | Verify your install, add users, connect a model, and publish your first agent |
+| [My workspace](docs/my-workspace.md) | For everyone who signs in: your agents, a key for your coding tools, your own use and what Posterra keeps |
 | [Microsoft Entra ID connection](docs/connectors/microsoft-graph.md) | Register the app, grant Microsoft Graph permissions, and test the connection |
 | 🏛️ [Architecture](docs/architecture.md) | Goals, technology choices, components, security model, deployment profiles |
 | [Feature validation](docs/feature-validation.md) | Verified workflows, Beta status and remaining checks |

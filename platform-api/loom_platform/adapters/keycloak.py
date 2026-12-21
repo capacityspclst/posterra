@@ -27,8 +27,13 @@ WORKSPACES_GROUP = "workspaces"
 
 class IdentityError(RuntimeError):
     """Keycloak didn't answer or refused a change. The message is safe to show to an
-    admin.
+    admin. ``status`` is Keycloak's HTTP status when it answered (403 when the
+    Platform API's service account may not do it), else 0.
     """
+
+    def __init__(self, message: str, status: int = 0):
+        super().__init__(message)
+        self.status = status
 
 
 class Keycloak:
@@ -84,7 +89,7 @@ class Keycloak:
                 continue
             break
         if r.status_code >= 400:
-            raise IdentityError(f"Keycloak refused {method} {path}: {r.status_code} {r.text[:300]}")
+            raise IdentityError(f"Keycloak refused {method} {path}: {r.status_code} {r.text[:300]}", r.status_code)
         if r.status_code == 201 and "location" in r.headers:
             return r.headers["location"].rsplit("/", 1)[-1]
         return r.json() if r.content else None

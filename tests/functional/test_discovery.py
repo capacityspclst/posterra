@@ -9,6 +9,7 @@ from contextlib import ExitStack
 from time import monotonic, sleep
 from uuid import uuid4
 
+from console import nav_link
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import expect, sync_playwright
 
@@ -55,7 +56,7 @@ def test_discovery_search_hold_and_signed_export():
             os.environ.get("POSTERRA_TEST_BUILDER_USER", "builder"),
             os.environ["POSTERRA_TEST_BUILDER_PASSWORD"],
         )
-        expect(builder.get_by_role("heading", name="My AI", exact=True)).to_be_visible()
+        expect(builder.get_by_role("heading", name="My agents", exact=True)).to_be_visible()
         checked(
             builder.request.post(
                 f"{root}/search", data={"matter": matter, "text": matter}
@@ -95,7 +96,7 @@ def test_discovery_search_hold_and_signed_export():
 
         navigation = officer.get_by_role("navigation")
         expect(
-            navigation.get_by_role("button", name="Legal discovery", exact=True)
+            nav_link(officer, "Legal discovery")
         ).to_have_attribute("aria-current", "page")
 
         key = checked(
