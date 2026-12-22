@@ -23,9 +23,26 @@ Posterra upgrades in place. Your data, passwords, users, agents and keys are kep
 
    The script rebuilds the console image, and Helm restarts only the pods that changed. An upgrade usually takes 1 to 5 minutes.
 
-4. **Check:** `helm list -n loom` shows a higher revision, `kubectl -n loom get pods` shows every pod ready, and the account menu in the console shows the new version under **What's new**.
+4. **Check:** `helm list -n posterra` shows a higher revision, `kubectl -n posterra get pods` shows every pod ready, and the account menu in the console shows the new version under **What's new**.
 
-To go back, run `helm rollback loom -n loom`, which returns to the previous revision.
+To go back, run `helm rollback posterra -n posterra`, which returns to the previous revision.
+
+### Upgrading from 0.7 or earlier (the old `loom` names)
+
+Up to 0.7.2, an install used the old internal name `loom`: namespace and Helm release `loom`, the `loom` sign-in realm, groups such as `loom-builders`, and the account `loom-admin`. From 0.8 everything is called `posterra`, so the usual `helm upgrade` doesn't apply once. Move the install with the migration instead. It runs on the same cluster, takes a few minutes, and keeps every user, password, key, agent, flow and record:
+
+```bash
+python3 scripts/migrate-to-posterra/migrate.py plan                             # what would happen; changes nothing
+python3 scripts/migrate-to-posterra/migrate.py run --chart deploy/helm/posterra --yes
+# sign in, check your agents and keys, then:
+python3 scripts/migrate-to-posterra/migrate.py finish --yes                     # removes the old namespace
+```
+
+- `run` backs everything up first and stops at the first failed step. Until `finish`, `migrate.py undo --yes --backup-dir <dir>` puts the old install back exactly as it was.
+- `loom-admin` becomes `posterra-admin`, with the same password. Everyone signs in once more afterwards, because the sign-in address changes.
+- The audit trail, prompts and spend history keep the old names they were written with. Old metrics in Prometheus start fresh, and old traces age out.
+
+[rename-to-posterra.md](../rename-to-posterra.md) explains each step and how it was tested.
 
 ### Things that don't change on upgrade
 
@@ -35,20 +52,20 @@ To go back, run `helm rollback loom -n loom`, which returns to the previous revi
 
 ## Back up
 
-Everything Posterra stores is in PostgreSQL and in the volumes of the `loom` namespace.
+Everything Posterra stores is in PostgreSQL and in the volumes of the `posterra` namespace.
 
-**Laptop and Spark (k3d):** all volumes live in `~/.loom/storage`. Stop the cluster and copy the folder:
+**Laptop and Spark (k3d):** all volumes live in `~/.posterra/storage`. Stop the cluster and copy the folder:
 
 ```bash
-k3d cluster stop loom
-sudo tar czf ~/posterra-backup-$(date +%F).tgz -C ~/.loom storage
-k3d cluster start loom
+k3d cluster stop posterra
+sudo tar czf ~/posterra-backup-$(date +%F).tgz -C ~/.posterra storage
+k3d cluster start posterra
 ```
 
 Also save the passwords, which live in the cluster, not in that folder:
 
 ```bash
-kubectl -n loom get secret loom-secrets -o yaml > ~/posterra-secrets-$(date +%F).yaml
+kubectl -n posterra get secret posterra-secrets -o yaml > ~/posterra-secrets-$(date +%F).yaml
 chmod 600 ~/posterra-secrets-*.yaml
 ```
 
@@ -60,12 +77,12 @@ chmod 600 ~/posterra-secrets-*.yaml
 
 | Command | What happens |
 |---|---|
-| `k3d cluster stop loom` | Stops everything and frees memory. `k3d cluster start loom` brings it back |
-| `make down` | Deletes the cluster. **Data is kept** in `~/.loom/storage`, and `make up` picks it up again |
+| `k3d cluster stop posterra` | Stops everything and frees memory. `k3d cluster start posterra` brings it back |
+| `make down` | Deletes the cluster. **Data is kept** in `~/.posterra/storage`, and `make up` picks it up again |
 | `make purge` | Deletes the cluster **and all data**: users, agents, keys, the prompt record, the ledger. It asks first. It cannot be undone |
 
 On a k3s Spark, `make down` uninstalls Posterra but leaves k3s; remove k3s itself with `/usr/local/bin/k3s-uninstall.sh`. Models pulled into Ollama on the host are never removed.
 
 > Because `make down` keeps the data, a later `make up` reuses the old databases and the old passwords. If you want a genuinely fresh start, use `make purge`.
 
-On Kubernetes, `helm uninstall loom -n loom` removes Posterra. Persistent volumes and the `loom-secrets` Secret stay until you delete the namespace.
+On Kubernetes, `helm uninstall posterra -n posterra` removes Posterra. Persistent volumes and the `posterra-secrets` Secret stay until you delete the namespace.

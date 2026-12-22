@@ -5,11 +5,11 @@ set -euo pipefail
 umask 077
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-chart="$root/deploy/helm/loom"
-namespace="${POSTERRA_NAMESPACE:-loom}"
-release=loom
-password_secret=loom-initial-admin
-tls_secret="${POSTERRA_TLS_SECRET:-loom-tls}"
+chart="$root/deploy/helm/posterra"
+namespace="${POSTERRA_NAMESPACE:-posterra}"
+release=posterra
+password_secret=posterra-initial-admin
+tls_secret="${POSTERRA_TLS_SECRET:-posterra-tls}"
 ca_secret="${POSTERRA_TLS_CA_SECRET:-}"
 k3s_version=v1.33.13+k3s1
 cert_manager_version=v1.19.6
@@ -160,7 +160,7 @@ get_password() {
     password="$(<"$POSTERRA_PASSWORD_FILE")"
   else
     local confirmation
-    IFS= read -r -s -p 'Set the loom-admin password (at least 12 characters): ' password || fail 'A password is required.'
+    IFS= read -r -s -p 'Set the posterra-admin password (at least 12 characters): ' password || fail 'A password is required.'
     info ''
     IFS= read -r -s -p 'Confirm the password: ' confirmation || fail 'Password confirmation is required.'
     info ''
@@ -279,13 +279,13 @@ if [[ -z "$secret" ]]; then
   [[ -z "$installed" ]] || fail "The initial admin Secret is missing. Restore $password_secret before retrying."
   [[ -n "$password" ]] || get_password
   printf '%s' "$password" | "${kube[@]}" -n "$namespace" create secret generic "$password_secret" \
-    --from-file=loom-admin-password=/dev/stdin >/dev/null
+    --from-file=posterra-admin-password=/dev/stdin >/dev/null
 else
   info 'Using the initial admin password already saved for this installation.'
 fi
 unset password
 
-if [[ "$auto_tls" == 1 ]] && ! "${kube[@]}" -n "$namespace" get certificate loom-https >/dev/null 2>&1 &&
+if [[ "$auto_tls" == 1 ]] && ! "${kube[@]}" -n "$namespace" get certificate posterra-https >/dev/null 2>&1 &&
   "${kube[@]}" -n "$namespace" get secret "$tls_secret" >/dev/null 2>&1; then
   auto_tls=0
 fi
@@ -301,13 +301,13 @@ if [[ "$auto_tls" == 1 ]]; then
 apiVersion: cert-manager.io/v1
 kind: Issuer
 metadata:
-  name: loom-https
+  name: posterra-https
 spec:
   acme:
     email: "$email"
     server: https://acme-v02.api.letsencrypt.org/directory
     privateKeySecretRef:
-      name: loom-https-account
+      name: posterra-https-account
     solvers:
       - http01:
           ingress:
@@ -317,17 +317,17 @@ spec:
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
-  name: loom-https
+  name: posterra-https
 spec:
   secretName: "$tls_secret"
   issuerRef:
-    name: loom-https
+    name: posterra-https
     kind: Issuer
   dnsNames:
 MANIFEST
   for host in "${hosts[@]}"; do printf '    - "%s.%s"\n' "$host" "$domain"; done >> "$temp/tls.yaml"
   "${kube[@]}" -n "$namespace" apply -f "$temp/tls.yaml"
-  if ! "${kube[@]}" -n "$namespace" wait --for=condition=Ready certificate/loom-https --timeout=5m; then
+  if ! "${kube[@]}" -n "$namespace" wait --for=condition=Ready certificate/posterra-https --timeout=5m; then
     "${kube[@]}" -n "$namespace" get certificate,order,challenge
     fail "HTTPS is pending. Check DNS and that port 80 is reachable from the internet, then run the same installer again."
   fi
@@ -343,7 +343,7 @@ if [[ "$target" == vm ]]; then
   # In-cluster callers use the HTTPS issuer name without taking a round trip
   # through the VM's public NAT address.
   domain_regex="${domain//./\\\\.}"
-  sed "s#\${LOOM_BASE_DOMAIN_REGEX}#$domain_regex#" "$root/deploy/local/coredns-custom.yaml" |
+  sed "s#\${POSTERRA_BASE_DOMAIN_REGEX}#$domain_regex#" "$root/deploy/local/coredns-custom.yaml" |
     "${kube[@]}" apply -f - >/dev/null
   "${kube[@]}" -n kube-system rollout restart deployment/coredns >/dev/null
   "${kube[@]}" -n kube-system rollout status deployment/coredns --timeout=120s >/dev/null
@@ -360,7 +360,7 @@ info 'Installing Posterra. The cluster will pull the release images.'
   fail 'Posterra did not pass the service checks. Review the smoke test output and retry.'
 
 console="https://console.$domain"
-issuer="https://auth.$domain/realms/loom"
+issuer="https://auth.$domain/realms/posterra"
 if ! curl -fsS --retry 4 --retry-connrefused --max-time 15 "$issuer/.well-known/openid-configuration" > "$temp/oidc.json" ||
   ! python3 -c 'import json, sys; sys.exit(json.load(sys.stdin).get("issuer") != sys.argv[1])' "$issuer" < "$temp/oidc.json"; then
   fail "The deployed sign-in endpoint is not reachable over HTTPS at $issuer. Check ingress and the TLS certificate."
@@ -370,5 +370,5 @@ console_status="$(curl -fsSL --max-redirs 10 --max-time 30 -o /dev/null -w '%{ht
 [[ "$console_status" == 200 ]] || fail "The console sign-in flow returned HTTP $console_status."
 info ''
 info 'Posterra is ready to sign in.'
-info "Open $console/docs and sign in as loom-admin with your chosen password."
+info "Open $console/docs and sign in as posterra-admin with your chosen password."
 info 'In Getting started, connect a model provider before running your first agent.'

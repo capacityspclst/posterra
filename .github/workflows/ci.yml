@@ -79,15 +79,17 @@ jobs:
         working-directory: platform-api
         env:
           # The policy tests run on rego-cpp and on this real OPA server.
-          LOOM_TEST_OPA_URL: http://127.0.0.1:8181
+          POSTERRA_TEST_OPA_URL: http://127.0.0.1:8181
         run: |
           pip install -q -e ".[test]" ruff==0.14.6
           ruff check . && ruff format --check .
           pytest -q
       - name: Studio components and scripts lint
         run: |
-          ruff check --select E,F,I,UP,B --line-length 120 deploy/helm/loom/studio scripts
-          ruff format --check --line-length 120 deploy/helm/loom/studio scripts
+          ruff check --select E,F,I,UP,B --line-length 120 deploy/helm/posterra/studio scripts
+          ruff format --check --line-length 120 deploy/helm/posterra/studio scripts
+      - name: Migration to the Posterra names (unit tests)
+        run: python -m pytest -q -p no:cacheprovider scripts/migrate-to-posterra
       - name: Console type check and build
         working-directory: portal
         run: npm ci --no-audit --no-fund && npm run build && npm run build:demo
@@ -138,29 +140,29 @@ jobs:
       - name: Bootstrap Posterra (in-cluster Ollama with a tiny model, Langfuse off)
         env:
           PROFILE: personal
-          EXTRA_VALUES: deploy/helm/loom/ci/values-ci.yaml
-          LOOM_DATA_DIR: ${{ runner.temp }}/loom-storage
+          EXTRA_VALUES: deploy/helm/posterra/ci/values-ci.yaml
+          POSTERRA_DATA_DIR: ${{ runner.temp }}/posterra-storage
           HELM_TIMEOUT: 25m
         run: ./deploy/local/bootstrap.sh
       - name: Wait for the test model to finish downloading
         run: |
           for i in $(seq 1 60); do
-            if kubectl -n loom exec loom-ollama-0 -- ollama list | grep -q 'qwen2.5:0.5b'; then exit 0; fi
+            if kubectl -n posterra exec posterra-ollama-0 -- ollama list | grep -q 'qwen2.5:0.5b'; then exit 0; fi
             sleep 10
           done
           echo "model not pulled in time"; exit 1
       - name: Public URLs answer through the ingress
         run: |
-          curl -fsS http://auth.loom.localtest.me/realms/loom/.well-known/openid-configuration | grep -q '"issuer":"http://auth.loom.localtest.me/realms/loom"'
+          curl -fsS http://auth.posterra.localtest.me/realms/posterra/.well-known/openid-configuration | grep -q '"issuer":"http://auth.posterra.localtest.me/realms/posterra"'
           # Unauthenticated browser requests to the builder are sent to Keycloak.
-          code=$(curl -s -o /dev/null -w '%{http_code}' http://studio.loom.localtest.me/)
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://studio.posterra.localtest.me/)
           echo "studio -> $code"; [ "$code" = "302" ] || [ "$code" = "403" ]
-          code=$(curl -s -o /dev/null -w '%{http_code}' http://console.loom.localtest.me/)
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://console.posterra.localtest.me/)
           echo "console -> $code"; [ "$code" = "302" ] || [ "$code" = "403" ]
       - name: Platform API seeded the gateway and applied the Studio catalog
         run: |
           for i in $(seq 1 30); do
-            logs=$(kubectl -n loom logs deploy/loom-platform-api)
+            logs=$(kubectl -n posterra logs deploy/posterra-platform-api)
             if grep -q "gateway in sync" <<<"$logs" && grep -q "studio catalog applied" <<<"$logs"; then
               echo "Gateway and Studio ready"; exit 0
             fi
@@ -169,11 +171,11 @@ jobs:
           echo "Gateway or Studio readiness marker missing"; exit 1
       - name: Connector Hub runs an action against the mock systems
         run: |
-          kubectl -n loom logs deploy/loom-platform-api | grep "starter connections" >/dev/null
+          kubectl -n posterra logs deploy/posterra-platform-api | grep "starter connections" >/dev/null
           # Studio's view: what a draft flow may use, then one action, through the Hub.
-          kubectl -n loom exec deploy/loom-langflow -c langflow -- python -c '
+          kubectl -n posterra exec deploy/posterra-langflow -c langflow -- python -c '
           import os, httpx
-          hub, h = os.environ["LOOM_CONNECTOR_HUB_URL"], {"X-Loom-Internal-Token": os.environ["LOOM_INTERNAL_TOKEN"]}
+          hub, h = os.environ["POSTERRA_CONNECTOR_HUB_URL"], {"X-Posterra-Internal-Token": os.environ["POSTERRA_INTERNAL_TOKEN"]}
           tools = httpx.get(f"{hub}/internal/connectors/tools", headers=h, timeout=30).json()
           print([c["id"] for c in tools])
           r = httpx.post(f"{hub}/internal/connectors/servicenow-demo/run", headers=h, timeout=60,
@@ -181,16 +183,16 @@ jobs:
           r.raise_for_status(); print(r.json()["result"]["result"][0]["number"])
           '
           # MCP clients need a Posterra sign-in.
-          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://connectors.loom.localtest.me/mcp)
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://connectors.posterra.localtest.me/mcp)
           echo "mcp -> $code"; [ "$code" = "401" ]
       - name: Studio reaches only Posterra's own services
         run: |
           # The step above shows Studio still reaches the Connector Hub. Here,
           # Prometheus (another service in the release), the Kubernetes API and
           # an outside address must not answer.
-          kubectl -n loom exec deploy/loom-langflow -c langflow -- python -c '
+          kubectl -n posterra exec deploy/posterra-langflow -c langflow -- python -c '
           import httpx
-          for url in ["http://loom-prometheus:9090/-/ready", "https://kubernetes.default.svc/version", "https://1.1.1.1/"]:
+          for url in ["http://posterra-prometheus:9090/-/ready", "https://kubernetes.default.svc/version", "https://1.1.1.1/"]:
               try:
                   httpx.get(url, timeout=5, verify=False)
               except httpx.TransportError as e:
@@ -199,24 +201,24 @@ jobs:
                   raise SystemExit(f"Studio reached {url}")
           '
       - name: helm test (sign-in, builder, gateway, model call)
-        run: helm test loom -n loom --timeout 15m
+        run: helm test posterra -n posterra --timeout 15m
       - name: Telemetry reaches the collector and Prometheus
         run: |
-          kubectl -n loom rollout status deploy/loom-otel-collector --timeout=120s
+          kubectl -n posterra rollout status deploy/posterra-otel-collector --timeout=120s
           # The model call in helm test above must show up as a gateway span
           # (span metrics flush every 30s, then the batch and Prometheus).
           q='count%20by%20(service_name,span_name,litellm_model_group)(traces_span_metrics_calls_total)'
           for i in $(seq 1 24); do
-            out=$(kubectl -n loom exec statefulset/loom-prometheus -- wget -qO- "http://localhost:9090/api/v1/query?query=$q" || true)
+            out=$(kubectl -n posterra exec statefulset/posterra-prometheus -- wget -qO- "http://localhost:9090/api/v1/query?query=$q" || true)
             # Wait for the model call's own span, not just any gateway span:
             # the gateway's startup spans arrive long before it.
-            echo "$out" | grep -q '"span_name":"litellm_request"' && echo "$out" | grep -q '"loom-platform-api"' && break
+            echo "$out" | grep -q '"span_name":"litellm_request"' && echo "$out" | grep -q '"posterra-platform-api"' && break
             sleep 10
           done
-          echo "$out" | grep -q '"loom-platform-api"' || { echo "no Platform API spans in Prometheus"; exit 1; }
+          echo "$out" | grep -q '"posterra-platform-api"' || { echo "no Platform API spans in Prometheus"; exit 1; }
           echo "$out" | grep -q '"span_name":"litellm_request"' || { echo "no gateway litellm_request spans in Prometheus"; exit 1; }
           echo "$out" | grep -q '"litellm_model_group":"agent-fast"' || { echo "gateway spans have no alias (litellm.model_group)"; exit 1; }
       - name: Diagnostics
         if: failure()
         run: |
-          kubectl -n loom get pods -o 'custom-columns=NAME:.metadata.name,PHASE:.status.phase,READY:.status.containerStatuses[*].ready,RESTARTS:.status.containerStatuses[*].restartCount'
+          kubectl -n posterra get pods -o 'custom-columns=NAME:.metadata.name,PHASE:.status.phase,READY:.status.containerStatuses[*].ready,RESTARTS:.status.containerStatuses[*].restartCount'

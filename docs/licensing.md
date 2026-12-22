@@ -30,7 +30,7 @@ Checked on 2026-12-01 against each upstream repository's licence file and, for P
 | Component | Licence | Notes for Posterra |
 |---|---|---|
 | Langflow (Studio) | MIT | Posterra themes it with CSS, JS and components, without a source fork (ADR-0006) |
-| LiteLLM (gateway) | MIT, except `litellm/enterprise/` (commercial) | Posterra sets no `LITELLM_LICENSE` (see `templates/litellm.yaml`) and never uses the enterprise directory. Posterra's callbacks (`loom_policy.py`, `loom_prompt_record.py`) are Posterra's own code. |
+| LiteLLM (gateway) | MIT, except `litellm/enterprise/` (commercial) | Posterra sets no `LITELLM_LICENSE` (see `templates/litellm.yaml`) and never uses the enterprise directory. Posterra's callbacks (`posterra_policy.py`, `posterra_prompt_record.py`) are Posterra's own code. |
 | Langfuse (traces) | MIT, except the `ee/` directories (commercial) | No Langfuse licence key is set. EE-only Langfuse features stay off. |
 | Keycloak | Apache-2.0 | |
 | Open Policy Agent | Apache-2.0 | `openpolicyagent/opa` sidecar |
@@ -74,7 +74,7 @@ To keep the option of dual licensing (Apache core plus commercial `ee/`), Poster
 
 ## Name
 
-The product was called **Loom** until 2026-12-01. Atlassian sells a well-known software product of that name with a registered trademark in the same software classes, so the product was renamed **Posterra** before any marketing ([ADR-0021](adr/0021-rename-to-posterra.md)). Internal identifiers (the `loom` Helm chart, namespace, Python package and Keycloak realm) keep the old codename. Customers don't see them, and renaming them would mean reinstalling.
+The product was called **Posterra** until 2026-12-01. Atlassian sells a well-known software product of that name with a registered trademark in the same software classes, so the product was renamed **Posterra** before any marketing ([ADR-0021](adr/0021-rename-to-posterra.md)). Internal identifiers (the `posterra` Helm chart, namespace, Python package and Keycloak realm) keep the old codename. Customers don't see them, and renaming them would mean reinstalling.
 
 A first-pass check on 2026-12-01 found no software product, company, npm or PyPI package, or VS Code extension called Posterra. Two small GitHub projects have similar names: Posterrama (a self-hosted media poster display) and a personal repository called posterra. posterra.com and posterra.ai are registered by others, and posterra.io and posterra.app looked unregistered. **Before selling:** have a trademark attorney run a clearance search (USPTO classes 9 and 42, plus the EU and UK), file the mark, and secure the domains, the GitHub organisation and the VS Code Marketplace publisher name.
 

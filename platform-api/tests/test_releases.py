@@ -9,9 +9,9 @@ import httpx
 import jwt
 import pytest
 
-from loom_platform import __version__, db, releases
-from loom_platform.config import Settings, get_settings
-from loom_platform.main import create_app
+from posterra_platform import __version__, db, releases
+from posterra_platform.config import Settings, get_settings
+from posterra_platform.main import create_app
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -70,11 +70,11 @@ def test_changelog_is_valid_and_newest_first():
 def test_versions_match_latest_release():
     """Bump every one of these together when cutting a release (docs/runbooks/releasing.md)."""
     latest = next(r.version for r in releases.parse((ROOT / "CHANGELOG.md").read_text()) if r.version != "Unreleased")
-    chart = (ROOT / "deploy/helm/loom/Chart.yaml").read_text()
-    values = (ROOT / "deploy/helm/loom/values.yaml").read_text()
+    chart = (ROOT / "deploy/helm/posterra/Chart.yaml").read_text()
+    values = (ROOT / "deploy/helm/posterra/values.yaml").read_text()
     platform_tag = re.search(r"repository: \S*/platform-api\n\s+tag: \"([^\"]+)\"", values)
     found = {
-        "loom_platform.__version__": __version__,
+        "posterra_platform.__version__": __version__,
         "platform-api/pyproject.toml": tomllib.loads((ROOT / "platform-api/pyproject.toml").read_text())["project"][
             "version"
         ],
@@ -107,7 +107,7 @@ async def client(tmp_path):
 
 async def test_releases_api(client):
     assert (await client.get("/api/releases")).status_code == 401
-    tok = jwt.encode({"sub": "ann", "preferred_username": "ann", "roles": ["loom-builder"]}, "x", algorithm="HS256")
+    tok = jwt.encode({"sub": "ann", "preferred_username": "ann", "roles": ["posterra-builder"]}, "x", algorithm="HS256")
     r = await client.get("/api/releases", headers={"Authorization": f"Bearer {tok}"})
     assert r.status_code == 200
     body = r.json()

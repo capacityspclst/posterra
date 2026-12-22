@@ -20,10 +20,10 @@ def test_users_changes_role_and_workspace_access():
     username = f"functional-user-{uuid4().hex[:8]}"
     workspace = f"{username}-team"
     workspace_path = f"/api/workspaces/{workspace}"
-    admin_name = os.environ.get("POSTERRA_TEST_USER", "loom-admin")
+    admin_name = os.environ.get("POSTERRA_TEST_USER", "posterra-admin")
     password = f"Ft!3{secrets.token_urlsafe(24)}"
     template = (
-        Path(__file__).resolve().parents[2] / "deploy/helm/loom/flows/email-triage.json"
+        Path(__file__).resolve().parents[2] / "deploy/helm/posterra/flows/email-triage.json"
     )
     graph = json.loads(template.read_text(encoding="utf-8"))
     graph.update(

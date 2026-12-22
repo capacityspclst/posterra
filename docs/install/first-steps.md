@@ -1,12 +1,12 @@
 # Getting started with Posterra
 
-You have Posterra running and the `loom-admin` password. This page takes you from an empty install to a published agent, in order. Allow about 30 minutes.
+You have Posterra running and the `posterra-admin` password. This page takes you from an empty install to a published agent, in order. Allow about 30 minutes.
 
-In the examples, `<domain>` is your base domain: `loom.localtest.me` on a laptop.
+In the examples, `<domain>` is your base domain: `posterra.localtest.me` on a laptop.
 
 ## 1. Sign in and look around
 
-1. Open the console URL printed by the installer and sign in as `loom-admin`. Use the password you chose during setup. On a local development install, the URL is `http://console.<domain>`.
+1. Open the console URL printed by the installer and sign in as `posterra-admin`. Use the password you chose during setup. On a local development install, the URL is `http://console.<domain>`.
 2. You land on **Home**: spend, compliance coverage, agents needing attention and platform health on one screen. A fresh install has little data, so most charts are empty until people use it.
 3. At the top of Home, **Get Posterra ready for your organisation** lists the setup steps on this page. Each one ticks itself off when it's done, so you can follow it instead of this page. Skip any that don't apply; bring the list back from the account menu with **Setup checklist**.
    To see what Posterra looks like when it's in use, choose **Show demo data** in the account menu. Every page fills with a sample organisation, in your browser only: nothing is written to this install, and other admins still see the real data. **Leave demo** on the banner returns to it.
@@ -58,7 +58,7 @@ Details for every provider: [Cloud providers and keys](../runbooks/cloud-provide
 4. Select **Submit for review** if approval is required. Follow the decision in **My workspace → My agents**, then reopen the approved draft. Select **Publish agent** and confirm. The dialog shows the endpoint, the API key (shown once), a curl example and embed code. See [Approvals](../approvals.md).
 5. Run the curl example. You get the same answer as in the Playground.
 
-Back in the console as `loom-admin`, the agent now appears in **Governance → Agents** with its owner and risk score, and its key appears in **Gateway → Keys and budgets**, where you can set a budget.
+Back in the console as `posterra-admin`, the agent now appears in **Governance → Agents** with its owner and risk score, and its key appears in **Gateway → Keys and budgets**, where you can set a budget.
 
 ### Bot templates with observability
 

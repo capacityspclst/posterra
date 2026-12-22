@@ -10,8 +10,8 @@ A platform admin opens **Approvals** in the console and clicks **Turn on**. The 
 platform:
   approvals:
     required: true        # starting value; admins change it on the Approvals page
-    role: loom-reviewer   # realm role that can approve
-    group: loom-reviewers # Keycloak group that gets console access for reviews
+    role: posterra-reviewer   # realm role that can approve
+    group: posterra-reviewers # Keycloak group that gets console access for reviews
 ```
 
 ## Who does what
@@ -19,7 +19,7 @@ platform:
 | Person | What they do |
 |---|---|
 | Builder | Clicks **Submit for review** in Studio. **My workspace → My agents** shows the status, reviewer note, and a link to the draft. If they edit the draft while waiting, **Resubmit for review** updates what the reviewer sees |
-| Reviewer (`loom-reviewers` group) | Opens the console, where they see **Approvals** and can switch to **My workspace**. They read what the agent is for, the components it's built from, and the models and budget publishing would give it, then **Approve** or **Don't approve** with a note |
+| Reviewer (`posterra-reviewers` group) | Opens the console, where they see **Approvals** and can switch to **My workspace**. They read what the agent is for, the components it's built from, and the models and budget publishing would give it, then **Approve** or **Don't approve** with a note |
 | Platform admin | Can review too, and publishes their own agents without review. Turns approval on or off |
 
 Rules Posterra enforces:

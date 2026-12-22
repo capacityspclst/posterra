@@ -1,0 +1,17 @@
+# The old install, after the installer: a small model in the cluster, so the test can
+# make gateway calls and run agents before and after the move. Both aliases the
+# templates use point at it.
+models:
+  ollama:
+    mode: cluster
+    cluster:
+      pull: [qwen2.5:0.5b]
+      persistence:
+        size: 5Gi
+      resources:
+        requests: { cpu: 250m, memory: 512Mi }
+        limits: { memory: 3Gi }
+  aliases:
+    - { name: agent-default, provider: ollama, type: chat, model: "qwen2.5:0.5b" }
+    - { name: agent-fast, provider: ollama, type: chat, model: "qwen2.5:0.5b" }
+  fallbacks: []

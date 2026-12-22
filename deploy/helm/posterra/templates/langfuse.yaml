@@ -1,0 +1,423 @@
+{{- /*
+Langfuse, the traces UI: ClickHouse, optional S3-compatible storage (SeaweedFS),
+the web app and its worker, and a job that frees disk from log tables older
+installs kept.
+*/}}
+{{- if .Values.langfuse.enabled }}
+{{- $lf := .Values.langfuse }}
+{{- $web := include "posterra.name" (dict "root" . "component" "langfuse-web") }}
+{{- $worker := include "posterra.name" (dict "root" . "component" "langfuse-worker") }}
+{{- $ch := include "posterra.name" (dict "root" . "component" "clickhouse") }}
+{{- $s3 := include "posterra.name" (dict "root" . "component" "s3") }}
+{{- $s3Endpoint := ternary (printf "http://%s:8333" $s3) $lf.s3.external.endpoint $lf.s3.enabled }}
+{{- /* ------------------------------ ClickHouse ------------------------------ */}}
+{{- /*
+ClickHouse holds Langfuse's traces. Left to its defaults it also keeps its own
+profiling and server logs as tables with no expiry (trace_log, text_log,
+metric_log, ...): tens of GiB a day and several busy cores merging them, on an
+install nobody is using. Posterra keeps only the query and part logs, with an
+expiry (query_log keeps the image's 30 days), and logs warnings to a capped file.
+*/}}
+{{- $chLogs := list "trace_log" "text_log" "metric_log" "asynchronous_metric_log" "query_metric_log" "processors_profile_log" "opentelemetry_span_log" "query_thread_log" "query_views_log" "asynchronous_insert_log" "blob_storage_log" "iceberg_metadata_log" "error_log" "latency_log" }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $ch }}-config
+  labels:
+    {{- include "posterra.labels" (dict "root" . "component" "clickhouse") | nindent 4 }}
+data:
+  posterra.xml: |
+    {{- include "posterra.clickhouseConfig" $chLogs | nindent 4 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $ch }}
+  labels:
+    {{- include "posterra.labels" (dict "root" . "component" "clickhouse") | nindent 4 }}
+spec:
+  selector:
+    {{- include "posterra.selectorLabels" (dict "root" . "component" "clickhouse") | nindent 4 }}
+  ports:
+    - { name: http, port: 8123, targetPort: http }
+    - { name: native, port: 9000, targetPort: native }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $ch }}
+  labels:
+    {{- include "posterra.labels" (dict "root" . "component" "clickhouse") | nindent 4 }}
+spec:
+  serviceName: {{ $ch }}
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "posterra.selectorLabels" (dict "root" . "component" "clickhouse") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "posterra.selectorLabels" (dict "root" . "component" "clickhouse") | nindent 8 }}
+      annotations:
+        checksum/config: {{ include "posterra.clickhouseConfig" $chLogs | sha256sum }}
+    spec:
+      {{- include "posterra.podSecurity" . | nindent 6 }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+        runAsUser: 101
+        runAsGroup: 101
+        fsGroup: 101
+        runAsNonRoot: true
+      containers:
+        - name: clickhouse
+          image: {{ include "posterra.image" $lf.clickhouse.image }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          env:
+            - name: CLICKHOUSE_USER
+              value: langfuse
+            {{- include "posterra.secretEnv" (dict "root" . "name" "CLICKHOUSE_PASSWORD" "key" "clickhouse-password") | nindent 12 }}
+            - name: CLICKHOUSE_DB
+              value: default
+          ports:
+            - { name: http, containerPort: 8123 }
+            - { name: native, containerPort: 9000 }
+          readinessProbe:
+            httpGet: { path: /ping, port: http }
+            periodSeconds: 10
+          resources:
+            {{- toYaml $lf.clickhouse.resources | nindent 12 }}
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/clickhouse }
+            - { name: logs, mountPath: /var/log/clickhouse-server }
+            - { name: config, mountPath: /etc/clickhouse-server/config.d/posterra.xml, subPath: posterra.xml, readOnly: true }
+      volumes:
+        - name: logs
+          emptyDir: {}
+        - name: config
+          configMap:
+            name: {{ $ch }}-config
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- include "posterra.storageClass" . | nindent 8 }}
+        resources:
+          requests:
+            storage: {{ $lf.clickhouse.persistence.size }}
+{{- if $lf.s3.enabled }}
+{{- /* -------------------- SeaweedFS (S3-compatible storage) -------------------- */}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $s3 }}
+  labels:
+    {{- include "posterra.labels" (dict "root" . "component" "s3") | nindent 4 }}
+spec:
+  selector:
+    {{- include "posterra.selectorLabels" (dict "root" . "component" "s3") | nindent 4 }}
+  ports:
+    - { name: s3, port: 8333, targetPort: s3 }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $s3 }}
+  labels:
+    {{- include "posterra.labels" (dict "root" . "component" "s3") | nindent 4 }}
+spec:
+  serviceName: {{ $s3 }}
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "posterra.selectorLabels" (dict "root" . "component" "s3") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "posterra.selectorLabels" (dict "root" . "component" "s3") | nindent 8 }}
+    spec:
+      {{- include "posterra.podSecurity" . | nindent 6 }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+        # The image's entrypoint chowns /data and drops to uid 1000 with su-exec
+        # when started as root, which fails without capabilities. Start as 1000.
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      containers:
+        - name: seaweedfs
+          image: {{ include "posterra.image" $lf.s3.image }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          args:
+            - server
+            - -dir=/data
+            - -ip.bind=0.0.0.0
+            - -volume.max=0
+            - -master.volumeSizeLimitMB=1024
+            - -s3
+            - -s3.port=8333
+            - -s3.config=/etc/seaweedfs/s3-config.json
+          ports:
+            - { name: s3, containerPort: 8333 }
+          readinessProbe:
+            tcpSocket: { port: s3 }
+            periodSeconds: 10
+          resources:
+            {{- toYaml $lf.s3.resources | nindent 12 }}
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - name: config
+              mountPath: /etc/seaweedfs/s3-config.json
+              subPath: s3-config.json
+              readOnly: true
+      volumes:
+        - name: config
+          secret:
+            secretName: {{ include "posterra.secretName" . }}
+            items:
+              - { key: s3-config.json, path: s3-config.json }
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- include "posterra.storageClass" . | nindent 8 }}
+        resources:
+          requests:
+            storage: {{ $lf.s3.persistence.size }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $s3 }}-create-bucket
+  labels:
+    {{- include "posterra.labels" (dict "root" . "component" "s3-setup") | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 10
+  ttlSecondsAfterFinished: 600
+  template:
+    spec:
+      restartPolicy: OnFailure
+      {{- include "posterra.podSecurity" . | nindent 6 }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: create-bucket
+          image: {{ include "posterra.image" .Values.tools.awsCliImage }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          command: ["sh", "-ec"]
+          args:
+            - |
+              export AWS_DEFAULT_REGION={{ $lf.s3.region }}
+              until aws --endpoint-url {{ $s3Endpoint }} s3api list-buckets >/dev/null 2>&1; do echo "waiting for s3"; sleep 5; done
+              aws --endpoint-url {{ $s3Endpoint }} s3api head-bucket --bucket {{ $lf.s3.bucket }} 2>/dev/null \
+                || aws --endpoint-url {{ $s3Endpoint }} s3api create-bucket --bucket {{ $lf.s3.bucket }}
+          env:
+            - name: HOME
+              value: /tmp
+            {{- include "posterra.secretEnv" (dict "root" . "name" "AWS_ACCESS_KEY_ID" "key" "s3-access-key") | nindent 12 }}
+            {{- include "posterra.secretEnv" (dict "root" . "name" "AWS_SECRET_ACCESS_KEY" "key" "s3-secret-key") | nindent 12 }}
+          resources:
+            requests: { cpu: 10m, memory: 64Mi }
+            limits: { memory: 256Mi }
+{{- end }}
+---
+{{- /* Installs from before 0.7.1 still hold the log tables ClickHouse no longer writes: free that disk. */}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $ch }}-drop-old-logs
+  labels:
+    {{- include "posterra.labels" (dict "root" . "component" "clickhouse") | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-upgrade
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 3
+  ttlSecondsAfterFinished: 600
+  template:
+    spec:
+      restartPolicy: OnFailure
+      {{- include "posterra.podSecurity" . | nindent 6 }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+      containers:
+        - name: drop-old-logs
+          image: {{ include "posterra.image" $lf.clickhouse.image }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          command: ["sh", "-ec"]
+          args:
+            - |
+              # max_table_size_to_drop=0: ClickHouse refuses to drop a table over 50 GB unless told to.
+              ch() { clickhouse-client --host {{ $ch }} --user langfuse --password "$CLICKHOUSE_PASSWORD" --max_table_size_to_drop 0 "$@"; }
+              for i in $(seq 1 60); do ch -q "SELECT 1" >/dev/null 2>&1 && break; echo "waiting for ClickHouse"; sleep 5; done
+              ch -q "SELECT name, formatReadableSize(total_bytes) FROM system.tables WHERE database = 'system' AND name IN ({{ range $i, $t := $chLogs }}{{ if $i }}, {{ end }}'{{ $t }}'{{ end }}) FORMAT PrettyCompactNoEscapes"
+              {{- range $chLogs }}
+              ch -q "DROP TABLE IF EXISTS system.{{ . }} SYNC"
+              {{- end }}
+              # part_log gained an expiry: ClickHouse keeps the old table as part_log_0.
+              ch -q "DROP TABLE IF EXISTS system.part_log_0 SYNC"
+          env:
+            - name: HOME
+              value: /tmp
+            {{- include "posterra.secretEnv" (dict "root" . "name" "CLICKHOUSE_PASSWORD" "key" "clickhouse-password") | nindent 12 }}
+          resources:
+            requests: { cpu: 10m, memory: 64Mi }
+            limits: { memory: 512Mi }
+{{- /* ------------------------------ Langfuse web ------------------------------ */}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $web }}
+  labels:
+    {{- include "posterra.labels" (dict "root" . "component" "langfuse-web") | nindent 4 }}
+spec:
+  selector:
+    {{- include "posterra.selectorLabels" (dict "root" . "component" "langfuse-web") | nindent 4 }}
+  ports:
+    - { name: http, port: 3000, targetPort: http }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $web }}
+  labels:
+    {{- include "posterra.labels" (dict "root" . "component" "langfuse-web") | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "posterra.selectorLabels" (dict "root" . "component" "langfuse-web") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "posterra.selectorLabels" (dict "root" . "component" "langfuse-web") | nindent 8 }}
+    spec:
+      {{- include "posterra.podSecurity" . | nindent 6 }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: langfuse-web
+          image: {{ include "posterra.image" $lf.image }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          env:
+            {{- include "posterra.langfuseEnv" (dict "root" . "ch" $ch "s3Endpoint" $s3Endpoint) | nindent 12 }}
+            - name: HOSTNAME
+              value: 0.0.0.0
+            {{- include "posterra.secretEnv" (dict "root" . "name" "NEXTAUTH_SECRET" "key" "langfuse-nextauth-secret") | nindent 12 }}
+            # Headless initialization: org, project, API keys and a break-glass admin.
+            - name: LANGFUSE_INIT_ORG_ID
+              value: {{ $lf.org.id | quote }}
+            - name: LANGFUSE_INIT_ORG_NAME
+              value: {{ $lf.org.name | quote }}
+            - name: LANGFUSE_INIT_PROJECT_ID
+              value: {{ $lf.project.id | quote }}
+            - name: LANGFUSE_INIT_PROJECT_NAME
+              value: {{ $lf.project.name | quote }}
+            {{- include "posterra.secretEnv" (dict "root" . "name" "LANGFUSE_INIT_PROJECT_PUBLIC_KEY" "key" "langfuse-public-key") | nindent 12 }}
+            {{- include "posterra.secretEnv" (dict "root" . "name" "LANGFUSE_INIT_PROJECT_SECRET_KEY" "key" "langfuse-secret-key") | nindent 12 }}
+            - name: LANGFUSE_INIT_USER_EMAIL
+              value: {{ $lf.initUserEmail | quote }}
+            - name: LANGFUSE_INIT_USER_NAME
+              value: Posterra admin
+            {{- include "posterra.secretEnv" (dict "root" . "name" "LANGFUSE_INIT_USER_PASSWORD" "key" "langfuse-admin-password") | nindent 12 }}
+            # Everyone else signs in with Keycloak and joins the org automatically.
+            - name: AUTH_DISABLE_SIGNUP
+              value: "true"
+            - name: LANGFUSE_DEFAULT_ORG_ID
+              value: {{ $lf.org.id | quote }}
+            - name: LANGFUSE_DEFAULT_ORG_ROLE
+              value: {{ $lf.defaultRole | quote }}
+            - name: LANGFUSE_DEFAULT_PROJECT_ID
+              value: {{ $lf.project.id | quote }}
+            - name: LANGFUSE_DEFAULT_PROJECT_ROLE
+              value: {{ $lf.defaultRole | quote }}
+            {{- if .Values.keycloak.enabled }}
+            - name: AUTH_KEYCLOAK_CLIENT_ID
+              value: posterra-langfuse
+            {{- include "posterra.secretEnv" (dict "root" . "name" "AUTH_KEYCLOAK_CLIENT_SECRET" "key" "langfuse-oidc-client-secret") | nindent 12 }}
+            - name: AUTH_KEYCLOAK_ISSUER
+              value: {{ include "posterra.issuerUrl" . | quote }}
+            - name: AUTH_KEYCLOAK_ALLOW_ACCOUNT_LINKING
+              value: "true"
+            {{- end }}
+            {{- if .Values.global.tls.caSecret }}
+            - name: NODE_EXTRA_CA_CERTS
+              value: /etc/posterra-ca/ca.crt
+            {{- end }}
+          ports:
+            - { name: http, containerPort: 3000 }
+          startupProbe:
+            httpGet: { path: /api/public/health, port: http }
+            periodSeconds: 5
+            failureThreshold: 120
+          readinessProbe:
+            httpGet: { path: /api/public/ready, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /api/public/health, port: http }
+            periodSeconds: 30
+            timeoutSeconds: 5
+          resources:
+            {{- toYaml $lf.resources | nindent 12 }}
+          {{- with include "posterra.caMount" . }}
+          volumeMounts:
+            {{- . | nindent 12 }}
+          {{- end }}
+      {{- with include "posterra.caVolume" . }}
+      volumes:
+        {{- . | nindent 8 }}
+      {{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $worker }}
+  labels:
+    {{- include "posterra.labels" (dict "root" . "component" "langfuse-worker") | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "posterra.selectorLabels" (dict "root" . "component" "langfuse-worker") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "posterra.selectorLabels" (dict "root" . "component" "langfuse-worker") | nindent 8 }}
+    spec:
+      {{- include "posterra.podSecurity" . | nindent 6 }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: langfuse-worker
+          image: {{ include "posterra.image" $lf.workerImage }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          env:
+            {{- include "posterra.langfuseEnv" (dict "root" . "ch" $ch "s3Endpoint" $s3Endpoint) | nindent 12 }}
+          ports:
+            - { name: http, containerPort: 3030 }
+          readinessProbe:
+            httpGet: { path: /api/health, port: http }
+            periodSeconds: 10
+          resources:
+            {{- toYaml $lf.worker.resources | nindent 12 }}
+---
+{{ include "posterra.ingress" (dict "root" . "name" "traces" "service" $web "port" 3000) }}
+{{- end }}

@@ -25,7 +25,7 @@ def test_executive_report(tmp_path):
         browser = playwright.chromium.launch(executable_path=os.environ.get("POSTERRA_TEST_CHROME"))
         page = browser.new_page(base_url=os.environ["POSTERRA_TEST_URL"], locale="en-US", timezone_id="UTC")
         page.goto("/report")
-        page.locator("#username").fill(os.environ.get("POSTERRA_TEST_USER", "loom-admin"))
+        page.locator("#username").fill(os.environ.get("POSTERRA_TEST_USER", "posterra-admin"))
         page.locator("#password").fill(os.environ["POSTERRA_TEST_PASSWORD"])
         page.locator("#kc-login").click()
 
@@ -62,7 +62,7 @@ def test_executive_report(tmp_path):
         expect(selector).to_have_value(last_full_month)
         reconcile(last_full_month)
 
-        share = live_data("/api/usage?days=30")["totals"]["share_through_loom"]
+        share = live_data("/api/usage?days=30")["totals"]["share_through_posterra"]
         governed = share["by_cost"] if share["by_cost"] is not None else share["by_tokens"]
         expect(kpi("Governed by Posterra")).to_have_text("–" if governed is None else f"{int(governed * 100 + 0.5)}%")
         savings = live_data("/api/finops/suggestions")["totals"]["monthly_saving_usd"]

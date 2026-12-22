@@ -8,6 +8,16 @@ The Posterra Admin Console shows this history on its **Releases** page, and the 
 
 ## Unreleased
 
+### Changed
+
+- **Posterra everywhere: no trace of the old name `loom`** ([ADR-0025](docs/adr/0025-easy-start-and-posterra-everywhere.md)). The namespace and Helm release, the chart (`oci://ghcr.io/capacityspclst/posterra/charts/posterra`), the image's Python package, settings (`POSTERRA_*`), the sign-in realm, its clients, roles and groups (`posterra-builders`, `posterra-platform-admins`...), the admin account (`posterra-admin`), metrics, alerts and every page and document now say Posterra. New ingest tokens start with `posterra_ingest_`; tokens already issued keep working, and the secret detector still recognises both.
+
+### Upgrade notes
+
+- **An install from 0.7.2 or earlier moves once with `scripts/migrate-to-posterra/migrate.py`,** not with `helm upgrade`. It runs on the same cluster in minutes and keeps every user, password, key, agent, flow and record; `undo` restores the old install until you run `finish`. See [Upgrading from 0.7 or earlier](docs/install/upgrade-and-remove.md#upgrading-from-07-or-earlier-the-old-loom-names).
+- **`loom-admin` is now `posterra-admin`,** with the same password. Everyone signs in once more after the move.
+- **Releases up to 0.7.2 stay where they were published,** including the chart at `…/charts/loom`.
+
 ## 0.7.2 - 2026-12-17 · Tested on a real install, and the fixes it found
 
 Every browser test ran against a real install again, and the five problems they and a same-day check turned up are fixed: an alert count that included cleared alerts, pages that could stick on "Loading", a model test that failed on slow models, a report that printed its decisions last, and adding a platform admin from the console. There's also a guide to My workspace, and comments throughout the code.

@@ -19,13 +19,13 @@
 # Environment:
 #   PROFILE         personal | dgx-spark | dgx-spark-shared (default: auto)
 #   CLUSTER_TYPE    k3d | k3s (default: k3s for dgx-spark, k3d otherwise)
-#   CLUSTER_NAME    k3d cluster name (default: loom)
-#   NAMESPACE       Kubernetes namespace (default: loom)
-#   LOOM_DATA_DIR   host folder for persistent volumes (default: ~/.loom/storage)
+#   CLUSTER_NAME    k3d cluster name (default: posterra)
+#   NAMESPACE       Kubernetes namespace (default: posterra)
+#   POSTERRA_DATA_DIR   host folder for persistent volumes (default: ~/.posterra/storage)
 #   PULL_MODELS     1 to pull missing Ollama models on the host (default: 1)
 #   EXTRA_VALUES    extra values file(s), space separated
 #   HELM_TIMEOUT    helm --timeout (default: 20m, 60m for dgx-spark)
-#   LOOM_BASE_DOMAIN  public base domain (default: the one the release already uses, else loom.localtest.me).
+#   POSTERRA_BASE_DOMAIN  public base domain (default: the one the release already uses, else posterra.localtest.me).
 #                   For access from other machines use <ip-with-dashes>.sslip.io.
 #   K3D_HTTP_BIND   host address for Traefik's port 80 (personal default: 127.0.0.1).
 #                   Set it to a Tailscale or LAN IP to limit who can reach Posterra.
@@ -37,11 +37,11 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-CHART="$ROOT/deploy/helm/loom"
-CLUSTER_NAME="${CLUSTER_NAME:-loom}"
-NAMESPACE="${NAMESPACE:-loom}"
-RELEASE="${RELEASE:-loom}"
-LOOM_DATA_DIR="${LOOM_DATA_DIR:-$HOME/.loom/storage}"
+CHART="$ROOT/deploy/helm/posterra"
+CLUSTER_NAME="${CLUSTER_NAME:-posterra}"
+NAMESPACE="${NAMESPACE:-posterra}"
+RELEASE="${RELEASE:-posterra}"
+POSTERRA_DATA_DIR="${POSTERRA_DATA_DIR:-$HOME/.posterra/storage}"
 PULL_MODELS="${PULL_MODELS:-1}"
 OLLAMA_LOCAL="${OLLAMA_LOCAL:-http://127.0.0.1:11434}"
 
@@ -70,7 +70,7 @@ case "$PROFILE" in
 esac
 USER_VALUES=()
 for f in ${EXTRA_VALUES:-}; do USER_VALUES+=(-f "$f"); done
-[[ -n "${LOOM_BASE_DOMAIN:-}" ]] && USER_VALUES+=(--set "global.baseDomain=$LOOM_BASE_DOMAIN")
+[[ -n "${POSTERRA_BASE_DOMAIN:-}" ]] && USER_VALUES+=(--set "global.baseDomain=$POSTERRA_BASE_DOMAIN")
 bold "Profile: $PROFILE on $CLUSTER_TYPE ($(uname -s) $(uname -m))"
 
 # ---------------------------------------------------------------- prerequisites
@@ -126,14 +126,14 @@ fi
 if [[ "$CLUSTER_TYPE" == "k3s" ]]; then
   bold "Cluster: k3s with NVIDIA GPU scheduling"
   "$ROOT/deploy/local/k3s-gpu.sh"
-  export KUBECONFIG="${KUBECONFIG_OUT:-$HOME/.kube/loom-k3s.yaml}"
+  export KUBECONFIG="${KUBECONFIG_OUT:-$HOME/.kube/posterra-k3s.yaml}"
 else
   bold "Cluster: k3d '$CLUSTER_NAME'"
   if k3d cluster list "$CLUSTER_NAME" >/dev/null 2>&1; then
     info "exists, starting it if stopped"
     k3d cluster start "$CLUSTER_NAME" >/dev/null 2>&1 || true
   else
-    mkdir -p "$LOOM_DATA_DIR"
+    mkdir -p "$POSTERRA_DATA_DIR"
     k3d_config="$(mktemp)"
     if [[ "$PROFILE" == personal ]]; then
       K3D_HTTP_BIND="${K3D_HTTP_BIND:-127.0.0.1}"
@@ -146,7 +146,7 @@ else
     fi
     k3d cluster create "$CLUSTER_NAME" --config "$k3d_config" \
       ${K3D_NETWORK:+--network "$K3D_NETWORK"} \
-      --volume "$LOOM_DATA_DIR:/var/lib/rancher/k3s/storage@server:0"
+      --volume "$POSTERRA_DATA_DIR:/var/lib/rancher/k3s/storage@server:0"
     rm -f "$k3d_config"
   fi
   kubectl config use-context "k3d-$CLUSTER_NAME" >/dev/null
@@ -155,7 +155,7 @@ kubectl wait --for=condition=Ready node --all --timeout=180s >/dev/null
 
 # On an upgrade, keep the base domain the release already uses (for example
 # one set by an earlier EXTRA_VALUES file), so re-running this script never
-# moves Posterra back to the default address. EXTRA_VALUES and LOOM_BASE_DOMAIN
+# moves Posterra back to the default address. EXTRA_VALUES and POSTERRA_BASE_DOMAIN
 # still win because they come after it.
 if helm status "$RELEASE" -n "$NAMESPACE" >/dev/null 2>&1; then
   prev_domain="$(helm get values "$RELEASE" -n "$NAMESPACE" -a -o yaml 2>/dev/null \
@@ -173,9 +173,9 @@ VALUES+=("${USER_VALUES[@]}")
 # In-cluster DNS: *.<baseDomain> -> Traefik, so pods can use the public URLs.
 BASE_DOMAIN="$(helm template "$RELEASE" "$CHART" --kube-version 1.33.0 "${VALUES[@]}" \
   --show-only templates/keycloak.yaml 2>/dev/null | sed -n 's#^ *- host: "auth\.\(.*\)"$#\1#p' | head -1)"
-BASE_DOMAIN="${BASE_DOMAIN:-loom.localtest.me}"
+BASE_DOMAIN="${BASE_DOMAIN:-posterra.localtest.me}"
 DOMAIN_REGEX="${BASE_DOMAIN//./\\\\.}"
-sed "s#\${LOOM_BASE_DOMAIN_REGEX}#$DOMAIN_REGEX#" "$ROOT/deploy/local/coredns-custom.yaml" | kubectl apply -f - >/dev/null
+sed "s#\${POSTERRA_BASE_DOMAIN_REGEX}#$DOMAIN_REGEX#" "$ROOT/deploy/local/coredns-custom.yaml" | kubectl apply -f - >/dev/null
 kubectl -n kube-system rollout restart deployment coredns >/dev/null
 kubectl -n kube-system rollout status deployment coredns --timeout=120s >/dev/null
 info "DNS: *.$BASE_DOMAIN -> Traefik inside the cluster"
@@ -202,14 +202,14 @@ fi
 
 # ---------------------------------------------------------------- install
 bold "Installing Posterra (helm, timeout $HELM_TIMEOUT)"
-[[ "$PROFILE" == "dgx-spark" ]] && info "First install downloads the vLLM and Ollama models; follow with: kubectl -n $NAMESPACE logs -f deploy/loom-vllm"
+[[ "$PROFILE" == "dgx-spark" ]] && info "First install downloads the vLLM and Ollama models; follow with: kubectl -n $NAMESPACE logs -f deploy/posterra-vllm"
 helm upgrade --install "$RELEASE" "$CHART" -n "$NAMESPACE" --create-namespace \
   "${VALUES[@]}" --wait --timeout "$HELM_TIMEOUT"
 
 # ---------------------------------------------------------------- model reachability
 if [[ "$OLLAMA_MODE" != "0" ]]; then
   bold "Checking that the cluster can reach Ollama on the host"
-  if kubectl -n "$NAMESPACE" run loom-ollama-check --rm -i --restart=Never --quiet \
+  if kubectl -n "$NAMESPACE" run posterra-ollama-check --rm -i --restart=Never --quiet \
        --image=docker.io/curlimages/curl:8.17.0 --command -- \
        curl -fsS --max-time 5 http://host.k3d.internal:11434/api/version >/dev/null 2>&1; then
     info "reachable"
@@ -228,9 +228,9 @@ info "Studio (builders):       http://studio.$BASE_DOMAIN"
 info "Admin console:           http://console.$BASE_DOMAIN"
 info "Gateway admin (LiteLLM): http://gateway.$BASE_DOMAIN/ui   (break-glass)"
 info "Traces (Langfuse):       http://traces.$BASE_DOMAIN"
-info "Sign-in (Keycloak):      http://auth.$BASE_DOMAIN/realms/loom/account"
+info "Sign-in (Keycloak):      http://auth.$BASE_DOMAIN/realms/posterra/account"
 echo
-for key in loom-admin-password loom-builder-password langflow-superuser-password; do
+for key in posterra-admin-password posterra-builder-password langflow-superuser-password; do
   info "Retrieve $key privately: kubectl -n $NAMESPACE get secret $RELEASE-secrets -o jsonpath='{.data.$key}' | base64 -d"
 done
 info "Gateway UI       admin      / (master key) kubectl -n $NAMESPACE get secret $RELEASE-secrets -o jsonpath='{.data.litellm-master-key}' | base64 -d"

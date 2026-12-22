@@ -8,8 +8,8 @@ import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const out = join(here, "..", "dist-demo");
-const theme = join(here, "..", "..", "deploy", "helm", "loom", "theme");
-for (const f of ["loom-theme.css", "loom-mark.svg", "loom-mark-dark.svg"]) cpSync(join(theme, f), join(out, "theme", f));
+const theme = join(here, "..", "..", "deploy", "helm", "posterra", "theme");
+for (const f of ["posterra-theme.css", "posterra-mark.svg", "posterra-mark-dark.svg"]) cpSync(join(theme, f), join(out, "theme", f));
 writeFileSync(
   join(out, "_headers"),
   [

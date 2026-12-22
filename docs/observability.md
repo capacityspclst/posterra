@@ -10,7 +10,7 @@ Items marked **(verify)** depend on component behaviour that must be confirmed o
 
 ## 1. Recommendation in one paragraph
 
-Make the **OpenTelemetry Collector the single hub** for all telemetry, and keep **backends pluggable** behind it as **AIOps destinations** an admin adds from the console: Grafana + OpenTelemetry as the open source option, and Azure Monitor, Splunk, Datadog, ServiceNow and any OTLP backend for enterprises. Every Posterra service emits OTLP with the **OTel GenAI semantic conventions** plus a small set of `loom.*` attributes, and passes **W3C Trace Context** on every hop (Studio, gateway, model server, MCP tool, connector). The collector splits the stream in two: a **content pipeline** (prompts and responses allowed) that goes only to Langfuse inside the cluster, and an **ops pipeline** (no content, PII redacted) that goes to the AIOps backends. In the cluster, the ops backends are a small, optional **Prometheus + Loki + Tempo + Grafana** set; in an enterprise the same pipeline is pointed at **Azure Monitor, Splunk, Datadog or any OTLP backend** by changing values, not code. Langfuse stays the place builders and reviewers look at LLM traces, cost and evals; Grafana (or the enterprise tool) is where operators look at SLOs and alerts.
+Make the **OpenTelemetry Collector the single hub** for all telemetry, and keep **backends pluggable** behind it as **AIOps destinations** an admin adds from the console: Grafana + OpenTelemetry as the open source option, and Azure Monitor, Splunk, Datadog, ServiceNow and any OTLP backend for enterprises. Every Posterra service emits OTLP with the **OTel GenAI semantic conventions** plus a small set of `posterra.*` attributes, and passes **W3C Trace Context** on every hop (Studio, gateway, model server, MCP tool, connector). The collector splits the stream in two: a **content pipeline** (prompts and responses allowed) that goes only to Langfuse inside the cluster, and an **ops pipeline** (no content, PII redacted) that goes to the AIOps backends. In the cluster, the ops backends are a small, optional **Prometheus + Loki + Tempo + Grafana** set; in an enterprise the same pipeline is pointed at **Azure Monitor, Splunk, Datadog or any OTLP backend** by changing values, not code. Langfuse stays the place builders and reviewers look at LLM traces, cost and evals; Grafana (or the enterprise tool) is where operators look at SLOs and alerts.
 
 ---
 
@@ -35,7 +35,7 @@ Make the **OpenTelemetry Collector the single hub** for all telemetry, and keep 
 
 - **Transport:** OTLP (gRPC and HTTP) everywhere. No vendor SDKs in Posterra code.
 - **Propagation:** W3C `traceparent`/`tracestate` and W3C `baggage`.
-- **Resource attributes:** `service.name`, `service.version`, `service.namespace=loom`, `deployment.environment.name` (`personal`, `enterprise`, ...), `k8s.*` added by the collector.
+- **Resource attributes:** `service.name`, `service.version`, `service.namespace=posterra`, `deployment.environment.name` (`personal`, `enterprise`, ...), `k8s.*` added by the collector.
 - **GenAI semantic conventions** (still marked *Development* upstream, so we pin the version and set `OTEL_SEMCONV_STABILITY_OPT_IN=gen_ai_latest_experimental` where SDKs support it):
 
   | Span | `gen_ai.operation.name` | Key attributes |
@@ -55,19 +55,19 @@ A short, versioned contract, added as span attributes and propagated as baggage 
 
 | Attribute | Baggage | Source |
 |---|---|---|
-| `loom.workspace.id` | yes | Platform API (workspace of the agent) |
-| `loom.agent.id`, `loom.agent.version` | yes | Platform API publish record |
-| `loom.agent.stage` (`draft`, `published`) | yes | Posterra components |
-| `loom.user.pseudo_id` | yes | HMAC of the Keycloak `sub`, never the email |
-| `loom.gateway.key_alias` | no | LiteLLM key alias (never the key) |
-| `loom.gateway.key_type` (`agent`, `user`, `workspace`) | no | Gateway key metadata, so per-user keys and agent keys are told apart |
-| `loom.gateway.key_owner` | no | Pseudonymous id of the key's owner (agent id, or `loom.user.pseudo_id` for a per-user key) |
-| `loom.egress` (`local`, `cloud`) | no | Gateway: whether the deployment that answered is outside the cluster |
-| `loom.guardrail.redacted` | no | Gateway: whether PII redaction changed the request before it left |
-| `loom.data.classification` | no | Knowledge collection or connection classification |
-| `loom.connector.id`, `loom.connection.id`, `loom.connector.action` | no | Posterra Connector component and Connector Hub |
-| `loom.connector.access` (`read`, `write`) | no | Connector Hub action metadata |
-| `loom.audit.event_id` | no | Set on spans that caused an audit event |
+| `posterra.workspace.id` | yes | Platform API (workspace of the agent) |
+| `posterra.agent.id`, `posterra.agent.version` | yes | Platform API publish record |
+| `posterra.agent.stage` (`draft`, `published`) | yes | Posterra components |
+| `posterra.user.pseudo_id` | yes | HMAC of the Keycloak `sub`, never the email |
+| `posterra.gateway.key_alias` | no | LiteLLM key alias (never the key) |
+| `posterra.gateway.key_type` (`agent`, `user`, `workspace`) | no | Gateway key metadata, so per-user keys and agent keys are told apart |
+| `posterra.gateway.key_owner` | no | Pseudonymous id of the key's owner (agent id, or `posterra.user.pseudo_id` for a per-user key) |
+| `posterra.egress` (`local`, `cloud`) | no | Gateway: whether the deployment that answered is outside the cluster |
+| `posterra.guardrail.redacted` | no | Gateway: whether PII redaction changed the request before it left |
+| `posterra.data.classification` | no | Knowledge collection or connection classification |
+| `posterra.connector.id`, `posterra.connection.id`, `posterra.connector.action` | no | Posterra Connector component and Connector Hub |
+| `posterra.connector.access` (`read`, `write`) | no | Connector Hub action metadata |
+| `posterra.audit.event_id` | no | Set on spans that caused an audit event |
 
 Baggage and `tracestate` are removed at every egress to an outside system (cloud LLM providers, SaaS APIs, external MCP servers), so they never leave the cluster. The gateway and the Connector Hub are the only egress points, which makes this enforceable in two places.
 
@@ -96,7 +96,7 @@ sequenceDiagram
     Note over G: cloud provider instead: client span,<br/>no traceparent or baggage sent out
     S->>T: span execute_tool, traceparent in HTTP + MCP _meta
     T->>X: connector action (baggage stripped)
-    S-->>U: answer + X-Loom-Trace-Id header
+    S-->>U: answer + X-Posterra-Trace-Id header
     I-)C: spans
     S-)C: spans, logs
     G-)C: spans
@@ -112,7 +112,7 @@ sequenceDiagram
 | Posterra components | Our code: create the `invoke_agent`, `execute_tool` and retrieval spans with Posterra attributes, inject `traceparent` and `baggage` on every call to the gateway, Platform API and MCP servers | Our code |
 | Studio → gateway | LiteLLM `otel` callback (open source) reads the incoming `traceparent`, so the gateway span is a child of the Studio span **(verify** on the pinned version**)**. Fallback attempts appear as sibling child spans | Values change |
 | Gateway → vLLM | vLLM `--otlp-traces-endpoint` continues the trace from the gateway's `traceparent` and adds server-side timings. Ollama has no tracing; the gateway span covers it | Values change |
-| Gateway → cloud provider (Anthropic, OpenAI, Azure OpenAI, Databricks, ...) | The gateway span records `gen_ai.provider.name`, the real model, tokens, cost and `loom.egress=cloud`. No trace headers or baggage are sent to the provider; the provider's own request id is kept as a span attribute so a vendor support case can be matched **(verify** LiteLLM does not forward incoming headers to providers on the pinned version**)** | Values change |
+| Gateway → cloud provider (Anthropic, OpenAI, Azure OpenAI, Databricks, ...) | The gateway span records `gen_ai.provider.name`, the real model, tokens, cost and `posterra.egress=cloud`. No trace headers or baggage are sent to the provider; the provider's own request id is kept as a span attribute so a vendor support case can be matched **(verify** LiteLLM does not forward incoming headers to providers on the pinned version**)** | Values change |
 | Studio → Connector Hub → SaaS | The Posterra Connector component calls the Hub's MCP server with `traceparent` in HTTP headers and MCP `_meta`. The Hub (Posterra code, FastAPI like the Platform API) creates an `execute_tool` server span per action, a client span per SaaS call with baggage stripped, and its audit record carries the trace id. Token fetches (OAuth client credentials) are their own spans so slow identity providers show up | Our code, small |
 | Connector Hub → external MCP server | Client span with `mcp.*` attributes; trace context is not forwarded outside the organization unless the connection is marked internal | Our code |
 | Agent → agent (Posterra Agent Call) | The called agent's run is a child span of the caller | Our code |
@@ -120,7 +120,7 @@ sequenceDiagram
 | Keycloak | Keycloak's built-in OTel tracing (optional; useful for sign-in latency) | Values change |
 | LangGraph runtime (Phase 5) | Same instrumentation. A run that pauses for human approval stores its `traceparent` in the checkpoint and resumes as a new trace with a span link to the original | Later |
 
-Every response from a published agent returns `X-Loom-Trace-Id`, so a support ticket can quote it and an operator can open the trace.
+Every response from a published agent returns `X-Posterra-Trace-Id`, so a support ticket can quote it and an operator can open the trace.
 
 ---
 
@@ -128,7 +128,7 @@ Every response from a published agent returns `X-Loom-Trace-Id`, so a support ti
 
 ### Personal profile (DGX Spark, laptop)
 
-One collector **Deployment** (gateway mode) in `loom-observability`. All services send OTLP to it. It adds Kubernetes attributes, redacts, batches and fans out. No DaemonSet: container logs come in over OTLP from our own services, and the few third-party logs we need are read with a small `filelog` receiver only if Loki is on.
+One collector **Deployment** (gateway mode) in `posterra-observability`. All services send OTLP to it. It adds Kubernetes attributes, redacts, batches and fans out. No DaemonSet: container logs come in over OTLP from our own services, and the few third-party logs we need are read with a small `filelog` receiver only if Loki is on.
 
 ### Enterprise profile (AKS or any cluster)
 
@@ -228,7 +228,7 @@ First batch to build: Grafana + OTel (open source), Azure Monitor, Splunk, Datad
 **Metrics (Prometheus names in brackets where a component has its own):**
 
 - *Agents:* runs, errors and duration per agent and workspace (spanmetrics from `invoke_agent`), tool calls, errors and latency per connector, connection and action (from Connector Hub spans), OAuth token failures, and write actions per agent.
-- *Gateway:* request rate, errors by status (429 rate limits, 400 budget exceeded, 5xx), latency per alias, provider and real model, provider rate limits and outages, fallbacks taken (including cloud-to-local), requests by `loom.egress`, guardrail blocks, tokens and cost. Derived from gateway spans with the spanmetrics connector, so we don't depend on LiteLLM's own Prometheus endpoint (which has been an enterprise feature in some versions; **verify** for the pinned version).
+- *Gateway:* request rate, errors by status (429 rate limits, 400 budget exceeded, 5xx), latency per alias, provider and real model, provider rate limits and outages, fallbacks taken (including cloud-to-local), requests by `posterra.egress`, guardrail blocks, tokens and cost. Derived from gateway spans with the spanmetrics connector, so we don't depend on LiteLLM's own Prometheus endpoint (which has been an enterprise feature in some versions; **verify** for the pinned version).
 - *Model servers:* vLLM's native metrics (running and waiting requests, KV-cache use, time to first token, time per output token, prompt and generation tokens). GPU use and memory from DCGM exporter where supported, otherwise `nvidia-smi` based exporter on the Spark **(verify** GB10 support**)**.
 - *Platform:* kube-state-metrics, kubelet stats, PostgreSQL and Valkey exporters (enterprise or `standard` tier).
 
@@ -239,9 +239,9 @@ First batch to build: Grafana + OTel (open source), Azure Monitor, Splunk, Datad
 ## 8. Cost and token attribution
 
 - **Source of truth for spend stays the gateway's spend log** (PostgreSQL), which already records key, alias, real model, tokens and cost. Budgets keep working from it.
-- **Telemetry carries the same numbers** on gateway spans (`gen_ai.usage.*`, plus a cost attribute) with `loom.workspace.id`, `loom.agent.id`, `loom.user.pseudo_id` and the key type and owner, so dashboards can slice by agent, workspace, user, key, provider, model and connector, and Langfuse shows cost per trace.
+- **Telemetry carries the same numbers** on gateway spans (`gen_ai.usage.*`, plus a cost attribute) with `posterra.workspace.id`, `posterra.agent.id`, `posterra.user.pseudo_id` and the key type and owner, so dashboards can slice by agent, workspace, user, key, provider, model and connector, and Langfuse shows cost per trace.
 - **Cloud providers use real prices.** LiteLLM's price map covers Anthropic, OpenAI and Azure OpenAI; providers it prices poorly (for example Databricks, which bills in DBUs, or negotiated enterprise rates) get explicit per-token prices on the deployment, set from the console. Cached-token and reasoning-token counts are recorded separately where the provider reports them, since they price differently.
-- **Per-user keys.** When a person calls the gateway with their own key (not through an agent), spend is attributed to the user and their workspace. An agent run started by a person stays attributed to the agent's key, with the person as `loom.user.pseudo_id`, so "who triggered it" and "who pays" are both answerable.
+- **Per-user keys.** When a person calls the gateway with their own key (not through an agent), spend is attributed to the user and their workspace. An agent run started by a person stays attributed to the agent's key, with the person as `posterra.user.pseudo_id`, so "who triggered it" and "who pays" are both answerable.
 - **Local models get an internal price.** Set `input_cost_per_token` and `output_cost_per_token` on each local deployment in LiteLLM from a GPU-hour chargeback rate, so local usage shows a cost and can be compared with cloud models. The rate is a console setting.
 - **Reconciliation:** a nightly Platform API job compares spend-log totals with telemetry totals per agent and flags drift above 2%, which catches lost telemetry.
 
@@ -250,7 +250,7 @@ First batch to build: Grafana + OTel (open source), Azure Monitor, Splunk, Datad
 ## 9. Audit linkage
 
 - The **audit log stays in PostgreSQL** as the system of record (it must not be sampled or redacted away). Each audit event gains `trace_id` and `span_id` columns, filled from the current span in the Platform API.
-- Spans that cause an audit event (publish, key change, model switch, connector approval) carry `loom.audit.event_id`.
+- Spans that cause an audit event (publish, key change, model switch, connector approval) carry `posterra.audit.event_id`.
 - Audit events are also emitted as **OTel log records** to the SIEM pipeline, never sampled.
 - Runtime actions with side effects (a connector writing to a SaaS system) are both traced and recorded as audit events with the agent, connection and trace id, so a reviewer can go from "who changed this ticket" to the full agent trace.
 - The console's audit page links each event to its trace (Langfuse or Grafana, by profile).
@@ -264,8 +264,8 @@ Defence in layers:
 1. **Don't capture by default.** OTel content capture is off; prompts and responses reach telemetry only on the content pipeline, and only for workspaces whose policy allows it (a per-workspace setting in the console, defaulting to on in `personal`, off for Confidential and Restricted data in `enterprise`).
 2. **Content stays in the cluster.** The content pipeline exports only to Langfuse, which sits behind Keycloak with project-level access. The ops pipeline drops all `gen_ai.*.messages`, tool arguments and results.
 3. **Collector redaction** on the ops pipeline: an allow-list of attributes (`redaction` processor), hashing of anything identity-like, removal of `Authorization`, cookies and URL query strings, and pattern masking (emails, card numbers, tokens) on log bodies with `transform`.
-4. **Pseudonymous users.** Telemetry carries `loom.user.pseudo_id` (HMAC of the Keycloak subject with a platform secret). The Platform API can resolve it back for an authorised investigation, and the mapping is audited.
-5. **Prompts sent to cloud providers are a separate control from telemetry.** Whether a request may go to a cloud model is decided by the gateway (data classification policy, Presidio redaction) in the cloud-providers work. Telemetry makes it visible: every gateway span records `loom.egress`, the provider, the classification and `loom.guardrail.redacted`, never the redacted text. An alert fires if a Confidential or Restricted request is ever answered by a cloud deployment (for example after a misconfigured fallback chain).
+4. **Pseudonymous users.** Telemetry carries `posterra.user.pseudo_id` (HMAC of the Keycloak subject with a platform secret). The Platform API can resolve it back for an authorised investigation, and the mapping is audited.
+5. **Prompts sent to cloud providers are a separate control from telemetry.** Whether a request may go to a cloud model is decided by the gateway (data classification policy, Presidio redaction) in the cloud-providers work. Telemetry makes it visible: every gateway span records `posterra.egress`, the provider, the classification and `posterra.guardrail.redacted`, never the redacted text. An alert fires if a Confidential or Restricted request is ever answered by a cloud deployment (for example after a misconfigured fallback chain).
 6. **Retention** per backend set in values (for example 30 days for traces, 90 for metrics, audit per policy).
 
 ---
@@ -308,7 +308,7 @@ Starts after the connectors work. Rough sizes for one engineer.
 | Step | Scope | Size |
 |---|---|---|
 | T0 Spike | Verify the **(verify)** items on pinned versions: Langflow tracer to OTLP, LiteLLM `otel` callback, incoming `traceparent` and no header forwarding to cloud providers, Langfuse OTLP rendering and cost (including cloud prices), vLLM tracing, MCP `_meta` propagation, GPU metrics on the Spark | 3–4 days |
-| T1 Traces | Collector (personal), Posterra attribute contract, Posterra components and Platform API instrumentation, gateway and vLLM tracing, Langfuse via the collector, `X-Loom-Trace-Id` | 1–1.5 weeks |
+| T1 Traces | Collector (personal), Posterra attribute contract, Posterra components and Platform API instrumentation, gateway and vLLM tracing, Langfuse via the collector, `X-Posterra-Trace-Id` | 1–1.5 weeks |
 | T2 Metrics, logs, SLOs and AIOps destinations | Grafana + OTel tiers (`minimal`, `standard`), spanmetrics, dashboards, SLOs and alerts, JSON logs with trace ids; AIOps destinations first batch (Azure Monitor, Splunk, Datadog, ServiceNow Event Management, generic OTLP) with the console page, Test destination and CI mocks | 2–2.5 weeks |
 | T3 Tools and audit | Connector Hub instrumentation and MCP propagation, egress attributes and the classification alert, audit `trace_id`, audit as OTel logs, redaction rules and tests | 1 week |
 | T4 Enterprise scale | Agent DaemonSet + gateway topology, tail sampling, persistent queues, more destinations on demand, cost reconciliation | 1 week |
@@ -337,9 +337,9 @@ Built in the first pass (chart values under `observability`, default tier `minim
 | Collector | `otel/opentelemetry-collector-contrib` (pinned), one Deployment. Base config from the chart, destinations overlay owned by the Platform API, merged with two `--config` flags. Ops pipelines end in `forward` connectors that each destination reads from, so one broken destination never blocks another. Content-free ops pipeline: content attributes deleted, emails, card numbers, bearer tokens and API keys masked in attributes and log bodies. Optional content pipeline to Langfuse (`langfuseOtlp`). `span_metrics` connector for RED metrics. Persistent queue (`file_storage`). | `templates/_otel-config.tpl`, `templates/observability-collector.yaml` |
 | Built-in backends | Prometheus (OTLP receiver, 7 days), Alertmanager, Grafana (behind the sign-in proxy, signs in with Keycloak over OpenID Connect, platform admins are Grafana admins), and in `standard` Loki and Tempo with trace-to-logs links. | `templates/observability-backends.yaml` |
 | Rules and dashboards | Recording rules, multi-window burn-rate SLO alerts, agent, model, connector, vLLM, budget, spend-spike and pipeline alerts, with promtool unit tests. Three dashboards: overview, agents and connectors, models and cost. | `observability/rules/`, `observability/dashboards/` |
-| Services | Platform API and Connector Hub: OTel SDK (traces, metrics, logs), JSON logs with trace ids, `X-Loom-Trace-Id`, extract-only baggage, `loom.user.pseudo_id`, audit records with `trace_id` and exported as OTel logs, `execute_tool` spans per Connector Hub call. Gateway: LiteLLM `otel` callback without message content. Studio: standard OTel environment, and Posterra components pass `traceparent` to the gateway and the Connector Hub. vLLM: scraped through pod annotations. | `platform-api/loom_platform/telemetry.py`, `connectors/hub.py`, `studio/loom_client.py` |
+| Services | Platform API and Connector Hub: OTel SDK (traces, metrics, logs), JSON logs with trace ids, `X-Posterra-Trace-Id`, extract-only baggage, `posterra.user.pseudo_id`, audit records with `trace_id` and exported as OTel logs, `execute_tool` spans per Connector Hub call. Gateway: LiteLLM `otel` callback without message content. Studio: standard OTel environment, and Posterra components pass `traceparent` to the gateway and the Connector Hub. vLLM: scraped through pod annotations. | `platform-api/posterra_platform/telemetry.py`, `connectors/hub.py`, `studio/posterra_client.py` |
 | AIOps destinations | OTLP, Grafana Cloud, Azure Monitor, Splunk HEC, Splunk Observability, Datadog, Dynatrace, and alert destinations ServiceNow Event Management, PagerDuty, Microsoft Teams, webhook. Test before save, apply with collector restart, per-destination send and failure counts, alert history with delivery results. | `observability.py`, `routers/observability.py`, console **Observability** page |
-| Cost | Per-key spend and budget gauges (`loom_gateway_key_spend_usd`, `loom_gateway_key_budget_usd`) by key alias, agent and workspace. | `observability.spend_loop` |
+| Cost | Per-key spend and budget gauges (`posterra_gateway_key_spend_usd`, `posterra_gateway_key_budget_usd`) by key alias, agent and workspace. | `observability.spend_loop` |
 
 How it was checked: the collector config for every tier, with every destination type in the overlay, passes `otelcol-contrib validate`; Prometheus, Alertmanager and Loki configs pass their own checks; the rules pass `promtool test rules`; and an end-to-end run against real collector, Prometheus, Loki and Tempo binaries showed span metrics with the expected labels, the recording rules, redacted attributes in Tempo and redacted log bodies with trace ids in Loki. Every dashboard query was run against that Prometheus.
 

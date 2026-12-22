@@ -41,9 +41,9 @@ jobs:
       - name: Version from the tag and the chart
         id: v
         run: |
-          chart="$(sed -n 's/^version: *//p' deploy/helm/loom/Chart.yaml | tr -d '"')"
-          app="$(sed -n 's/^appVersion: *//p' deploy/helm/loom/Chart.yaml | tr -d '"')"
-          tag="$(sed -n 's/^ *tag: *"\{0,1\}\([0-9][^"]*\)"\{0,1\}$/\1/p' deploy/helm/loom/values.yaml | head -1)"
+          chart="$(sed -n 's/^version: *//p' deploy/helm/posterra/Chart.yaml | tr -d '"')"
+          app="$(sed -n 's/^appVersion: *//p' deploy/helm/posterra/Chart.yaml | tr -d '"')"
+          tag="$(sed -n 's/^ *tag: *"\{0,1\}\([0-9][^"]*\)"\{0,1\}$/\1/p' deploy/helm/posterra/values.yaml | head -1)"
           [ "$chart" = "$app" ] || { echo "::error::Chart version $chart and appVersion $app differ"; exit 1; }
           [ "${GITHUB_REF_NAME#v}" = "$chart" ] || { echo "::error::Tag does not match chart version $chart"; exit 1; }
           echo "version=$chart" >> "$GITHUB_OUTPUT"
@@ -85,8 +85,8 @@ jobs:
 
       - name: Package the chart
         run: |
-          helm lint deploy/helm/loom -f deploy/helm/loom/values-enterprise.yaml
-          helm package deploy/helm/loom -d dist
+          helm lint deploy/helm/posterra -f deploy/helm/posterra/values-enterprise.yaml
+          helm package deploy/helm/posterra -d dist
 
       - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3
 
@@ -100,20 +100,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           printf "%s" "$GH_TOKEN" | helm registry login "$REGISTRY" -u "$GITHUB_ACTOR" --password-stdin
-          out="$(helm push "dist/loom-${{ steps.v.outputs.version }}.tgz" "$CHARTS" 2>&1)"
+          out="$(helm push "dist/posterra-${{ steps.v.outputs.version }}.tgz" "$CHARTS" 2>&1)"
           echo "$out"
           digest="$(sed -n 's/^Digest: *//p' <<<"$out")"
           [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]] || { echo "::error::Missing or invalid chart digest"; exit 1; }
-          cosign sign --yes "${CHARTS#oci://}/loom@${digest}"
+          cosign sign --yes "${CHARTS#oci://}/posterra@${digest}"
 
       - name: Attach the chart to the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" "dist/loom-${{ steps.v.outputs.version }}.tgz" --clobber
+            gh release upload "$GITHUB_REF_NAME" "dist/posterra-${{ steps.v.outputs.version }}.tgz" --clobber
           else
-            echo "No GitHub release for $GITHUB_REF_NAME yet; create it from the changelog, then attach dist/loom-*.tgz by hand."
+            echo "No GitHub release for $GITHUB_REF_NAME yet; create it from the changelog, then attach dist/posterra-*.tgz by hand."
           fi
 
       - name: Summary
@@ -121,5 +121,5 @@ jobs:
           {
             echo "### Posterra ${{ steps.v.outputs.version }}"
             echo "- Image: \`${IMAGE}:${{ steps.v.outputs.version }}\` (\`${{ steps.build.outputs.digest }}\`)"
-            echo "- Chart: \`helm install posterra ${CHARTS}/loom --version ${{ steps.v.outputs.version }}\`"
+            echo "- Chart: \`helm install posterra ${CHARTS}/posterra --version ${{ steps.v.outputs.version }}\`"
           } >> "$GITHUB_STEP_SUMMARY"

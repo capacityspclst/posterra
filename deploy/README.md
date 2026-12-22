@@ -1,6 +1,6 @@
 # Deploying Posterra
 
-Posterra installs with one Helm chart (`deploy/helm/loom`) on any Kubernetes cluster. This page is the reference. For a step-by-step walkthrough, see the [installation guide](../docs/install/README.md).
+Posterra installs with one Helm chart (`deploy/helm/posterra`) on any Kubernetes cluster. This page is the reference. For a step-by-step walkthrough, see the [installation guide](../docs/install/README.md).
 
 Profiles are values files, not forks:
 
@@ -15,12 +15,12 @@ Profiles are values files, not forks:
 
 | Component | Image | Purpose | URL (personal) |
 |---|---|---|---|
-| Keycloak | `keycloak/keycloak` | Sign-in for everything. Local accounts now, Entra ID later | `http://auth.loom.localtest.me` |
+| Keycloak | `keycloak/keycloak` | Sign-in for everything. Local accounts now, Entra ID later | `http://auth.posterra.localtest.me` |
 | oauth2-proxy (x3) | `oauth2-proxy/oauth2-proxy` | Puts Keycloak sign-in in front of Studio, the console and the gateway admin UI | |
-| Posterra Studio | `langflowai/langflow` (pinned, Posterra theme, components and templates added, ADR-0006) | Visual agent builder, single sign-in | `http://studio.loom.localtest.me` |
-| Platform API + Posterra Admin Console | `ghcr.io/capacityspclst/posterra/platform-api` (published for each release; `bootstrap.sh` builds it from your checkout) | Models, gateway, Studio catalog, users, health, audit log; agent publishing | `http://console.loom.localtest.me` |
-| LiteLLM | `litellm/litellm` (pinned, OSS features only) | AI gateway: model aliases, fallbacks, keys, spend logs | `http://gateway.loom.localtest.me/ui` |
-| Langfuse | `langfuse/langfuse`, `langfuse-worker` | Traces for every model call | `http://traces.loom.localtest.me` |
+| Posterra Studio | `langflowai/langflow` (pinned, Posterra theme, components and templates added, ADR-0006) | Visual agent builder, single sign-in | `http://studio.posterra.localtest.me` |
+| Platform API + Posterra Admin Console | `ghcr.io/capacityspclst/posterra/platform-api` (published for each release; `bootstrap.sh` builds it from your checkout) | Models, gateway, Studio catalog, users, health, audit log; agent publishing | `http://console.posterra.localtest.me` |
+| LiteLLM | `litellm/litellm` (pinned, OSS features only) | AI gateway: model aliases, fallbacks, keys, spend logs | `http://gateway.posterra.localtest.me/ui` |
+| Langfuse | `langfuse/langfuse`, `langfuse-worker` | Traces for every model call | `http://traces.posterra.localtest.me` |
 | PostgreSQL + pgvector | `pgvector/pgvector` | Databases for Keycloak, Langflow, LiteLLM, Langfuse | |
 | Valkey | `valkey/valkey` | Redis-compatible queue and cache (BSD) | |
 | ClickHouse | `clickhouse/clickhouse-server` | Langfuse analytics store | |
@@ -40,15 +40,15 @@ Prerequisites: Docker, [k3d](https://k3d.io), `kubectl`, `helm`, and [Ollama](ht
 make test                        # helm test: sign-in, builder, gateway, a real model call
 ```
 
-The script detects the profile, pulls the models the profile needs into Ollama, creates the `loom` k3d cluster, installs the chart and prints the URLs and generated passwords. Data lives in `~/.loom/storage` and survives `make down`. `make purge` deletes it.
+The script detects the profile, pulls the models the profile needs into Ollama, creates the `posterra` k3d cluster, installs the chart and prints the URLs and generated passwords. Data lives in `~/.posterra/storage` and survives `make down`. `make purge` deletes it.
 
-| Sign-in | User | Password (in the `loom-secrets` Secret) |
+| Sign-in | User | Password (in the `posterra-secrets` Secret) |
 |---|---|---|
-| Posterra (Keycloak), platform admin | `loom-admin` | `loom-admin-password` |
-| Posterra (Keycloak), builder | `builder` | `loom-builder-password` |
+| Posterra (Keycloak), platform admin | `posterra-admin` | `posterra-admin-password` |
+| Posterra (Keycloak), builder | `builder` | `posterra-builder-password` |
 | Studio break-glass superuser (people sign in with Posterra) | `admin` | `langflow-superuser-password` |
 | Gateway admin UI break-glass (admins open it from the console's **Tools** with their Posterra sign-in) | `admin` | `litellm-master-key` |
-| Keycloak admin console break-glass (`/admin`, master realm; admins use `/admin/loom/console/` with their Posterra sign-in) | `kcadmin` | `keycloak-admin-password` |
+| Keycloak admin console break-glass (`/admin`, master realm; admins use `/admin/posterra/console/` with their Posterra sign-in) | `kcadmin` | `keycloak-admin-password` |
 
 Everything a platform admin opens from the console's **Tools** menu (Studio, the gateway admin UI, Grafana, Langfuse and Keycloak's admin console) uses their Posterra sign-in. The other passwords above are break-glass only, for when Keycloak is down. Which groups open Keycloak's admin console, and with which roles, is `keycloak.adminConsole` in the chart values. Platform admins get Keycloak's user and group roles there, not `realm-admin`: Keycloak only lets Posterra add people to a group whose roles Posterra's own service account holds. For clients and realm settings, sign in as `kcadmin`.
 
@@ -59,7 +59,7 @@ The Spark (Grace Blackwell GB10, arm64, 128 GB unified memory, DGX OS) is detect
 ```bash
 git clone https://github.com/capacityspclst/posterra && cd posterra
 ./deploy/local/bootstrap.sh      # asks for sudo once, to install k3s
-export KUBECONFIG=~/.kube/loom-k3s.yaml
+export KUBECONFIG=~/.kube/posterra-k3s.yaml
 make test
 ```
 
@@ -67,7 +67,7 @@ What `bootstrap.sh` does on the Spark (via `deploy/local/k3s-gpu.sh`):
 
 1. Installs k3s (pinned) with the NVIDIA Container Toolkit (preinstalled on DGX OS) as the default container runtime.
 2. Installs the NVIDIA device plugin with time-slicing (4 slices), so the vLLM and Ollama pods can share the one GPU.
-3. Installs the chart with `values-dgx-spark.yaml`. The first install downloads the models (about 80 GB), so it can take a while; follow it with `kubectl -n loom logs -f deploy/loom-vllm`.
+3. Installs the chart with `values-dgx-spark.yaml`. The first install downloads the models (about 80 GB), so it can take a while; follow it with `kubectl -n posterra logs -f deploy/posterra-vllm`.
 
 Starting aliases (to be confirmed by the Phase 0 tool-calling and speed test):
 
@@ -78,7 +78,7 @@ Starting aliases (to be confirmed by the Phase 0 tool-calling and speed test):
 | `agent-fast` | qwen3:8b | Ollama pod | ~6 GB |
 | `embed-default` | bge-m3 | Ollama pod | ~1.2 GB |
 
-Fallbacks: `agent-default` (vLLM) → `agent-fast` (Ollama), and `agent-reasoning` → `agent-default` → `agent-fast`. To see failover, scale vLLM down (`kubectl -n loom scale deploy/loom-vllm --replicas=0`) and keep calling `agent-default`.
+Fallbacks: `agent-default` (vLLM) → `agent-fast` (Ollama), and `agent-reasoning` → `agent-default` → `agent-fast`. To see failover, scale vLLM down (`kubectl -n posterra scale deploy/posterra-vllm --replicas=0`) and keep calling `agent-default`.
 
 CPU and GPU share the 128 GB, so vLLM's `--gpu-memory-utilization` and pod memory limits are set together in `values-dgx-spark.yaml`. Ollama unloads idle models after 30 minutes.
 
@@ -92,13 +92,13 @@ If the Spark's GPU is already taken by a vLLM server in Docker (for example a gp
 PROFILE=dgx-spark-shared \
 K3D_NETWORK=<vllm-docker-network> \
 K3D_HTTP_BIND=100.64.0.10 K3D_HTTPS=0 \
-LOOM_BASE_DOMAIN=100-64-0-10.sslip.io \
+POSTERRA_BASE_DOMAIN=100-64-0-10.sslip.io \
   ./deploy/local/bootstrap.sh
 ```
 
 - `K3D_NETWORK` puts the k3d node on the vLLM container's Docker network, so the gateway calls it by container name (`models.vllm.hostUrl`). Adjust the URL and the served model name in `values-dgx-spark-shared.yaml` to match your server (`curl <server>/v1/models`).
 - `agent-default` and `agent-reasoning` use the existing server; `agent-fast` (qwen3:8b) and `embed-default` (bge-m3) come from an Ollama pod on the CPU, so GPU memory stays with the existing server.
-- `LOOM_BASE_DOMAIN=<ip-with-dashes>.sslip.io` makes the URLs work from other machines (for example over Tailscale), and `K3D_HTTP_BIND` publishes port 80 on that address only, not on the LAN.
+- `POSTERRA_BASE_DOMAIN=<ip-with-dashes>.sslip.io` makes the URLs work from other machines (for example over Tailscale), and `K3D_HTTP_BIND` publishes port 80 on that address only, not on the LAN.
 - Budget about 8 GB for the platform and 7 GB for Ollama while a model is loaded. Stop other GPU containers if `free -g` shows less available.
 
 This profile does not exercise GPU pods; use `dgx-spark` for that once the GPU is free.
@@ -115,11 +115,11 @@ models:
     - { alias: agent-default, to: [agent-fast] }
 ```
 
-Change a model with `helm upgrade` (or re-run `bootstrap.sh`); no agent changes are needed. In Langflow the gateway is pre-configured as the **OpenAI Compatible** model provider, so every Agent and Language Model component lists the aliases (`agent-default`, `agent-reasoning`, `agent-fast`) in its model picker with no setup. `LOOM_GATEWAY_URL` and `LOOM_GATEWAY_KEY` are also global variables for components that take a base URL and key. Calls appear in Langfuse and in the gateway's spend logs.
+Change a model with `helm upgrade` (or re-run `bootstrap.sh`); no agent changes are needed. In Langflow the gateway is pre-configured as the **OpenAI Compatible** model provider, so every Agent and Language Model component lists the aliases (`agent-default`, `agent-reasoning`, `agent-fast`) in its model picker with no setup. `POSTERRA_GATEWAY_URL` and `POSTERRA_GATEWAY_KEY` are also global variables for components that take a base URL and key. Calls appear in Langfuse and in the gateway's spend logs.
 
 ### Starter flow
 
-Langflow opens with a ready-made flow, **Posterra starter agent**: Chat Input, an Agent with calculator and date tools, and Chat Output. Its Language Model is `agent-default` from the gateway provider, so it works on first sign-in with no setup. Open it and use the Playground. The flow lives in `deploy/helm/loom/flows/` and is upserted into the Langflow superuser's workspace on every start; turn it off with `langflow.starterFlows=false`. It was exported from the pinned Langflow version, so re-export it when Langflow is upgraded.
+Langflow opens with a ready-made flow, **Posterra starter agent**: Chat Input, an Agent with calculator and date tools, and Chat Output. Its Language Model is `agent-default` from the gateway provider, so it works on first sign-in with no setup. Open it and use the Playground. The flow lives in `deploy/helm/posterra/flows/` and is upserted into the Langflow superuser's workspace on every start; turn it off with `langflow.starterFlows=false`. It was exported from the pinned Langflow version, so re-export it when Langflow is upgraded.
 
 Langflow refuses to send a server-provided key to a private address unless allowed, so the chart sets `LANGFLOW_PROVIDER_CREDENTIAL_ALLOWED_HOSTS` and `LANGFLOW_SSRF_ALLOWED_HOSTS` to the gateway Service.
 
@@ -127,19 +127,19 @@ Langflow refuses to send a server-provided key to a private address unless allow
 
 The chart only uses standard Kubernetes APIs. Without k3d:
 
-- **Docker Desktop / Rancher Desktop / kind:** set `models.ollama.hostUrl: http://host.docker.internal:11434`, set `ingress.className` to your controller, and make `*.loom.localtest.me` resolve to the ingress inside the cluster (CoreDNS rewrite like `deploy/local/coredns-custom.yaml`).
+- **Docker Desktop / Rancher Desktop / kind:** set `models.ollama.hostUrl: http://host.docker.internal:11434`, set `ingress.className` to your controller, and make `*.posterra.localtest.me` resolve to the ingress inside the cluster (CoreDNS rewrite like `deploy/local/coredns-custom.yaml`).
 - **k3s on any Linux machine with an NVIDIA GPU:** `CLUSTER_TYPE=k3s` uses `k3s-gpu.sh` as on the Spark; combine with your own model values.
 
 ## Enterprise (AKS or any cluster)
 
-Each release publishes the chart to `oci://ghcr.io/capacityspclst/posterra/charts/loom` and the Posterra image to `ghcr.io/capacityspclst/posterra/platform-api`, both signed; see the [Kubernetes install guide](../docs/install/kubernetes.md). `values-enterprise.yaml` is the Phase 3 starting point: TLS from cert-manager, credentials from External Secrets Operator, Entra ID in Keycloak (see [docs/runbooks/entra-id.md](../docs/runbooks/entra-id.md)), managed PostgreSQL and Redis, vLLM on a GPU node pool. Set every `CHANGE ME`. The Secret named in `secrets.existingSecret` must contain the same keys as `templates/secrets.yaml`.
+Each release publishes the chart to `oci://ghcr.io/capacityspclst/posterra/charts/posterra` and the Posterra image to `ghcr.io/capacityspclst/posterra/platform-api`, both signed; see the [Kubernetes install guide](../docs/install/kubernetes.md). `values-enterprise.yaml` is the Phase 3 starting point: TLS from cert-manager, credentials from External Secrets Operator, Entra ID in Keycloak (see [docs/runbooks/entra-id.md](../docs/runbooks/entra-id.md)), managed PostgreSQL and Redis, vLLM on a GPU node pool. Set every `CHANGE ME`. The Secret named in `secrets.existingSecret` must contain the same keys as `templates/secrets.yaml`.
 
 Ingress: k3s ships Traefik; on AKS use the application routing add-on or any controller (ingress-nginx is retired upstream, so it is not the default).
 
 ## Known gaps
 
 - **Gateway models belong to the console.** With the Platform API on (the default), the gateway's models and fallbacks live in its database and are managed on the console's Models and Gateway pages. `models.aliases` and `models.fallbacks` in the values only seed them on the first start; change them in the console afterwards.
-- **External PostgreSQL.** Create the `loom_platform` database and user before installing (as for the other databases); the in-cluster PostgreSQL gets them automatically.
+- **External PostgreSQL.** Create the `posterra_platform` database and user before installing (as for the other databases); the in-cluster PostgreSQL gets them automatically.
 - **Studio catalog is global.** Approved components apply to everyone in Studio, admins included (ADR-0006).
 - **Realm changes after first start.** Keycloak imports the realm only when it does not exist. Later changes (for example enabling Entra ID) are made in the admin console or by re-importing; see the runbook.
 - **Model servers take calls only from the gateway.** A NetworkPolicy (`networkPolicy.enabled`, on by default) lets only the gateway, the Platform API and the metrics pipeline reach in-cluster Ollama and vLLM. It needs a CNI that enforces NetworkPolicy, and it can't cover model servers on the host: firewall those to the cluster. Egress control for the Connector Hub is still to come.

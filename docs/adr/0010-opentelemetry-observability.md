@@ -11,7 +11,7 @@ Today LiteLLM and Langflow send traces to Langfuse through their own callbacks. 
 
 ## Decision
 
-1. All Posterra services emit **OTLP** using the **OTel GenAI semantic conventions** plus a versioned set of `loom.*` attributes, and propagate **W3C Trace Context and baggage** on every hop.
+1. All Posterra services emit **OTLP** using the **OTel GenAI semantic conventions** plus a versioned set of `posterra.*` attributes, and propagate **W3C Trace Context and baggage** on every hop.
 2. An **OpenTelemetry Collector** is the single hub (the upstream contrib image to start; a custom build with only the components we use later). One Deployment in the personal profile; DaemonSet agents plus a gateway Deployment in enterprise.
 3. The collector runs two pipelines: a **content pipeline** to Langfuse (in-cluster only), and a redacted, content-free **ops pipeline** to the AIOps backends.
 4. **Langfuse stays** the builder and reviewer view, fed through the collector rather than separate callbacks once parity is verified.

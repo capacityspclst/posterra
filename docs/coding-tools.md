@@ -80,7 +80,7 @@ Under `platform.codingTools`:
 
 The ITSM values are the starting point; what an admin saves under **ITSM settings** on Approvals wins. The `dgx-spark` and `personal` profiles point at the mock ServiceNow's *Posterra AI key* item, which approves itself after 30 seconds.
 
-Builders (`loom-builders`) can open the console's My workspace and nothing else: their own **My agents**, **Access & requests** and **My usage & privacy** pages, **Skills**, where they add skills for Posterra Code to be reviewed ([approvals](approvals.md#skills)), Releases and Docs (`platform.selfServiceGroups`).
+Builders (`posterra-builders`) can open the console's My workspace and nothing else: their own **My agents**, **Access & requests** and **My usage & privacy** pages, **Skills**, where they add skills for Posterra Code to be reviewed ([approvals](approvals.md#skills)), Releases and Docs (`platform.selfServiceGroups`).
 
 ### Audit
 

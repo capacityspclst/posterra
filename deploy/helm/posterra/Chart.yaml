@@ -1,0 +1,16 @@
+# The Posterra Helm chart. Its version moves with each release (docs/runbooks/releasing.md).
+apiVersion: v2
+name: posterra
+description: >-
+  Posterra, the control plane for all AI use: an agent builder, one AI
+  gateway, governed coding agents, and policy, cost, inventory and compliance.
+  One chart for a single machine (personal profile) or an enterprise cluster
+  such as AKS (enterprise profile).
+type: application
+version: 0.7.2
+appVersion: "0.7.2"
+kubeVersion: ">=1.28.0-0"
+keywords: [agents, langflow, litellm, keycloak, langfuse, ollama, vllm]
+home: https://github.com/capacityspclst/posterra
+sources:
+  - https://github.com/capacityspclst/posterra

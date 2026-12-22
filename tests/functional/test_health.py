@@ -17,8 +17,8 @@ def checked(response, status=200):
 
 def test_health_reports_failure_and_recovers_with_audited_restart():
     context = os.environ["POSTERRA_TEST_HEALTH_CONTEXT"]
-    namespace = os.environ.get("POSTERRA_TEST_HEALTH_NAMESPACE", "loom")
-    release = os.environ.get("POSTERRA_TEST_HEALTH_RELEASE", "loom")
+    namespace = os.environ.get("POSTERRA_TEST_HEALTH_NAMESPACE", "posterra")
+    release = os.environ.get("POSTERRA_TEST_HEALTH_RELEASE", "posterra")
     base_url = os.environ["POSTERRA_TEST_URL"]
     name = f"{release}-functional-health-{uuid4().hex[:8]}"
 
@@ -117,7 +117,7 @@ def test_health_reports_failure_and_recovers_with_audited_restart():
             expect(page.get_by_role("navigation")).to_be_visible()
             return page
 
-        username = os.environ.get("POSTERRA_TEST_USER", "loom-admin")
+        username = os.environ.get("POSTERRA_TEST_USER", "posterra-admin")
         admin = sign_in("/health", username, os.environ["POSTERRA_TEST_PASSWORD"])
         health_nav = nav_link(admin, "Health")
         expect(health_nav).to_have_attribute("aria-current", "page")

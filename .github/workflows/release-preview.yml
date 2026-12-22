@@ -35,5 +35,5 @@ jobs:
           version: v3.16.4
       - name: Package the chart
         run: |
-          helm lint deploy/helm/loom -f deploy/helm/loom/values-enterprise.yaml
-          helm package deploy/helm/loom -d dist
+          helm lint deploy/helm/posterra -f deploy/helm/posterra/values-enterprise.yaml
+          helm package deploy/helm/posterra -d dist

@@ -1,0 +1,282 @@
+{{- /*
+The model gateway (LiteLLM): its config with Posterra's policy and prompt
+record hooks, and a job after each install or upgrade that registers Studio's
+gateway key.
+*/}}
+{{- if .Values.litellm.enabled }}
+{{- $name := include "posterra.name" (dict "root" . "component" "litellm") }}
+{{- $m := .Values.models }}
+{{- $active := dict }}
+{{- /* ---------- Build the gateway model list from aliases ---------- */}}
+{{- $modelList := list }}
+{{- range $a := $m.aliases }}
+{{- $mode := (index $m $a.provider).mode }}
+{{- if ne $mode "disabled" }}
+{{- $params := dict }}
+{{- if eq $a.provider "ollama" }}
+{{- $prefix := ternary "ollama" "ollama_chat" (eq $a.type "embedding") }}
+{{- $params = dict "model" (printf "%s/%s" $prefix $a.model) "api_base" (include "posterra.ollamaUrl" $) }}
+{{- else if eq $a.provider "vllm" }}
+{{- $params = dict "model" (printf "hosted_vllm/%s" $a.model) "api_base" (include "posterra.vllmUrl" $) "api_key" "none" }}
+{{- else }}
+{{- fail (printf "models.aliases[%s]: unknown provider %q (use ollama or vllm)" $a.name $a.provider) }}
+{{- end }}
+{{- with $a.extraParams }}{{- $params = merge $params . }}{{- end }}
+{{- $info := dict "mode" (ternary "embedding" "chat" (eq $a.type "embedding")) "posterra_provider" $a.provider }}
+{{- $modelList = append $modelList (dict "model_name" $a.name "litellm_params" $params "model_info" $info) }}
+{{- $_ := set $active $a.name true }}
+{{- end }}
+{{- end }}
+{{- $fallbacks := list }}
+{{- range $f := $m.fallbacks }}
+{{- if hasKey $active $f.alias }}
+{{- $to := list }}
+{{- range $f.to }}{{- if hasKey $active . }}{{- $to = append $to . }}{{- end }}{{- end }}
+{{- if $to }}{{- $fallbacks = append $fallbacks (dict $f.alias $to) }}{{- end }}
+{{- end }}
+{{- end }}
+{{- $managed := include "posterra.platformEnabled" . }}
+{{- if $managed }}
+{{- /* The Platform API owns models and fallbacks (store_model_in_db). LiteLLM
+only lets /config/update change fallbacks that are not in the config file. */}}
+{{- $modelList = list }}
+{{- $fallbacks = list }}
+{{- end }}
+{{- $callbacks := list }}
+{{- if .Values.langfuse.enabled }}{{- $callbacks = append $callbacks "langfuse" }}{{- end }}
+{{- /* Legal discovery: copy every call into the Platform API's prompt record store. */}}
+{{- $recordPrompts := and $managed .Values.platform.discovery.enabled }}
+{{- $extraCallbacks := list }}
+{{- if $recordPrompts }}{{- $extraCallbacks = append $extraCallbacks "posterra_prompt_record.proxy_handler_instance" }}{{- end }}
+{{- /* Policies: ask the Platform API before every chat call (docs/policies.md). */}}
+{{- $checkPolicies := and $managed .Values.platform.policy.enabled }}
+{{- if $checkPolicies }}{{- $extraCallbacks = append $extraCallbacks "posterra_policy.proxy_handler_instance" }}{{- end }}
+{{- /* OpenTelemetry: one litellm_request span per call, to the collector (docs/observability.md §7). */}}
+{{- if .Values.observability.enabled }}{{- $extraCallbacks = append $extraCallbacks "otel" }}{{- end }}
+{{- $config := dict
+  "model_list" $modelList
+  "router_settings" (dict
+    "num_retries" .Values.litellm.router.numRetries
+    "timeout" .Values.litellm.router.timeout
+    "redis_host" "os.environ/REDIS_HOST"
+    "redis_port" "os.environ/REDIS_PORT"
+    "redis_password" "os.environ/REDIS_PASSWORD")
+  "litellm_settings" (dict
+    "drop_params" true
+    "success_callback" $callbacks
+    "failure_callback" $callbacks
+    "callbacks" $extraCallbacks)
+  "general_settings" (dict
+    "master_key" "os.environ/LITELLM_MASTER_KEY"
+    "database_url" "os.environ/DATABASE_URL"
+    "store_model_in_db" (ternary true false (eq $managed "true"))
+    "disable_spend_logs" false)
+}}
+{{- if $fallbacks }}
+{{- $_ := set $config.router_settings "fallbacks" $fallbacks }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}-config
+  labels:
+    {{- include "posterra.labels" (dict "root" . "component" "litellm") | nindent 4 }}
+data:
+  # Generated from .Values.models. Agents only see model aliases. With the
+  # Platform API on, model_list is empty and the admin console manages the
+  # gateway's models (seeded once from the same values).
+  config.yaml: |
+    {{- $config | toYaml | nindent 4 }}
+  {{- if $recordPrompts }}
+  # Loaded by LiteLLM from next to config.yaml (callbacks above).
+  posterra_prompt_record.py: |
+    {{- .Files.Get "litellm/posterra_prompt_record.py" | nindent 4 }}
+  {{- end }}
+  {{- if $checkPolicies }}
+  posterra_policy.py: |
+    {{- .Files.Get "litellm/posterra_policy.py" | nindent 4 }}
+  {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "posterra.labels" (dict "root" . "component" "litellm") | nindent 4 }}
+spec:
+  selector:
+    {{- include "posterra.selectorLabels" (dict "root" . "component" "litellm") | nindent 4 }}
+  ports:
+    - name: http
+      port: 4000
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "posterra.labels" (dict "root" . "component" "litellm") | nindent 4 }}
+spec:
+  replicas: {{ .Values.litellm.replicas }}
+  selector:
+    matchLabels:
+      {{- include "posterra.selectorLabels" (dict "root" . "component" "litellm") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "posterra.selectorLabels" (dict "root" . "component" "litellm") | nindent 8 }}
+      annotations:
+        checksum/config: {{ printf "%s%s" ($config | toJson) (.Files.Get "litellm/posterra_prompt_record.py") | sha256sum }}
+    spec:
+      {{- include "posterra.podSecurity" . | nindent 6 }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: litellm
+          image: {{ include "posterra.image" .Values.litellm.image }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          args: ["--config", "/etc/litellm/config.yaml", "--port", "4000", "--num_workers", "1"]
+          env:
+            {{- include "posterra.secretEnv" (dict "root" . "name" "LITELLM_DB_PASSWORD" "key" "litellm-db-password") | nindent 12 }}
+            - name: DATABASE_URL
+              value: postgresql://litellm:$(LITELLM_DB_PASSWORD)@{{ include "posterra.postgresHost" . }}:{{ include "posterra.postgresPort" . }}/litellm{{ include "posterra.postgresSslQuery" . }}
+            {{- include "posterra.secretEnv" (dict "root" . "name" "LITELLM_MASTER_KEY" "key" "litellm-master-key") | nindent 12 }}
+            {{- include "posterra.secretEnv" (dict "root" . "name" "LITELLM_SALT_KEY" "key" "litellm-salt-key") | nindent 12 }}
+            {{- if include "posterra.platformEnabled" . }}
+            # Also set in general_settings, but LiteLLM only reads that once the
+            # config is loaded; the env var makes /model/new work from the first
+            # request, so the Platform API's first gateway sync isn't refused.
+            - name: STORE_MODEL_IN_DB
+              value: "True"
+            {{- end }}
+            - name: REDIS_HOST
+              value: {{ include "posterra.valkeyHost" . | quote }}
+            - name: REDIS_PORT
+              value: {{ include "posterra.valkeyPort" . | quote }}
+            {{- include "posterra.secretEnv" (dict "root" . "name" "REDIS_PASSWORD" "key" "valkey-password") | nindent 12 }}
+            {{- if and (not .Values.valkey.enabled) .Values.valkey.external.tls }}
+            - name: REDIS_SSL
+              value: "True"
+            {{- end }}
+            # Open source features only: no LITELLM_LICENSE is ever set.
+            - name: LITELLM_LOG
+              value: INFO
+            - name: LITELLM_TELEMETRY
+              value: "False"
+            {{- if or $recordPrompts $checkPolicies }}
+            - name: POSTERRA_PLATFORM_URL
+              value: {{ include "posterra.platformUrl" . | quote }}
+            {{- include "posterra.secretEnv" (dict "root" . "name" "POSTERRA_INTERNAL_TOKEN" "key" "platform-internal-token") | nindent 12 }}
+            {{- end }}
+            {{- if $recordPrompts }}
+            - name: POSTERRA_RECORD_EMBEDDINGS
+              value: {{ .Values.platform.discovery.recordEmbeddingCalls | quote }}
+            {{- end }}
+            {{- if $checkPolicies }}
+            - name: POSTERRA_POLICY_FAIL_OPEN
+              value: {{ .Values.platform.policy.failOpen | quote }}
+            - name: POSTERRA_POLICY_TIMEOUT
+              value: {{ .Values.platform.policy.timeoutSeconds | quote }}
+            {{- end }}
+            - name: PROXY_BASE_URL
+              value: {{ include "posterra.url" (dict "root" . "name" "gateway") | quote }}
+            {{- if .Values.observability.enabled }}
+            {{- /* Without the GenAI opt-in LiteLLM keeps its stable litellm_request span
+                   name, which the SLO rules use (it names spans "chat <model>" with it). */}}
+            {{- include "posterra.otelEnv" (dict "root" . "service" "posterra-gateway" "semconv" "http") | nindent 12 }}
+            # LiteLLM's otel callback reads the standard OTEL_EXPORTER_OTLP_* settings.
+            # Prompts and responses stay out of OTel (Langfuse and the prompt
+            # record keep them); the collector also strips them for AIOps tools.
+            - name: OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT
+              value: "false"
+            - name: LITELLM_OTEL_INTEGRATION_ENABLE_METRICS
+              value: "true"
+            {{- end }}
+            {{- if .Values.langfuse.enabled }}
+            - name: LANGFUSE_HOST
+              value: {{ include "posterra.langfuseInternalUrl" . | quote }}
+            {{- include "posterra.secretEnv" (dict "root" . "name" "LANGFUSE_PUBLIC_KEY" "key" "langfuse-public-key") | nindent 12 }}
+            {{- include "posterra.secretEnv" (dict "root" . "name" "LANGFUSE_SECRET_KEY" "key" "langfuse-secret-key") | nindent 12 }}
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: 4000
+          startupProbe:
+            httpGet: { path: /health/liveliness, port: http }
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: { path: /health/readiness, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /health/liveliness, port: http }
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.litellm.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/litellm
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $name }}-config
+---
+{{- /*
+Registers the Langflow builder key with the gateway after every install or
+upgrade. The key value is generated in the Secret, so Langflow can read it
+without any RBAC. In Phase 1 the Platform API creates one key per agent.
+*/}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}-register-keys
+  labels:
+    {{- include "posterra.labels" (dict "root" . "component" "litellm-setup") | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 10
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      labels:
+        {{- include "posterra.selectorLabels" (dict "root" . "component" "litellm-setup") | nindent 8 }}
+    spec:
+      restartPolicy: OnFailure
+      {{- include "posterra.podSecurity" . | nindent 6 }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+        runAsNonRoot: true
+        runAsUser: 100
+      containers:
+        - name: register
+          image: {{ include "posterra.image" .Values.tools.curlImage }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          env:
+            - name: GATEWAY
+              value: {{ include "posterra.litellmUrl" . }}
+            {{- include "posterra.secretEnv" (dict "root" . "name" "MASTER_KEY" "key" "litellm-master-key") | nindent 12 }}
+            {{- include "posterra.secretEnv" (dict "root" . "name" "LANGFLOW_KEY" "key" "langflow-gateway-key") | nindent 12 }}
+          command: ["sh", "-ec"]
+          args:
+            - |
+              until curl -fsS "$GATEWAY/health/readiness" >/dev/null; do echo "waiting for gateway"; sleep 5; done
+              if curl -fsS -H "Authorization: Bearer $MASTER_KEY" "$GATEWAY/key/info?key=$LANGFLOW_KEY" >/dev/null 2>&1; then
+                echo "langflow-builder key already registered"
+                exit 0
+              fi
+              curl -fsS -X POST "$GATEWAY/key/generate" \
+                -H "Authorization: Bearer $MASTER_KEY" -H "Content-Type: application/json" \
+                -d "{\"key\": \"$LANGFLOW_KEY\", \"key_alias\": \"langflow-builder\", \"metadata\": {\"owner\": \"posterra\", \"purpose\": \"builder test runs\"}}" \
+                >/dev/null
+              echo "langflow-builder key registered"
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { memory: 64Mi }
+{{- end }}

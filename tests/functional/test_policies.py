@@ -29,7 +29,7 @@ def test_gateway_policy_lifecycle():
         page = browser.new_page(base_url=os.environ["POSTERRA_TEST_URL"])
         page.goto("/policies")
         page.locator("#username").fill(
-            os.environ.get("POSTERRA_TEST_USER", "loom-admin")
+            os.environ.get("POSTERRA_TEST_USER", "posterra-admin")
         )
         page.locator("#password").fill(os.environ["POSTERRA_TEST_PASSWORD"])
         page.locator("#kc-login").click()

@@ -6,13 +6,13 @@ import httpx
 import jwt
 import pytest
 
-from loom_platform import db
-from loom_platform.adapters.litellm import LiteLLM
-from loom_platform.config import Settings, get_settings
-from loom_platform.deps import Adapters, set_adapters
-from loom_platform.main import create_app
+from posterra_platform import db
+from posterra_platform.adapters.litellm import LiteLLM
+from posterra_platform.config import Settings, get_settings
+from posterra_platform.deps import Adapters, set_adapters
+from posterra_platform.main import create_app
 
-GATEWAY = "https://gateway.loom.example"
+GATEWAY = "https://gateway.posterra.example"
 
 
 def _token(roles: list[str]) -> str:
@@ -25,7 +25,7 @@ async def setup(tmp_path):
         database_url=f"sqlite+aiosqlite:///{tmp_path}/api.db",
         auth_insecure_dev=True,
         gateway_public_url=GATEWAY,
-        auth_public_url="https://auth.loom.example",
+        auth_public_url="https://auth.posterra.example",
     )
     db.init_engine(settings.database_url)
     await db.create_schema()
@@ -48,12 +48,12 @@ async def setup(tmp_path):
 async def _get(app, host: str, roles: list[str] | None):
     headers = {"X-Forwarded-Access-Token": _token(roles)} if roles is not None else {}
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=f"https://{host}") as c:
-        return await c.get("/loom-sso/gateway-ui", headers=headers)
+        return await c.get("/posterra-sso/gateway-ui", headers=headers)
 
 
 async def test_admin_opens_gateway_ui_without_master_key(setup):
     app, logins = setup
-    r = await _get(app, "gateway.loom.example", ["loom-platform-admin"])
+    r = await _get(app, "gateway.posterra.example", ["posterra-platform-admin"])
     assert r.status_code == 303
     assert r.headers["location"] == f"{GATEWAY}/ui/"
     cookie = r.headers["set-cookie"]
@@ -66,20 +66,22 @@ async def test_admin_opens_gateway_ui_without_master_key(setup):
 
 async def test_only_admins_on_the_gateway_host(setup):
     app, logins = setup
-    assert (await _get(app, "gateway.loom.example", None)).status_code == 401
-    assert (await _get(app, "gateway.loom.example", ["loom-builder"])).status_code == 403
+    assert (await _get(app, "gateway.posterra.example", None)).status_code == 401
+    assert (await _get(app, "gateway.posterra.example", ["posterra-builder"])).status_code == 403
     # Never sets the UI session on another Posterra address (the console).
-    assert (await _get(app, "console.loom.example", ["loom-platform-admin"])).status_code == 404
+    assert (await _get(app, "console.posterra.example", ["posterra-platform-admin"])).status_code == 404
     assert logins == []
 
 
-async def test_tools_links_use_the_loom_sign_in(setup):
+async def test_tools_links_use_the_posterra_sign_in(setup):
     app, _ = setup
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://console.loom.example") as c:
-        me = (await c.get("/api/me", headers={"Authorization": f"Bearer {_token(['loom-platform-admin'])}"})).json()
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="https://console.posterra.example"
+    ) as c:
+        me = (await c.get("/api/me", headers={"Authorization": f"Bearer {_token(['posterra-platform-admin'])}"})).json()
     urls = {t["id"]: t["url"] for t in me["tools"]}
-    assert urls["gateway"] == f"{GATEWAY}/loom-sso/gateway-ui"
-    assert urls["keycloak"] == "https://auth.loom.example/admin/loom/console/"
+    assert urls["gateway"] == f"{GATEWAY}/posterra-sso/gateway-ui"
+    assert urls["keycloak"] == "https://auth.posterra.example/admin/posterra/console/"
 
 
 async def db_events():

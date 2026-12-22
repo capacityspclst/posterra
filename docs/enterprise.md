@@ -1,6 +1,6 @@
 # Posterra Enterprise: paid features
 
-**Status:** Proposal for review · **Date:** 2026-12-01 · **Licensing rules:** [licensing.md](licensing.md#rules-for-loom-enterprise)
+**Status:** Proposal for review · **Date:** 2026-12-01 · **Licensing rules:** [licensing.md](licensing.md#rules-for-posterra-enterprise)
 
 Posterra's core is Apache-2.0. Posterra Enterprise adds paid features in a separate `ee/` directory under a commercial licence. This page lists candidate features and checks each one against the licences of the software Posterra builds on.
 

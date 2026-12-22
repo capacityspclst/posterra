@@ -34,7 +34,7 @@ def test_ai_ledger_month_end():
         )
         page.goto("/ledger")
         page.locator("#username").fill(
-            os.environ.get("POSTERRA_TEST_USER", "loom-admin")
+            os.environ.get("POSTERRA_TEST_USER", "posterra-admin")
         )
         page.locator("#password").fill(os.environ["POSTERRA_TEST_PASSWORD"])
         page.locator("#kc-login").click()
@@ -140,7 +140,7 @@ def test_ai_ledger_month_end():
             with page.expect_download() as pending:
                 page.get_by_role("link", name=label).click()
             file = pending.value
-            assert file.suggested_filename == f"loom-ai-{format_name}-{month}.csv"
+            assert file.suggested_filename == f"posterra-ai-{format_name}-{month}.csv"
             with file.path().open(encoding="utf-8", newline="") as handle:
                 return list(csv.DictReader(handle))
 
@@ -168,7 +168,7 @@ def test_ai_ledger_month_end():
             if line["code"] == code
         )
         assert (
-            chargeback["outside_loom_usd"],
+            chargeback["outside_posterra_usd"],
             chargeback["seats_usd"],
             chargeback["total_usd"],
         ) == (

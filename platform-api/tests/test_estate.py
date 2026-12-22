@@ -10,27 +10,27 @@ import httpx
 import pytest
 
 os.environ.update(
-    LOOM_AUTH_INSECURE_DEV="true",
-    LOOM_ENCRYPTION_KEY="test-encryption-key",
-    LOOM_INTERNAL_TOKEN="test-internal",
-    LOOM_CONNECTOR_HUB_URL="",
+    POSTERRA_AUTH_INSECURE_DEV="true",
+    POSTERRA_ENCRYPTION_KEY="test-encryption-key",
+    POSTERRA_INTERNAL_TOKEN="test-internal",
+    POSTERRA_CONNECTOR_HUB_URL="",
 )
 
 from test_connectors import ADMIN, GRAPH, token  # noqa: E402
 from test_providers_keys import FakeIdentity, FakeLiteLLM  # noqa: E402
 
-from loom_platform import config, db, deps, mock_saas  # noqa: E402
-from loom_platform.adapters.litellm import LiteLLM  # noqa: E402
-from loom_platform.connectors import hub, msgraph  # noqa: E402
-from loom_platform.estate import catalog, logs  # noqa: E402
+from posterra_platform import config, db, deps, mock_saas  # noqa: E402
+from posterra_platform.adapters.litellm import LiteLLM  # noqa: E402
+from posterra_platform.connectors import hub, msgraph  # noqa: E402
+from posterra_platform.estate import catalog, logs  # noqa: E402
 
-BUILDER = {"Authorization": f"Bearer {token('bo', roles=('loom-builder',))}"}
+BUILDER = {"Authorization": f"Bearer {token('bo', roles=('posterra-builder',))}"}
 
 
 @pytest.fixture
 async def api(tmp_path):
-    os.environ["LOOM_CONNECTOR_SECRET_DIR"] = str(tmp_path)
-    os.environ["LOOM_GATEWAY_PUBLIC_URL"] = "https://gateway.acme.example"
+    os.environ["POSTERRA_CONNECTOR_SECRET_DIR"] = str(tmp_path)
+    os.environ["POSTERRA_GATEWAY_PUBLIC_URL"] = "https://gateway.acme.example"
     config.get_settings.cache_clear()
     db.init_engine(f"sqlite+aiosqlite:///{tmp_path}/e.db")
     await db.create_schema()
@@ -42,13 +42,13 @@ async def api(tmp_path):
     async with db.sessions()() as s:
         s.add(db.Alias(name="agent-default", model_ids=[]))
         await s.commit()
-    from loom_platform.main import create_app
+    from posterra_platform.main import create_app
 
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app()), base_url="http://loom") as client:
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app()), base_url="http://posterra") as client:
         client.fake = fake
         yield client
     hub.set_transport(None)
-    os.environ.pop("LOOM_GATEWAY_PUBLIC_URL", None)
+    os.environ.pop("POSTERRA_GATEWAY_PUBLIC_URL", None)
     config.get_settings.cache_clear()
 
 
@@ -160,7 +160,7 @@ async def test_wrong_connection_and_non_admin(api):
 
 
 # ------------------------------------------------------------------ decide
-async def test_import_then_onboard_with_a_loom_key(api):
+async def test_import_then_onboard_with_a_posterra_key(api):
     content = "user,host,bytes\nsam@acme.example,api.openai.com,4000\nsam@acme.example,api.openai.com,1000\n"
     r = await api.post("/api/estate/import", json={"source": "Zscaler export", "content": content}, headers=ADMIN)
     assert r.status_code == 200, r.text
@@ -178,11 +178,11 @@ async def test_import_then_onboard_with_a_loom_key(api):
     )
     assert r.status_code == 200, r.text
     out = r.json()
-    assert out["key"].startswith("sk-loom-secret") and out["app"]["status"] == "onboarded"
+    assert out["key"].startswith("sk-posterra-secret") and out["app"]["status"] == "onboarded"
     assert out["key"] in out["steps"][0]["code"] and "https://gateway.acme.example/v1" in out["steps"][0]["code"]
     lite = next(iter(api.fake.keys.values()))
     assert lite["team_id"] == "ws-data-science" and lite["max_budget"] == 200
-    assert lite["metadata"]["loom_key_name"] == "OpenAI API (onboarded)"
+    assert lite["metadata"]["posterra_key_name"] == "OpenAI API (onboarded)"
 
     # the key shows in central key management, and the key itself is never kept
     keys = (await api.get("/api/keys", headers=ADMIN)).json()["keys"]
@@ -330,7 +330,7 @@ async def test_entra_consent_is_reconciled_per_tenant(api):
 async def test_database_readiness_is_independent_of_liveness(api, monkeypatch):
     from sqlalchemy.exc import SQLAlchemyError
 
-    from loom_platform import main
+    from posterra_platform import main
 
     assert (await api.get("/readyz")).status_code == 200
 

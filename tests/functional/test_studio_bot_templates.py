@@ -18,7 +18,7 @@ def checked(response, status=200):
 
 @pytest.mark.parametrize(("template", "stages"), [("observable-chat-bot", 1), ("draft-and-review-bot", 2)])
 def test_published_bot_template_records_each_model_stage(template, stages):
-    source = Path(__file__).resolve().parents[2] / "deploy/helm/loom/flows" / f"{template}.json"
+    source = Path(__file__).resolve().parents[2] / "deploy/helm/posterra/flows" / f"{template}.json"
     graph = json.loads(source.read_text())
     name = f"functional-{template}-{uuid4().hex[:8]}"
     graph.update(name=name, endpoint_name=name)
@@ -35,7 +35,7 @@ def test_published_bot_template_records_each_model_stage(template, stages):
             return page
 
         administrator = sign_in(
-            os.environ.get("POSTERRA_TEST_USER", "loom-admin"),
+            os.environ.get("POSTERRA_TEST_USER", "posterra-admin"),
             os.environ["POSTERRA_TEST_PASSWORD"],
         )
         builder = sign_in(

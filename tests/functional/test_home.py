@@ -10,7 +10,7 @@ from playwright.sync_api import expect, sync_playwright
 
 def test_home_and_setup_checklist():
     base_url = os.environ["POSTERRA_TEST_URL"].rstrip("/")
-    username = os.environ.get("POSTERRA_TEST_USER", "loom-admin")
+    username = os.environ.get("POSTERRA_TEST_USER", "posterra-admin")
 
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(
@@ -45,7 +45,7 @@ def test_home_and_setup_checklist():
             "Connect an additional model provider": bool(live_data("/api/providers")["accounts"]),
             "Let people sign in with Microsoft": bool(live_data("/api/identity/entra").get("enabled")),
             "Add your team": any(
-                user["username"] not in {"loom-admin", "builder"} for user in live_data("/api/users")["users"]
+                user["username"] not in {"posterra-admin", "builder"} for user in live_data("/api/users")["users"]
             ),
             "Turn on a policy": any(
                 policy["mode"] in {"enforce", "monitor"} for policy in live_data("/api/policies")["policies"]

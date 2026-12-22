@@ -9,8 +9,8 @@ import httpx
 import jwt
 import pytest
 
-from loom_platform import coding_keys, config, db, deps, mock_saas
-from loom_platform.connectors import hub
+from posterra_platform import coding_keys, config, db, deps, mock_saas
+from posterra_platform.connectors import hub
 
 
 def headers(username, *roles, groups=(), email=""):
@@ -25,10 +25,10 @@ def headers(username, *roles, groups=(), email=""):
     return {"Authorization": "Bearer " + jwt.encode(claims, "x" * 32, algorithm="HS256")}
 
 
-ADMIN = headers("admin", "loom-platform-admin")
-DEV = headers("Dana", "loom-builder", groups=["/workspaces/payments"])
-SAM = headers("sam.rivera", "loom-builder", email="sam.rivera@acme.example")
-VIEWER = headers("vic", "loom-viewer")
+ADMIN = headers("admin", "posterra-platform-admin")
+DEV = headers("Dana", "posterra-builder", groups=["/workspaces/payments"])
+SAM = headers("sam.rivera", "posterra-builder", email="sam.rivera@acme.example")
+VIEWER = headers("vic", "posterra-viewer")
 LIST_TOOLS = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
 ASK = {"tool": "Cline", "purpose": "Refactoring the payments service", "models": ["agent-default"], "budget_usd": 40}
 
@@ -65,13 +65,13 @@ class FakeGateway:
 
 @pytest.fixture
 async def api(tmp_path, monkeypatch):
-    monkeypatch.setenv("LOOM_AUTH_INSECURE_DEV", "true")
-    monkeypatch.setenv("LOOM_ENCRYPTION_KEY", "k")
-    monkeypatch.setenv("LOOM_CONNECTOR_HUB_URL", "")
-    monkeypatch.setenv("LOOM_CONNECTOR_SECRET_DIR", str(tmp_path / "secrets"))
-    monkeypatch.setenv("LOOM_GATEWAY_PUBLIC_URL", "https://gateway.example.com")
-    monkeypatch.setenv("LOOM_CONNECTORS_PUBLIC_URL", "https://connectors.example.com")
-    monkeypatch.setenv("LOOM_DEV_KEY_BUDGET_USD", "25")
+    monkeypatch.setenv("POSTERRA_AUTH_INSECURE_DEV", "true")
+    monkeypatch.setenv("POSTERRA_ENCRYPTION_KEY", "k")
+    monkeypatch.setenv("POSTERRA_CONNECTOR_HUB_URL", "")
+    monkeypatch.setenv("POSTERRA_CONNECTOR_SECRET_DIR", str(tmp_path / "secrets"))
+    monkeypatch.setenv("POSTERRA_GATEWAY_PUBLIC_URL", "https://gateway.example.com")
+    monkeypatch.setenv("POSTERRA_CONNECTORS_PUBLIC_URL", "https://connectors.example.com")
+    monkeypatch.setenv("POSTERRA_DEV_KEY_BUDGET_USD", "25")
     (tmp_path / "secrets").mkdir()
     config.get_settings.cache_clear()
     db.init_engine(f"sqlite+aiosqlite:///{tmp_path}/c.db")
@@ -92,9 +92,9 @@ async def api(tmp_path, monkeypatch):
     hub._windows.clear()
     await mock_saas.reset()
     monkeypatch.setattr(mock_saas, "SN_APPROVE_AFTER", 0)
-    from loom_platform.main import create_app
+    from posterra_platform.main import create_app
 
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app()), base_url="http://loom") as client:
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app()), base_url="http://posterra") as client:
         client.gw = gw
         yield client
     hub.set_transport(None)
@@ -111,7 +111,7 @@ async def servicenow(api, catalog_item=""):
             "settings": {
                 "instance_url": "http://mock/servicenow",
                 "auth": "basic",
-                "username": "loom.integration",
+                "username": "posterra.integration",
                 "password": "demo-password",
             },
         },

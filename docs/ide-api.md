@@ -23,7 +23,7 @@ Send the key as `Authorization: Bearer sk-…`. Also send `X-Posterra-Client: <n
 
 ## GET /api/ide/config
 
-Everything a client needs. Read it again every `refresh_seconds` (60 by default, `LOOM_IDE_REFRESH_SECONDS`).
+Everything a client needs. Read it again every `refresh_seconds` (60 by default, `POSTERRA_IDE_REFRESH_SECONDS`).
 
 ```json
 {
@@ -120,7 +120,7 @@ The answer is `{"decision": "allow" | "deny", "reasons": [...], "id": 123}`. On 
 
 At `guided`, the Connector Hub's MCP server also offers that key only tools that read. Both checks rely on the client telling the truth about `auto`. A client that ignores the level and says `false` gets past this check, but its actions are still recorded with the client's name, and the policies still apply. The level and `auto` are in the policy input too (`input.level`, `input.auto`), so a policy can use them.
 
-Posterra keeps each checked action for replay, for `LOOM_IDE_ACTION_DAYS` (90 by default). It stores the kind, the command, path, tool or URL (with secrets replaced), `auto`, the level, the decision, the client, the person and the workspace. Policy decisions appear on the Policies page like the others.
+Posterra keeps each checked action for replay, for `POSTERRA_IDE_ACTION_DAYS` (90 by default). It stores the kind, the command, path, tool or URL (with secrets replaced), `auto`, the level, the decision, the client, the person and the workspace. Policy decisions appear on the Policies page like the others.
 
 ## Skills
 

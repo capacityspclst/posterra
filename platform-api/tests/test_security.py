@@ -6,11 +6,11 @@ import httpx
 import jwt
 import pytest
 
-from loom_platform import auth, db
-from loom_platform.config import Settings, get_settings
-from loom_platform.deps import Adapters, set_adapters
-from loom_platform.ledger.export import _cell
-from loom_platform.main import create_app
+from posterra_platform import auth, db
+from posterra_platform.config import Settings, get_settings
+from posterra_platform.deps import Adapters, set_adapters
+from posterra_platform.ledger.export import _cell
+from posterra_platform.main import create_app
 
 
 @pytest.fixture
@@ -21,10 +21,10 @@ async def client(tmp_path):
     set_adapters(Adapters(gateway=None, identity=None, kube=None, builder=None))  # type: ignore[arg-type]
     app = create_app()
     app.dependency_overrides[get_settings] = lambda: settings
-    token = jwt.encode({"sub": "ann", "preferred_username": "ann", "roles": ["loom-platform-admin"]}, "x")
+    token = jwt.encode({"sub": "ann", "preferred_username": "ann", "roles": ["posterra-platform-admin"]}, "x")
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app),
-        base_url="https://console.loom.example",
+        base_url="https://console.posterra.example",
         headers={"X-Forwarded-Access-Token": token},
     ) as c:
         yield c
@@ -74,14 +74,14 @@ def test_default_studio_catalog_fetches_no_web_addresses():
     import json
     from pathlib import Path
 
-    from loom_platform.routers.studio import DEFAULT_CATALOG
+    from posterra_platform.routers.studio import DEFAULT_CATALOG
 
     fetchers = {"URLComponent", "APIRequest", "WebSearch", "RSSReaderComponent", "SearchAPI", "Webhook"}
     assert not fetchers & set(DEFAULT_CATALOG["components"])
-    flows = Path(__file__).resolve().parents[2] / "deploy/helm/loom/flows"
+    flows = Path(__file__).resolve().parents[2] / "deploy/helm/posterra/flows"
     for template in DEFAULT_CATALOG["templates"]:
         flow = json.loads((flows / f"{template.replace('_', '-')}.json").read_text())
         types = {n["data"].get("type") for n in flow["data"]["nodes"] if "data" in n}
         assert not fetchers & types, template
         approved = set(DEFAULT_CATALOG["components"]) | {"note"}
-        assert {t for t in types if not t.startswith("ext:loom:")} <= approved, template
+        assert {t for t in types if not t.startswith("ext:posterra:")} <= approved, template

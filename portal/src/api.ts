@@ -351,7 +351,7 @@ export interface EntraStatus {
   display_name?: string;
   tenant_id?: string;
   client_id?: string;
-  group_mappings?: { entra_group_id: string; loom_group: string }[];
+  group_mappings?: { entra_group_id: string; posterra_group: string }[];
   redirect_uri: string;
 }
 
@@ -652,7 +652,7 @@ export interface UsageSource {
   enabled: boolean;
   provider: string;
   base_url: string;
-  includes_loom: boolean;
+  includes_posterra: boolean;
   secret_set: boolean;
   secret_hint: string;
   ingest_url: string;
@@ -672,22 +672,22 @@ export interface UsageAmount {
 }
 
 /** One day of usage, through Posterra and outside it. */
-export type UsageDay = { day: string; loom_tokens: number; loom_cost_usd: number; outside_tokens: number; outside_cost_usd: number };
+export type UsageDay = { day: string; posterra_tokens: number; posterra_cost_usd: number; outside_tokens: number; outside_cost_usd: number };
 /** A day with no usage, to fill gaps in the chart. */
-export const emptyUsageDay = (day: string): UsageDay => ({ day, loom_tokens: 0, loom_cost_usd: 0, outside_tokens: 0, outside_cost_usd: 0 });
+export const emptyUsageDay = (day: string): UsageDay => ({ day, posterra_tokens: 0, posterra_cost_usd: 0, outside_tokens: 0, outside_cost_usd: 0 });
 
 /** The AI usage page (GET /api/usage). */
 export interface UsageOverview {
   period: { days: number; from: string };
   totals: {
-    loom: UsageAmount;
+    posterra: UsageAmount;
     outside: UsageAmount;
     expenses: { charges: number; cost_usd: number };
-    share_through_loom: { by_cost: number | null; by_tokens: number | null };
+    share_through_posterra: { by_cost: number | null; by_tokens: number | null };
   };
   daily: UsageDay[];
-  by_source: (UsageAmount & { id: string; name: string; kind: UsageKind; cost_known: boolean; loom_removed?: { tokens: number; cost_usd: number } })[];
-  by_provider: { provider: string; loom_tokens: number; loom_cost_usd: number; outside_tokens: number; outside_cost_usd: number }[];
+  by_source: (UsageAmount & { id: string; name: string; kind: UsageKind; cost_known: boolean; posterra_removed?: { tokens: number; cost_usd: number } })[];
+  by_provider: { provider: string; posterra_tokens: number; posterra_cost_usd: number; outside_tokens: number; outside_cost_usd: number }[];
   top_models: { provider: string; model: string; tokens: number; requests: number; cost_usd: number }[];
   top_principals: { source: string; provider: string; principal: string; tokens: number; requests: number; cost_usd: number }[];
   overlap_providers: string[];

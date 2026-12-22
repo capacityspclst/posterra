@@ -1,0 +1,78 @@
+# Enterprise profile: AKS (reference) or any conformant Kubernetes cluster.
+# This is the starting point for Phase 3; values marked CHANGE ME must be set.
+#
+#   helm upgrade --install posterra deploy/helm/posterra -n posterra --create-namespace \
+#     -f deploy/helm/posterra/values-enterprise.yaml -f my-org.yaml
+
+global:
+  baseDomain: posterra.example.com          # CHANGE ME
+  tls:
+    enabled: true
+    secretName: posterra-tls                # issued by cert-manager (wildcard for *.baseDomain)
+
+ingress:
+  # AKS application routing add-on (managed NGINX). Any controller works.
+  className: webapprouting.kubernetes.azure.com
+
+# Credentials come from Azure Key Vault (or OpenBao) through External Secrets
+# Operator. The Secret must hold the same keys as templates/secrets.yaml.
+secrets:
+  existingSecret: posterra-secrets
+
+keycloak:
+  replicas: 2
+  entraId:
+    enabled: true
+    tenantId: 00000000-0000-0000-0000-000000000000   # CHANGE ME
+    clientId: 00000000-0000-0000-0000-000000000000   # CHANGE ME
+    groupMappings: []                                # CHANGE ME, see docs/runbooks/entra-id.md
+
+# Managed data services (swap-ins). Set enabled=true to keep them in-cluster.
+postgres:
+  enabled: false
+  external:
+    host: posterra-pg.postgres.database.azure.com        # CHANGE ME
+    sslmode: require
+valkey:
+  enabled: false
+  external:
+    host: posterra-cache.redis.cache.windows.net          # CHANGE ME
+    port: 6380
+    tls: true
+
+litellm:
+  replicas: 2
+
+langflow:
+  # Langflow keeps local files; stay at 1 replica until Phase 3 splits the
+  # builder from the published-agent runtime.
+  replicas: 1
+
+models:
+  ollama:
+    mode: disabled
+  vllm:
+    mode: cluster
+    cluster:
+      model: Qwen/Qwen2.5-7B-Instruct
+      gpus: 1
+      nodeSelector:
+        agentpool: gpu
+      tolerations:
+        - key: sku
+          operator: Equal
+          value: gpu
+          effect: NoSchedule
+  aliases:
+    - name: agent-default
+      provider: vllm
+      type: chat
+      model: Qwen/Qwen2.5-7B-Instruct
+  fallbacks: []
+
+langfuse:
+  s3:
+    enabled: false
+    external:
+      endpoint: https://s3.example.com      # CHANGE ME (S3-compatible endpoint)
+      forcePathStyle: true

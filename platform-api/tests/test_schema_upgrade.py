@@ -8,7 +8,7 @@ from sqlalchemy import text
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from loom_platform import db
+from posterra_platform import db
 
 # Before 0.5.0, agents had no budget in dollars and no review columns.
 OLD_AGENTS = """CREATE TABLE agents (
@@ -50,9 +50,9 @@ async def test_upgrade_adds_columns_on_sqlite(tmp_path):
     assert await _upgrade(f"sqlite+aiosqlite:///{tmp_path}/old.db") == (0.0, "", "", None)
 
 
-PG = os.environ.get("LOOM_TEST_POSTGRES_URL", "")
+PG = os.environ.get("POSTERRA_TEST_POSTGRES_URL", "")
 
 
-@pytest.mark.skipif(not PG, reason="set LOOM_TEST_POSTGRES_URL (postgresql+asyncpg://...) to run on PostgreSQL")
+@pytest.mark.skipif(not PG, reason="set POSTERRA_TEST_POSTGRES_URL (postgresql+asyncpg://...) to run on PostgreSQL")
 async def test_upgrade_adds_columns_on_postgres():
     assert await _upgrade(PG) == (0.0, "", "", None)

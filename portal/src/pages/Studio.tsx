@@ -11,7 +11,7 @@ interface CatalogComponent {
   name: string;
   description: string;
   legacy: boolean;
-  loom: boolean;
+  posterra: boolean;
   approved: boolean;
   visible: boolean;
 }
@@ -25,7 +25,7 @@ export interface CatalogData {
 }
 
 const CATEGORY_NAMES: Record<string, string> = {
-  loom: "Posterra",
+  posterra: "Posterra",
   input_output: "Inputs and outputs",
   models_and_agents: "Models and agents",
   data_source: "Data sources",
@@ -62,12 +62,12 @@ export default function Studio() {
       if (!showAll && !c.approved && !approved.has(c.key)) continue;
       out.set(c.category, [...(out.get(c.category) ?? []), c]);
     }
-    return [...out.entries()].sort(([a], [b]) => (a === "loom" ? -1 : b === "loom" ? 1 : a.localeCompare(b)));
+    return [...out.entries()].sort(([a], [b]) => (a === "posterra" ? -1 : b === "posterra" ? 1 : a.localeCompare(b)));
   }, [data, showAll, approved]);
 
   const dirty =
     !!data &&
-    (data.components.some((c) => !c.loom && c.approved !== approved.has(c.key)) ||
+    (data.components.some((c) => !c.posterra && c.approved !== approved.has(c.key)) ||
       data.templates.some((t) => t.approved !== templates.has(t.key)));
 
   const toggle = (set: Set<string>, update: (s: Set<string>) => void, key: string, on: boolean) => {
@@ -122,8 +122,8 @@ export default function Studio() {
                   <label key={c.key} title={c.description}>
                     <input
                       type="checkbox"
-                      checked={c.loom || approved.has(c.key)}
-                      disabled={c.loom}
+                      checked={c.posterra || approved.has(c.key)}
+                      disabled={c.posterra}
                       onChange={(e) => toggle(approved, setApproved, c.key, e.target.checked)}
                     />
                     <span>

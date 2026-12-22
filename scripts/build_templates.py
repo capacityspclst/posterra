@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the Posterra Studio starter templates (deploy/helm/loom/flows/*.json).
+"""Build the Posterra Studio starter templates (deploy/helm/posterra/flows/*.json).
 
 Templates are generated from a running Posterra Studio so that every node carries
 the exact component code of the Langflow version in use. Re-run after
@@ -28,14 +28,14 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-OUT = Path(__file__).resolve().parent.parent / "deploy" / "helm" / "loom" / "flows"
+OUT = Path(__file__).resolve().parent.parent / "deploy" / "helm" / "posterra" / "flows"
 URL = os.environ.get("STUDIO_URL", "http://localhost:7860").rstrip("/")
 TOKEN = os.environ.get("STUDIO_TOKEN", "")
 
-LOOM_MODEL = "ext:loom:LoomModelComponent@extra"
-LOOM_KNOWLEDGE = "ext:loom:LoomKnowledgeComponent@extra"
-LOOM_AGENT_CALL = "ext:loom:LoomAgentCallComponent@extra"
-LOOM_CONNECTOR = "ext:loom:LoomConnectorComponent@extra"
+POSTERRA_MODEL = "ext:posterra:PosterraModelComponent@extra"
+POSTERRA_KNOWLEDGE = "ext:posterra:PosterraKnowledgeComponent@extra"
+POSTERRA_AGENT_CALL = "ext:posterra:PosterraAgentCallComponent@extra"
+POSTERRA_CONNECTOR = "ext:posterra:PosterraConnectorComponent@extra"
 # Local testing against a Studio without Keycloak: STUDIO_AUTH_HEADER=Authorization
 # and STUDIO_TOKEN="Bearer <Langflow token>".
 AUTH_HEADER = os.environ.get("STUDIO_AUTH_HEADER", "X-Forwarded-Access-Token")
@@ -184,7 +184,7 @@ class Flow:
         )
 
     def dump(self, filename: str) -> None:
-        """Write the flow as a template file in deploy/helm/loom/flows/."""
+        """Write the flow as a template file in deploy/helm/posterra/flows/."""
         doc = {
             "name": self.name,
             "description": self.description,
@@ -205,11 +205,11 @@ def ask_your_documents() -> None:
         "Ask your documents",
         "Upload files and ask questions about them. Answers quote the passages they come from.",
         "FileText",
-        ["q-a", "rag", "loom"],
+        ["q-a", "rag", "posterra"],
     )
     chat = f.node("ChatInput", 0, 320)
     files = f.node("File", 0, -40)
-    kb = f.node(LOOM_KNOWLEDGE, 420, 0, {"collection": "my-documents", "top_k": 4})
+    kb = f.node(POSTERRA_KNOWLEDGE, 420, 0, {"collection": "my-documents", "top_k": 4})
     prompt = f.prompt(
         840,
         120,
@@ -220,7 +220,7 @@ def ask_your_documents() -> None:
             "Passages:\n{passages}\n\nQuestion: {question}\n\nAnswer:"
         ),
     )
-    model = f.node(LOOM_MODEL, 1260, 120, {"temperature": 0.1})
+    model = f.node(POSTERRA_MODEL, 1260, 120, {"temperature": 0.1})
     out = f.node("ChatOutput", 1680, 160)
     f.link(files, "message", kb, "documents")
     f.link(chat, "message", kb, "query")
@@ -246,10 +246,10 @@ def assistant_with_tools() -> None:
         "Assistant with tools",
         "A chat assistant that can do math and knows today's date. A good first agent.",
         "Bot",
-        ["agents", "assistants", "loom"],
+        ["agents", "assistants", "posterra"],
     )
     chat = f.node("ChatInput", 0, 200)
-    model = f.node(LOOM_MODEL, 0, -160)
+    model = f.node(POSTERRA_MODEL, 0, -160)
     agent = f.node(
         "Agent",
         440,
@@ -283,7 +283,7 @@ def email_triage() -> None:
         "Email triage",
         "Paste an email to get its category, how urgent it is and a draft reply.",
         "Mail",
-        ["classification", "content-generation", "loom"],
+        ["classification", "content-generation", "posterra"],
     )
     chat = f.node("ChatInput", 0, 120)
     prompt = f.prompt(
@@ -299,7 +299,7 @@ def email_triage() -> None:
             "Email:\n{email}"
         ),
     )
-    model = f.node(LOOM_MODEL, 840, 80, {"temperature": 0.1, "model_name": "agent-fast"})
+    model = f.node(POSTERRA_MODEL, 840, 80, {"temperature": 0.1, "model_name": "agent-fast"})
     out = f.node("ChatOutput", 1260, 120)
     f.link(chat, "message", prompt, "email")
     f.link(prompt, "prompt", model, "input_value")
@@ -321,10 +321,10 @@ def web_page_summary() -> None:
         "Summarize a web page",
         "Ask questions about a web page, or get a summary of it.",
         "Globe",
-        ["web-scraping", "q-a", "loom"],
+        ["web-scraping", "q-a", "posterra"],
     )
     chat = f.node("ChatInput", 0, 320)
-    page = f.node("URLComponent", 0, -60, {"urls": ["https://en.wikipedia.org/wiki/Loom"]})
+    page = f.node("URLComponent", 0, -60, {"urls": ["https://en.wikipedia.org/wiki/Large_language_model"]})
     prompt = f.prompt(
         460,
         100,
@@ -334,7 +334,7 @@ def web_page_summary() -> None:
             "If the request is just 'summarize', give five short bullet points."
         ),
     )
-    model = f.node(LOOM_MODEL, 880, 100)
+    model = f.node(POSTERRA_MODEL, 880, 100)
     out = f.node("ChatOutput", 1300, 140)
     page_out = next(o["name"] for o in f._node(page)["data"]["node"]["outputs"] if "Message" in o["types"])
     f.link(page, page_out, prompt, "page")
@@ -356,11 +356,11 @@ def agent_team() -> None:
         "Agent team",
         "A coordinator agent that hands questions to your other published agents.",
         "Users",
-        ["agents", "multi-agent", "loom"],
+        ["agents", "multi-agent", "posterra"],
     )
     chat = f.node("ChatInput", 0, 260)
-    model = f.node(LOOM_MODEL, 0, -120)
-    call_node = f.node(LOOM_AGENT_CALL, 0, 560, tool=True)
+    model = f.node(POSTERRA_MODEL, 0, -120)
+    call_node = f.node(POSTERRA_AGENT_CALL, 0, 560, tool=True)
     agent = f.node(
         "Agent",
         460,
@@ -395,12 +395,12 @@ def it_help_desk() -> None:
         "IT help desk",
         "Answers IT questions from the ServiceNow knowledge base, checks tickets and looks people up in Entra ID.",
         "LifeBuoy",
-        ["agents", "it", "connectors", "loom"],
+        ["agents", "it", "connectors", "posterra"],
     )
     chat = f.node("ChatInput", 0, 200)
-    model = f.node(LOOM_MODEL, 0, -160)
-    tickets = f.node(LOOM_CONNECTOR, 0, 560, tool=True)
-    people = f.node(LOOM_CONNECTOR, 0, 960, tool=True)
+    model = f.node(POSTERRA_MODEL, 0, -160)
+    tickets = f.node(POSTERRA_CONNECTOR, 0, 560, tool=True)
+    people = f.node(POSTERRA_CONNECTOR, 0, 960, tool=True)
     agent = f.node(
         "Agent",
         460,
@@ -439,7 +439,7 @@ def observable_chat_bot() -> None:
         "Observable chat bot",
         "A gateway-backed chat bot with a built-in observability checklist.",
         "Bot",
-        ["loom", "bot", "observability"],
+        ["posterra", "bot", "observability"],
     )
     chat = f.node("ChatInput", 0, 100)
     prompt = f.prompt(
@@ -447,7 +447,7 @@ def observable_chat_bot() -> None:
         100,
         "Answer the user's request clearly and briefly. If you lack information, say so.\n\nRequest: {request}",
     )
-    model = f.node(LOOM_MODEL, 800, 100, {"model_name": "agent-default", "max_tokens": 256})
+    model = f.node(POSTERRA_MODEL, 800, 100, {"model_name": "agent-default", "max_tokens": 256})
     out = f.node("ChatOutput", 1220, 100)
     f.link(chat, "message", prompt, "request")
     f.link(prompt, "prompt", model, "input_value")
@@ -475,7 +475,7 @@ def draft_and_review_bot() -> None:
         "Draft and review bot",
         "Draft a response, then run a separate review model call before presenting it to a human.",
         "ClipboardCheck",
-        ["loom", "bot", "observability", "review"],
+        ["posterra", "bot", "observability", "review"],
     )
     chat = f.node("ChatInput", 0, 140)
     draft_prompt = f.prompt(
@@ -484,7 +484,7 @@ def draft_and_review_bot() -> None:
         "Write a short draft for the request below. Do not invent facts.\n\nRequest: {request}",
     )
     draft = f.node(
-        LOOM_MODEL,
+        POSTERRA_MODEL,
         800,
         140,
         {"model_name": "agent-default", "temperature": 0.2, "max_tokens": 512},
@@ -497,7 +497,7 @@ def draft_and_review_bot() -> None:
         "Original request: {request}\n\nDraft: {draft}",
     )
     review = f.node(
-        LOOM_MODEL,
+        POSTERRA_MODEL,
         1640,
         140,
         {"model_name": "agent-default", "temperature": 0, "max_tokens": 768},

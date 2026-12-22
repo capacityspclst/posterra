@@ -8,7 +8,7 @@ The **Compliance** page in the Posterra Admin Console rates controls from three 
 
 Assessors usually get this evidence from forms people fill in. Posterra already holds most of it: the agent inventory, the policies and what they blocked, the audit log, alerts and the hash-chained prompt record. An **evidence pack** freezes the controls and the evidence behind them for a period, then hashes and signs the result, so an assessor can check it later. This is roadmap item 7 (release 0.6).
 
-Platform admins and compliance officers (the legal discovery roles, `loom-compliance` by default) can use the page.
+Platform admins and compliance officers (the legal discovery roles, `posterra-compliance` by default) can use the page.
 
 > The pack is evidence for an assessment, not legal advice. Most runtime duties in the EU AI Act fall on deployers and providers of **high-risk** systems. Use the inventory's risk scores and your own classification to decide which agents are in scope.
 
@@ -89,7 +89,7 @@ Evidence holds counts, names and settings. It never holds prompt or response tex
 
 1. rates every control on the period's evidence, with the notes;
 2. verifies the prompt record's whole hash chain;
-3. stores the pack, with the SHA-256 of its canonical JSON and an HMAC-SHA256 signature. The signing key is derived from `LOOM_ENCRYPTION_KEY` with its own label, so it is separate from the discovery export key.
+3. stores the pack, with the SHA-256 of its canonical JSON and an HMAC-SHA256 signature. The signing key is derived from `POSTERRA_ENCRYPTION_KEY` with its own label, so it is separate from the discovery export key.
 
 Each pack downloads as:
 

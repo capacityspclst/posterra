@@ -4,7 +4,7 @@ Incidents, catalog requests and knowledge: "my VPN keeps dropping" (search knowl
 
 ## In ServiceNow
 
-1. Create an integration user (for example `loom.integration`) with only the roles the actions need: `itil` for incidents and requested items, `catalog` to order catalog items, and `knowledge` for articles. Tick **Web service access only**.
+1. Create an integration user (for example `posterra.integration`) with only the roles the actions need: `itil` for incidents and requested items, `catalog` to order catalog items, and `knowledge` for articles. Tick **Web service access only**.
 2. Pick a sign-in method:
    - **OAuth client credentials** (recommended, Washington DC release or later): in **System OAuth > Application Registry**, create an OAuth API endpoint for external clients. Turn on the client credentials grant and set the integration user as the OAuth application user. Note the client ID and secret.
    - **Basic**: the integration user's name and password.

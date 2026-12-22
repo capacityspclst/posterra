@@ -9,7 +9,7 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-CHART="$ROOT/deploy/helm/loom"
+CHART="$ROOT/deploy/helm/posterra"
 WORK=${WORK:-$(mktemp -d)}
 BIN="$WORK/bin"
 KUBE_VER=${KUBE_VER:-1.33.0}
@@ -53,9 +53,9 @@ PY
 
 for tier in off minimal standard; do
   out="$WORK/$tier.yaml"
-  helm template loom "$CHART" -n loom --kube-version "$KUBE_VER" -f "$CHART/values-personal.yaml" \
+  helm template posterra "$CHART" -n posterra --kube-version "$KUBE_VER" -f "$CHART/values-personal.yaml" \
     --set observability.tier="$tier" --set observability.langfuseOtlp=true > "$out"
-  extract "$out" loom-otel-collector base.yaml "$WORK/base-$tier.yaml"
+  extract "$out" posterra-otel-collector base.yaml "$WORK/base-$tier.yaml"
   for overlay in "$WORK/empty.yaml" "$WORK/overlay.json"; do
     echo "collector: tier $tier, overlay $(basename "$overlay")"
     (
@@ -67,12 +67,12 @@ for tier in off minimal standard; do
   done
 done
 
-extract "$WORK/standard.yaml" loom-prometheus prometheus.yaml "$WORK/prometheus.yaml"
-extract "$WORK/standard.yaml" loom-prometheus-rules loom-alerts.yaml "$WORK/rules.yaml"
-extract "$WORK/standard.yaml" loom-alertmanager alertmanager.yaml "$WORK/alertmanager.yaml"
+extract "$WORK/standard.yaml" posterra-prometheus prometheus.yaml "$WORK/prometheus.yaml"
+extract "$WORK/standard.yaml" posterra-prometheus-rules posterra-alerts.yaml "$WORK/rules.yaml"
+extract "$WORK/standard.yaml" posterra-alertmanager alertmanager.yaml "$WORK/alertmanager.yaml"
 sed -i "s#/etc/prometheus/rules/\*.yaml#$WORK/rules.yaml#" "$WORK/prometheus.yaml"
 "$BIN/promtool" check config "$WORK/prometheus.yaml"
-cp "$CHART/observability/rules/loom-alerts.test.yaml" "$WORK/rules.test.yaml"
+cp "$CHART/observability/rules/posterra-alerts.test.yaml" "$WORK/rules.test.yaml"
 (cd "$WORK" && "$BIN/promtool" test rules rules.test.yaml)
 "$BIN/amtool" check-config "$WORK/alertmanager.yaml"
 for f in "$CHART"/observability/dashboards/*.json; do python3 -m json.tool "$f" > /dev/null; done

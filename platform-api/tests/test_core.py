@@ -3,12 +3,12 @@ import json
 import pytest
 from sqlalchemy import select
 
-from loom_platform import db
-from loom_platform.adapters.kube import vllm_manifests
-from loom_platform.adapters.litellm import deployment_params, plan_deployments, spend_to_tokens, tokens_to_budget
-from loom_platform.audit import _clean
-from loom_platform.auth import principal_from_claims
-from loom_platform.gateway import reconcile, seed
+from posterra_platform import db
+from posterra_platform.adapters.kube import vllm_manifests
+from posterra_platform.adapters.litellm import deployment_params, plan_deployments, spend_to_tokens, tokens_to_budget
+from posterra_platform.audit import _clean
+from posterra_platform.auth import principal_from_claims
+from posterra_platform.gateway import reconcile, seed
 
 SEED = {
     "servers": [
@@ -40,7 +40,7 @@ class FakeGateway:
             {
                 "model_name": alias,
                 "litellm_params": params,
-                "model_info": {**info, "id": f"d{self.n}", "loom_managed": True},
+                "model_info": {**info, "id": f"d{self.n}", "posterra_managed": True},
             }
         )
 
@@ -76,22 +76,22 @@ def test_budget_units():
 
 
 def test_plan_keeps_unchanged_and_replaces_moved():
-    desired = [("a", {"model": "x", "api_base": "u"}, {"loom_model_id": "1"})]
+    desired = [("a", {"model": "x", "api_base": "u"}, {"posterra_model_id": "1"})]
     actual = [
         {
             "model_name": "a",
             "litellm_params": {"model": "x", "api_base": "u"},
-            "model_info": {"id": "keep", "loom_model_id": "1"},
+            "model_info": {"id": "keep", "posterra_model_id": "1"},
         },
         {
             "model_name": "a",
             "litellm_params": {"model": "old", "api_base": "u"},
-            "model_info": {"id": "drop", "loom_model_id": "0"},
+            "model_info": {"id": "drop", "posterra_model_id": "0"},
         },
         {
             "model_name": "a",
             "litellm_params": {"model": "x", "api_base": "u"},
-            "model_info": {"id": "dup", "loom_model_id": "1"},
+            "model_info": {"id": "dup", "posterra_model_id": "1"},
         },
     ]
     add, delete = plan_deployments(desired, actual)
@@ -116,7 +116,7 @@ async def test_switch_alias_adds_before_removing(session):
     await seed(session, json.dumps(SEED))
     gw = FakeGateway()
     await reconcile(session, gw)
-    fast = next(d for d in gw.deployments if d["model_name"] == "agent-fast")["model_info"]["loom_model_id"]
+    fast = next(d for d in gw.deployments if d["model_name"] == "agent-fast")["model_info"]["posterra_model_id"]
     alias = await session.get(db.Alias, "agent-default")
     alias.model_ids = [fast]
     await session.commit()
@@ -141,13 +141,13 @@ def test_principal_roles_and_groups():
         {
             "sub": "1",
             "preferred_username": "dana",
-            "roles": ["loom-builder"],
-            "groups": ["/workspaces/claims", "loom-builders", "support"],
-            "loom_group_paths": ["/workspaces/support", "/unrelated/support"],
+            "roles": ["posterra-builder"],
+            "groups": ["/workspaces/claims", "posterra-builders", "support"],
+            "posterra_group_paths": ["/workspaces/support", "/unrelated/support"],
         }
     )
-    assert p.has("loom-builder") and not p.has("loom-platform-admin")
-    assert p.groups == {"workspaces/claims", "workspaces/support", "loom-builders", "support"}
+    assert p.has("posterra-builder") and not p.has("posterra-platform-admin")
+    assert p.groups == {"workspaces/claims", "workspaces/support", "posterra-builders", "support"}
 
 
 def test_audit_never_stores_secrets():
@@ -168,7 +168,7 @@ def test_audit_never_stores_secrets():
 
 def test_vllm_manifests():
     objs = vllm_manifests(
-        release="loom",
+        release="posterra",
         model_id="abcdef123456",
         source="Qwen/Qwen3-8B",
         served_name="qwen3-8b",
@@ -181,11 +181,11 @@ def test_vllm_manifests():
     args = dep["spec"]["template"]["spec"]["containers"][0]["args"]
     assert "--gpu-memory-utilization" in args and "0.3" in args and "--enable-auto-tool-choice" in args
     assert dep["spec"]["template"]["spec"]["containers"][0]["resources"]["limits"]["nvidia.com/gpu"] == 1
-    assert dep["metadata"]["name"] == "loom-vllm-qwen3-8b-abcdef"
+    assert dep["metadata"]["name"] == "posterra-vllm-qwen3-8b-abcdef"
 
 
 def test_chat_text_reads_first_chat_message():
-    from loom_platform.adapters.langflow import chat_text
+    from posterra_platform.adapters.langflow import chat_text
 
     result = {"outputs": [{"outputs": [{"results": {"message": {"text": "Hello from the agent"}}}]}]}
     assert chat_text(result) == "Hello from the agent"
@@ -193,8 +193,8 @@ def test_chat_text_reads_first_chat_message():
 
 
 def test_catalog_defaults_keep_raw_providers_out():
-    from loom_platform.config import Settings
-    from loom_platform.routers.studio import configured
+    from posterra_platform.config import Settings
+    from posterra_platform.routers.studio import configured
 
     cat = configured(Settings(studio_catalog=""))
     assert "LanguageModelComponent" not in cat["components"]

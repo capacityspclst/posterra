@@ -10,11 +10,11 @@ import pytest
 from sqlalchemy import select
 from test_providers_keys import ADMIN, Dummy, FakeIdentity, FakeLiteLLM
 
-from loom_platform import db
-from loom_platform.adapters.litellm import LiteLLM
-from loom_platform.config import get_settings
-from loom_platform.deps import Adapters, set_adapters
-from loom_platform.routers import key_governance
+from posterra_platform import db
+from posterra_platform.adapters.litellm import LiteLLM
+from posterra_platform.config import get_settings
+from posterra_platform.deps import Adapters, set_adapters
+from posterra_platform.routers import key_governance
 
 
 class HashingLiteLLM(FakeLiteLLM):
@@ -35,16 +35,16 @@ class HashingLiteLLM(FakeLiteLLM):
 
 @pytest.fixture
 async def env(tmp_path, monkeypatch):
-    monkeypatch.setenv("LOOM_AUTH_INSECURE_DEV", "true")
-    monkeypatch.setenv("LOOM_ENCRYPTION_KEY", "test-secret")
-    monkeypatch.setenv("LOOM_CONSOLE_DIR", str(tmp_path / "none"))
+    monkeypatch.setenv("POSTERRA_AUTH_INSECURE_DEV", "true")
+    monkeypatch.setenv("POSTERRA_ENCRYPTION_KEY", "test-secret")
+    monkeypatch.setenv("POSTERRA_CONSOLE_DIR", str(tmp_path / "none"))
     get_settings.cache_clear()
     db.init_engine(f"sqlite+aiosqlite:///{tmp_path}/g.db")
     await db.create_schema()
     fake = HashingLiteLLM()
     gw = LiteLLM("http://litellm", "master", transport=httpx.MockTransport(fake.handler))
     set_adapters(Adapters(gateway=gw, identity=FakeIdentity(), kube=Dummy(), builder=Dummy()))  # type: ignore[arg-type]
-    from loom_platform.main import create_app
+    from posterra_platform.main import create_app
 
     client = httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app()), base_url="http://t", headers=ADMIN)
     async with db.sessions()() as s:
@@ -53,7 +53,7 @@ async def env(tmp_path, monkeypatch):
     yield client, fake
     await client.aclose()
     get_settings.cache_clear()
-    os.environ.pop("LOOM_AUTH_INSECURE_DEV", None)
+    os.environ.pop("POSTERRA_AUTH_INSECURE_DEV", None)
 
 
 async def issue(client, owner_type="user", owner="dana", days=None, name=""):

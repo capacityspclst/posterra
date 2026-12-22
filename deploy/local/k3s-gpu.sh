@@ -7,7 +7,7 @@
 #
 # What it does:
 #   1. Installs k3s (pinned) with the NVIDIA container runtime as the default runtime.
-#   2. Copies the kubeconfig to ~/.kube/loom-k3s.yaml for the current user.
+#   2. Copies the kubeconfig to ~/.kube/posterra-k3s.yaml for the current user.
 #   3. Installs the NVIDIA device plugin with time-slicing, so vLLM and Ollama
 #      pods can share the one GB10 GPU (memory is budgeted in values-dgx-spark.yaml).
 set -euo pipefail
@@ -15,7 +15,7 @@ set -euo pipefail
 K3S_VERSION="${K3S_VERSION:-v1.33.13+k3s1}"
 DEVICE_PLUGIN_VERSION="${DEVICE_PLUGIN_VERSION:-0.17.1}"
 GPU_SLICES="${GPU_SLICES:-4}"
-KUBECONFIG_OUT="${KUBECONFIG_OUT:-$HOME/.kube/loom-k3s.yaml}"
+KUBECONFIG_OUT="${KUBECONFIG_OUT:-$HOME/.kube/posterra-k3s.yaml}"
 
 info() { printf '  %s\n' "$*"; }
 die()  { printf '\033[31m  x %s\033[0m\n' "$*" >&2; exit 1; }
@@ -48,7 +48,7 @@ kubectl get runtimeclass nvidia >/dev/null 2>&1 || die "k3s did not detect the N
 info "installing NVIDIA device plugin $DEVICE_PLUGIN_VERSION with $GPU_SLICES time slices"
 helm repo add nvdp https://nvidia.github.io/k8s-device-plugin >/dev/null 2>&1 || true
 helm repo update nvdp >/dev/null
-cat > /tmp/loom-nvdp-values.yaml <<EOF
+cat > /tmp/posterra-nvdp-values.yaml <<EOF
 runtimeClassName: nvidia
 config:
   map:
@@ -61,7 +61,7 @@ config:
               replicas: ${GPU_SLICES}
 EOF
 helm upgrade --install nvdp nvdp/nvidia-device-plugin -n nvidia-device-plugin --create-namespace \
-  --version "$DEVICE_PLUGIN_VERSION" -f /tmp/loom-nvdp-values.yaml --wait --timeout 5m >/dev/null
+  --version "$DEVICE_PLUGIN_VERSION" -f /tmp/posterra-nvdp-values.yaml --wait --timeout 5m >/dev/null
 
 for _ in $(seq 1 30); do
   gpus="$(kubectl get nodes -o jsonpath='{.items[0].status.allocatable.nvidia\.com/gpu}' 2>/dev/null || true)"

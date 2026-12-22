@@ -6,7 +6,7 @@ On **Observability**, use **Exporter delivery** to compare enabled telemetry des
 
 What every destination receives:
 
-- **Traces, metrics and logs** in OpenTelemetry format, after the ops pipeline has removed prompts, responses, tool arguments and results, and masked email addresses, card numbers, bearer tokens and API keys. People appear only as `loom.user.pseudo_id` (a keyed hash), never by name.
+- **Traces, metrics and logs** in OpenTelemetry format, after the ops pipeline has removed prompts, responses, tool arguments and results, and masked email addresses, card numbers, bearer tokens and API keys. People appear only as `posterra.user.pseudo_id` (a keyed hash), never by name.
 - **Alerts** (alert destinations only): Posterra's built-in rules (SLO burn rates, agent and connector errors, model latency, spend spikes and budgets, the collector itself) go through Alertmanager to the Platform API, which stores them and forwards them. Resolved alerts are sent too.
 
 Common steps for every destination:
@@ -41,7 +41,7 @@ Two types:
 
 ## Datadog
 
-Type **Datadog**. Pick your site (`datadoghq.com`, `datadoghq.eu`, `us3.datadoghq.com`, ...) and create an API key under **Organization settings → API keys**. Traces appear in APM under the Posterra service names (`loom-gateway`, `loom-studio`, `loom-connector-hub`, `loom-platform-api`), with trace metrics computed by the collector.
+Type **Datadog**. Pick your site (`datadoghq.com`, `datadoghq.eu`, `us3.datadoghq.com`, ...) and create an API key under **Organization settings → API keys**. Traces appear in APM under the Posterra service names (`posterra-gateway`, `posterra-studio`, `posterra-connector-hub`, `posterra-platform-api`), with trace metrics computed by the collector.
 
 ## Dynatrace
 

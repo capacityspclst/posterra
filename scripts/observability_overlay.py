@@ -16,7 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "platform-api"))
 
-from loom_platform import observability as O  # noqa: E402
+from posterra_platform import observability as O  # noqa: E402
 
 SAMPLE = {
     "connection_string": "InstrumentationKey=00000000-0000-0000-0000-000000000000;IngestionEndpoint=https://example.com/",

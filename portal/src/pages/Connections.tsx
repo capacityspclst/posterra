@@ -31,7 +31,7 @@ const OPTION_LABELS: Record<string, string> = {
   none: "No sign-in",
 };
 
-const LOOM_GROUPS = ["loom-viewers", "loom-builders", "loom-workspace-owners", "loom-reviewers", "loom-platform-admins"];
+const POSTERRA_GROUPS = ["posterra-viewers", "posterra-builders", "posterra-workspace-owners", "posterra-reviewers", "posterra-platform-admins"];
 
 // ------------------------------------------------------------------ helpers
 function visible(s: ConnectorSetting, values: Record<string, string>, defaults: Record<string, string>): boolean {
@@ -524,7 +524,7 @@ function EntraSignIn({ connections }: { connections: ConnectionEntry[] }) {
   const status = useLoad(() => api.get<EntraStatus>("/api/identity/entra"));
   const graphConns = connections.filter((c) => c.type === "microsoft-graph");
   const [form, setForm] = useState({ enabled: true, tenant_id: "", client_id: "", client_secret: "", from_connection: "", display_name: "Microsoft Entra ID" });
-  const [maps, setMaps] = useState<{ entra_group_id: string; loom_group: string }[]>([]);
+  const [maps, setMaps] = useState<{ entra_group_id: string; posterra_group: string }[]>([]);
   const [message, setMessage] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -600,7 +600,7 @@ function EntraSignIn({ connections }: { connections: ConnectionEntry[] }) {
             </Field>
           </div>
         </Card>
-        <Card title="Map Entra ID groups to Posterra roles" actions={<Button onClick={() => setMaps([...maps, { entra_group_id: "", loom_group: "loom-builders" }])}>Add a group</Button>}>
+        <Card title="Map Entra ID groups to Posterra roles" actions={<Button onClick={() => setMaps([...maps, { entra_group_id: "", posterra_group: "posterra-builders" }])}>Add a group</Button>}>
           {maps.length === 0 && <Empty>No groups mapped. People can sign in but get no Posterra role until you map their groups.</Empty>}
           <div className="stack">
             {maps.map((m, i) => (
@@ -611,8 +611,8 @@ function EntraSignIn({ connections }: { connections: ConnectionEntry[] }) {
                   value={m.entra_group_id}
                   onChange={(e) => setMaps(maps.map((x, j) => (j === i ? { ...x, entra_group_id: e.target.value } : x)))}
                 />
-                <select style={{ flex: 1 }} value={m.loom_group} onChange={(e) => setMaps(maps.map((x, j) => (j === i ? { ...x, loom_group: e.target.value } : x)))}>
-                  {LOOM_GROUPS.map((g) => (
+                <select style={{ flex: 1 }} value={m.posterra_group} onChange={(e) => setMaps(maps.map((x, j) => (j === i ? { ...x, posterra_group: e.target.value } : x)))}>
+                  {POSTERRA_GROUPS.map((g) => (
                     <option key={g} value={g}>
                       {g}
                     </option>

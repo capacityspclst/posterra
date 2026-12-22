@@ -104,14 +104,14 @@ export registration and audit events remain under normal retention.
 Health requires `kubectl` access to the same test cluster as
 `POSTERRA_TEST_URL`. Set `POSTERRA_TEST_HEALTH_CONTEXT` explicitly and
 provide the builder password. The namespace and Helm release default to
-`loom`; override them with `POSTERRA_TEST_HEALTH_NAMESPACE` and
+`posterra`; override them with `POSTERRA_TEST_HEALTH_NAMESPACE` and
 `POSTERRA_TEST_HEALTH_RELEASE`. The test uses the installed Platform API
 image to run a disposable workload with a failing readiness check. It
 removes the workload and configuration after exercising console recovery.
 
 Observability requires `kubectl` access to the same test cluster as the
 console. Set `POSTERRA_TEST_OBSERVABILITY_CONTEXT` explicitly. The namespace
-and release default to `loom` and can be overridden with
+and release default to `posterra` and can be overridden with
 `POSTERRA_TEST_OBSERVABILITY_NAMESPACE` and `POSTERRA_TEST_OBSERVABILITY_RELEASE`.
 Use a deployment without active alert destinations. The test runs an isolated
 Alertmanager and temporary in-cluster receivers. Adding and removing the
@@ -145,7 +145,7 @@ and removes the test endpoints and flows.
 
 Set `POSTERRA_TEST_URL` to the console origin and provide
 `POSTERRA_TEST_PASSWORD` privately through the environment.
-`POSTERRA_TEST_USER` defaults to `loom-admin`.
+`POSTERRA_TEST_USER` defaults to `posterra-admin`.
 
 ```sh
 python -m pytest -q tests/functional

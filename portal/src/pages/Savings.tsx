@@ -420,7 +420,7 @@ function NewTest({
           <input type="number" min={50} max={100} step="any" value={bar} onChange={(e) => setBar(Number(e.target.value))} />
         </Field>
       </div>
-      <p className="muted small">Shadow calls and judge calls are tagged loom-shadow and don&apos;t count as usage. Their cost shows on your provider bill.</p>
+      <p className="muted small">Shadow calls and judge calls are tagged posterra-shadow and don&apos;t count as usage. Their cost shows on your provider bill.</p>
     </Modal>
   );
 }

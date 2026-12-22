@@ -24,7 +24,7 @@ Each phase ends with something usable and a clear exit check. Durations are roug
 - [ ] Repo structure as in architecture §7.6; CI (lint, tests, Trivy image scan), branch protection.
 - [ ] `deploy/local/`: one-command bootstrap script (`./bootstrap.sh`) that installs **k3s on the DGX Spark** with the NVIDIA Container Toolkit and device plugin, then installs the chart. A k3d variant for laptops is documented as an alternative.
 - [ ] Verify every chart image has a working `linux/arm64` build on the Spark; build our own images multi-arch.
-- [ ] Helm umbrella chart `deploy/helm/loom` with `values-personal.yaml`: ingress-nginx, Keycloak, oauth2-proxy, PostgreSQL (CloudNativePG), Redis, MinIO, Langflow (pinned), LiteLLM, Langfuse.
+- [ ] Helm umbrella chart `deploy/helm/posterra` with `values-personal.yaml`: ingress-nginx, Keycloak, oauth2-proxy, PostgreSQL (CloudNativePG), Redis, MinIO, Langflow (pinned), LiteLLM, Langfuse.
 - [ ] Keycloak realm with local user accounts and the five platform roles; Entra ID left as a documented, disabled identity provider.
 - [ ] Models: **vLLM** (NVIDIA's arm64/Blackwell build) and **Ollama** as GPU pods on the Spark, both behind LiteLLM. Set a unified-memory budget (vLLM `--gpu-memory-utilization` plus pod limits) so models and platform services fit in 128 GB.
 - [ ] Pick starter models after a short tool-calling and speed test (candidates in architecture §4.5): `agent-reasoning` (e.g. gpt-oss-120b), `agent-default` (e.g. Qwen3-30B-A3B or gpt-oss-20b), `agent-fast` (4–8B), `embed-default`.
@@ -43,7 +43,7 @@ Each phase ends with something usable and a clear exit check. Durations are roug
 
 **Builder**
 - [x] Themed Langflow (overlay on the stock image, ADR-0006): logo, colors, fonts, product name, single sign-in, starter templates.
-- [x] `loom-components` v0.1: `Posterra Model`, `Posterra Knowledge`, `Posterra Agent Call`.
+- [x] `posterra-components` v0.1: `Posterra Model`, `Posterra Knowledge`, `Posterra Agent Call`.
 - [x] Hide raw provider components and custom-code editing (Langflow catalog policy, managed from the console).
 - [x] 5–10 starter templates tuned for small local models (FAQ bot over documents, email triage, research assistant, data Q&A, agent-as-tool team).
 

@@ -8,5 +8,5 @@ metadata:
   name: coredns-custom
   namespace: kube-system
 data:
-  loom.override: |
-    rewrite name regex (.*)\.${LOOM_BASE_DOMAIN_REGEX} traefik.kube-system.svc.cluster.local answer auto
+  posterra.override: |
+    rewrite name regex (.*)\.${POSTERRA_BASE_DOMAIN_REGEX} traefik.kube-system.svc.cluster.local answer auto

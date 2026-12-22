@@ -473,10 +473,10 @@ function AgentDetail({ a, onClose, onChanged }: { a: InventoryAgent; onClose: ()
     setBusy(key);
     setError("");
     try {
-      const r = (await fn()) as { errors?: string[]; outside_loom?: boolean } | undefined;
+      const r = (await fn()) as { errors?: string[]; outside_posterra?: boolean } | undefined;
       const extra = r?.errors?.length
         ? ` Some keys couldn't be changed: ${r.errors.join("; ")}`
-        : r?.outside_loom
+        : r?.outside_posterra
           ? " Turn it off where it runs too: Posterra can't reach it."
           : "";
       onChanged(ok + extra);

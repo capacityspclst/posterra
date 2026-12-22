@@ -102,7 +102,7 @@ make up
 
 1. Picks the `personal` profile.
 2. Pulls the three starter models into Ollama: `qwen2.5:7b`, `llama3.2:3b` and `nomic-embed-text` (about 7 GB).
-3. Creates a k3d cluster called `loom`, with its data in `~/.loom/storage`.
+3. Creates a k3d cluster called `posterra`, with its data in `~/.posterra/storage`.
 4. Builds the console image from your checkout and loads it into the cluster.
 5. Installs the Helm chart and waits until every pod is ready.
 6. Prints URLs and credential retrieval commands. New personal clusters bind ingress to 127.0.0.1. Set K3D_HTTP_BIND to a specific LAN address before creating the cluster to share access. Existing cluster bindings are preserved.
@@ -111,20 +111,20 @@ The end of the output looks like this. Retrieve the password privately when sign
 
 ```text
 Posterra is up
-  Studio (builders):       http://studio.loom.localtest.me
-  Admin console:           http://console.loom.localtest.me
-  Gateway admin (LiteLLM): http://gateway.loom.localtest.me/ui   (break-glass)
-  Traces (Langfuse):       http://traces.loom.localtest.me
-  Sign-in (Keycloak):      http://auth.loom.localtest.me/realms/loom/account
+  Studio (builders):       http://studio.posterra.localtest.me
+  Admin console:           http://console.posterra.localtest.me
+  Gateway admin (LiteLLM): http://gateway.posterra.localtest.me/ui   (break-glass)
+  Traces (Langfuse):       http://traces.posterra.localtest.me
+  Sign-in (Keycloak):      http://auth.posterra.localtest.me/realms/posterra/account
 
-  Retrieve loom-admin-password privately: kubectl -n loom get secret loom-secrets -o jsonpath='{.data.loom-admin-password}' | base64 -d
+  Retrieve posterra-admin-password privately: kubectl -n posterra get secret posterra-secrets -o jsonpath='{.data.posterra-admin-password}' | base64 -d
 ```
 
 If you lose them, read them back at any time:
 
 ```bash
-kubectl -n loom get secret loom-secrets -o jsonpath='{.data.loom-admin-password}' | base64 -d; echo
-kubectl -n loom get secret loom-secrets -o jsonpath='{.data.loom-builder-password}' | base64 -d; echo
+kubectl -n posterra get secret posterra-secrets -o jsonpath='{.data.posterra-admin-password}' | base64 -d; echo
+kubectl -n posterra get secret posterra-secrets -o jsonpath='{.data.posterra-builder-password}' | base64 -d; echo
 ```
 
 ## Step 6. Check it works
@@ -138,7 +138,7 @@ make test     # signs in, opens Studio, calls a real model through the gateway
 
 ## Step 7. Sign in
 
-Open **http://console.loom.localtest.me** and sign in as `loom-admin` with the password from step 5. You land on **Home**.
+Open **http://console.posterra.localtest.me** and sign in as `posterra-admin` with the password from step 5. You land on **Home**.
 
 Continue with [First steps](first-steps.md).
 
@@ -166,8 +166,8 @@ Model aliases in the values only seed the gateway on the first install. After th
 ## Stopping and starting
 
 ```bash
-k3d cluster stop loom    # frees memory, keeps everything
-k3d cluster start loom   # back in a minute or two
+k3d cluster stop posterra    # frees memory, keeps everything
+k3d cluster start posterra   # back in a minute or two
 ```
 
 To remove Posterra, see [Upgrade, back up and remove](upgrade-and-remove.md).

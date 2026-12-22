@@ -9,34 +9,36 @@ import jwt
 import pytest
 from sqlalchemy import select
 
-os.environ.update(LOOM_AUTH_INSECURE_DEV="true", LOOM_ENCRYPTION_KEY="test-encryption-key", LOOM_CONNECTOR_HUB_URL="")
+os.environ.update(
+    POSTERRA_AUTH_INSECURE_DEV="true", POSTERRA_ENCRYPTION_KEY="test-encryption-key", POSTERRA_CONNECTOR_HUB_URL=""
+)
 
-from loom_platform import config, db, deps, records  # noqa: E402
-from loom_platform.policy import service as policy  # noqa: E402
+from posterra_platform import config, db, deps, records  # noqa: E402
+from posterra_platform.policy import service as policy  # noqa: E402
 
 
-def auth(username="admin", roles=("loom-platform-admin",)):
+def auth(username="admin", roles=("posterra-platform-admin",)):
     claims = {"sub": f"sub-{username}", "preferred_username": username, "realm_access": {"roles": list(roles)}}
     return {"Authorization": f"Bearer {jwt.encode(claims, 'x' * 32, algorithm='HS256')}"}
 
 
 ADMIN = auth()
-OFFICER = auth("cora", ("loom-compliance",))
-BUILDER = auth("bo", ("loom-builder",))
+OFFICER = auth("cora", ("posterra-compliance",))
+BUILDER = auth("bo", ("posterra-builder",))
 SECRET = "the quarterly numbers are confidential"
 
 
 @pytest.fixture
 async def api(tmp_path, monkeypatch):
-    monkeypatch.delenv("LOOM_DISCOVERY_RETENTION_DAYS", raising=False)
+    monkeypatch.delenv("POSTERRA_DISCOVERY_RETENTION_DAYS", raising=False)
     config.get_settings.cache_clear()
     db.init_engine(f"sqlite+aiosqlite:///{tmp_path}/c.db")
     await db.create_schema()
     policy.set_engine(None)
     deps.set_adapters(deps.Adapters(gateway=None, identity=None, kube=None, builder=None))
-    from loom_platform.main import create_app
+    from posterra_platform.main import create_app
 
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app()), base_url="http://loom") as client:
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app()), base_url="http://posterra") as client:
         yield client
     config.get_settings.cache_clear()
 
@@ -70,7 +72,7 @@ async def seed():
                 db.Policy(
                     id="no-pii",
                     name="No PII to cloud",
-                    rego="package loom",
+                    rego="package posterra",
                     mode="enforce",
                     version=2,
                     points=["gateway", "connector"],
@@ -79,7 +81,9 @@ async def seed():
                     published_at=t,
                 ),
                 db.PolicyDecision(policy_id="no-pii", mode="enforce", action="deny", point="gateway", at=t),
-                db.AlertEvent(name="LoomSpendSpike", status="firing", severity="critical", summary="Spend up", at=t),
+                db.AlertEvent(
+                    name="PosterraSpendSpike", status="firing", severity="critical", summary="Spend up", at=t
+                ),
                 db.Connection(id="c1", name="ServiceNow", type="servicenow", allow_write=True, rate_limit=0),
                 db.AuditEvent(actor="admin", action="policy.publish", target="no-pii", at=t),
             ]
@@ -125,14 +129,14 @@ async def test_controls_rated_from_runtime_evidence(api):
 
 
 async def test_short_retention_is_a_gap(api, monkeypatch):
-    monkeypatch.setenv("LOOM_DISCOVERY_RETENTION_DAYS", "30")
+    monkeypatch.setenv("POSTERRA_DISCOVERY_RETENTION_DAYS", "30")
     config.get_settings.cache_clear()
     r = await api.get("/api/compliance", headers=ADMIN)
     c = control(r.json(), "eu-ai-act", "art-26")
     assert c["status"] == "gap" and any("six months" in f for f in c["findings"])
 
 
-async def test_notes_attest_what_loom_cant_see(api):
+async def test_notes_attest_what_posterra_cant_see(api):
     url = "/api/compliance/frameworks/eu-ai-act/controls/art-4/note"
     r = await api.put(url, json={"text": "LMS course AI-101, 94% completion"}, headers=OFFICER)
     assert r.status_code == 200 and r.json()["note"]["by"] == "cora"

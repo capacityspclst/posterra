@@ -13,7 +13,7 @@ FROM docker.io/library/python:3.13.9-slim AS api-build
 ENV UV_PYTHON_DOWNLOADS=never
 WORKDIR /app
 COPY platform-api/pyproject.toml platform-api/uv.lock ./
-COPY platform-api/loom_platform ./loom_platform
+COPY platform-api/posterra_platform ./posterra_platform
 RUN --mount=from=ghcr.io/astral-sh/uv:0.13.10@sha256:a3ea1357342c1a4bf9a0c53a3deb1b55379aefa037338d8113d5771efa01774f,source=/uv,target=/bin/uv \
     uv sync --locked --no-dev --no-editable
 
@@ -25,8 +25,8 @@ COPY --from=api-build /app/.venv /app/.venv
 COPY --from=console /src/dist /app/console
 # Release notes for the console's Releases page (GET /api/releases)
 COPY CHANGELOG.md /app/CHANGELOG.md
-RUN useradd --uid 10001 --user-group --no-create-home --shell /usr/sbin/nologin loom
+RUN useradd --uid 10001 --user-group --no-create-home --shell /usr/sbin/nologin posterra
 USER 10001
 EXPOSE 8080
-ENTRYPOINT ["loom-platform"]
+ENTRYPOINT ["posterra-platform"]
 CMD ["serve"]

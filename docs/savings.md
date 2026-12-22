@@ -36,7 +36,7 @@ API: `GET /api/finops/suggestions` (`?include_dismissed=true` to include hidden 
    - **0.5**: somewhat worse but acceptable;
    - **0**: clearly worse or wrong.
 
-   The score and a one-line reason are stored with the sample. When Langfuse is on, the score is also attached to the original call's trace as `loom-shadow:<candidate>`, next to the gateway's own traces.
+   The score and a one-line reason are stored with the sample. When Langfuse is on, the score is also attached to the original call's trace as `posterra-shadow:<candidate>`, next to the gateway's own traces.
 5. The page shows:
    - **Quality:** the mean judge score.
    - **Verdict counts:** as good, acceptable and worse.
@@ -51,7 +51,7 @@ Posterra recommends **switching** once at least 20 calls are judged, quality is 
 A shadow test re-sends real prompts, so it has guard rails:
 
 - **No new providers.** The candidate and the judge may only reach cloud providers the source alias already reaches, or local models. A test from a local alias to a cloud model, or from Anthropic to OpenAI, is refused.
-- **Not counted as usage.** Replays and judge calls go through the gateway with the master key and the `loom-shadow` tag. The prompt-record callback skips them, so they never appear as usage, spend or legal records. They do appear on your provider's bill.
+- **Not counted as usage.** Replays and judge calls go through the gateway with the master key and the `posterra-shadow` tag. The prompt-record callback skips them, so they never appear as usage, spend or legal records. They do appear on your provider's bill.
 - **Prompts are not stored twice.** Posterra keeps the candidate's answer for review, but not a copy of the prompt. The original call stays in the prompt record under its id, for Legal discovery.
 
 ## Switching the route
@@ -79,7 +79,7 @@ A switch Posterra doesn't recommend needs **Switch anyway**, which the audit log
 
 Admins only. Every change is in the audit log as `savings.*`.
 
-Each test replays at most `LOOM_SHADOW_CALLS_PER_MINUTE` calls per minute (20 by default). When Langfuse is enabled, the chart gives the Platform API its keys (`LOOM_LANGFUSE_HOST`, `LOOM_LANGFUSE_PUBLIC_KEY` and `LOOM_LANGFUSE_SECRET_KEY`).
+Each test replays at most `POSTERRA_SHADOW_CALLS_PER_MINUTE` calls per minute (20 by default). When Langfuse is enabled, the chart gives the Platform API its keys (`POSTERRA_LANGFUSE_HOST`, `POSTERRA_LANGFUSE_PUBLIC_KEY` and `POSTERRA_LANGFUSE_SECRET_KEY`).
 
 ## Not yet
 

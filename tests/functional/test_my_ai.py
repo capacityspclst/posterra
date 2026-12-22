@@ -84,7 +84,7 @@ def check_connection(page, admin, builder, client, marker, mock_url, cleanup):
 
 def test_my_ai_and_coding_tools():
     username = f"functional-my-ai-{secrets.token_hex(5)}"
-    admin_name = os.environ.get("POSTERRA_TEST_USER", "loom-admin")
+    admin_name = os.environ.get("POSTERRA_TEST_USER", "posterra-admin")
     alias = os.environ["POSTERRA_TEST_LOCAL_ALIAS"]
     base_url = os.environ["POSTERRA_TEST_URL"]
     coding = "/api/my-ai/coding-tools"

@@ -1,6 +1,6 @@
 # Posterra Code: a VS Code extension for Posterra, based on Cline
 
-**Status:** Steps 1 and 2 done; Posterra Code built as Posterra's own agent · **Date:** 2026-12-01, updated 2026-12-12 · **Decision records:** [ADR-0020](adr/0020-loom-code-extension-from-cline.md), [ADR-0022](adr/0022-vendor-agnostic-coding-agents.md)
+**Status:** Steps 1 and 2 done; Posterra Code built as Posterra's own agent · **Date:** 2026-12-01, updated 2026-12-12 · **Decision records:** [ADR-0020](adr/0020-posterra-code-extension-from-cline.md), [ADR-0022](adr/0022-vendor-agnostic-coding-agents.md)
 
 > **Proposed, 2026-12-12: guided skills and a personal mode.** Make Posterra Code simple for novices (pick a skill, not a model; guidance levels) and let it work directly with Anthropic or OpenAI without a Posterra gateway. See [posterra-code-next.md](posterra-code-next.md) and [ADR-0023](adr/0023-posterra-code-skills-and-personal-mode.md), both waiting for the founder's review.
 >
@@ -63,16 +63,16 @@ Everything else, including the agent loop, tools, checkpoints, Plan and Act mode
 | Change | Detail |
 |---|---|
 | `GET /api/ide/config` | The remote configuration for the signed-in person: aliases, mode defaults, rules, workflows, skills, MCP servers, auto-approve limits, telemetry endpoint. Shaped so Cline's remote-config client can read it with a small adapter. |
-| `POST /api/ide/session` | Issues or rotates the person's short-lived gateway key, scoped to their aliases, with a budget, tagged `client=loom-code` |
+| `POST /api/ide/session` | Issues or rotates the person's short-lived gateway key, scoped to their aliases, with a budget, tagged `client=posterra-code` |
 | `POST /api/ide/actions/check` | Checks an IDE action against policies (target `ide`) and logs the decision for replay |
 | Agent inventory | New agent kind **IDE agent**, one per person. The kill switch revokes the session key. |
 | Admin console | A **Posterra Code** page for settings, rollout and download, and IDE actions on the Policies page |
-| Downloads | The console serves the approved VSIX version for air-gapped installs (`/downloads/loom-code-<version>.vsix`) |
+| Downloads | The console serves the approved VSIX version for air-gapped installs (`/downloads/posterra-code-<version>.vsix`) |
 
 ## Repository and upstream sync
 
 - **Separate repository**, `capacityspclst/posterra-code`, forked from `cline/cline`. Cline is a large, fast-moving monorepo (VS Code app, CLI and SDK packages), so it shouldn't live inside this repository.
-- **Keep the diff thin.** Posterra code goes in its own folder (`apps/vscode/src/loom/`), with small, marked hook points in upstream files. Every changed upstream file gets a "Modified by Posterra" header, as Apache-2.0 §4(b) requires. LICENSE stays, and a NOTICE says the work derives from Cline.
+- **Keep the diff thin.** Posterra code goes in its own folder (`apps/vscode/src/posterra/`), with small, marked hook points in upstream files. Every changed upstream file gets a "Modified by Posterra" header, as Apache-2.0 §4(b) requires. LICENSE stays, and a NOTICE says the work derives from Cline.
 - **Monthly upstream sync.** A CI job rebases the Posterra patches on each Cline release tag, runs the tests and opens a PR. Security fixes are picked up within days.
 - **Spike first:** check whether Cline's SDK packages (`sdk/packages/*`: core, agents, llms) are stable enough to build Posterra Code on as a library rather than a fork. If they are, upstream changes cost much less to take in.
 
@@ -91,7 +91,7 @@ Everything else, including the agent loop, tools, checkpoints, Plan and Act mode
 
 - A **VSIX** on Posterra's GitHub releases and from the console (air-gapped installs)
 - **Open VSX** (VSCodium, Cursor, Windsurf and other VS Code forks) and the **VS Code Marketplace** under Posterra's publisher
-- Enterprises can pin it with VS Code's `extensions.allowed` policy and preset the Posterra URL with a machine setting (`loom.url`)
+- Enterprises can pin it with VS Code's `extensions.allowed` policy and preset the Posterra URL with a machine setting (`posterra.url`)
 
 ## Licensing
 

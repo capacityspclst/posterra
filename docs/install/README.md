@@ -26,7 +26,7 @@ flowchart LR
     G --> M[(Models<br/>Ollama · vLLM · cloud)]
 ```
 
-One Kubernetes namespace (`loom`) holds about 20 pods: sign-in, Studio, the console and its API, the gateway, traces, observability and the databases. Every URL is `<service>.<base domain>`. On a laptop the base domain is `loom.localtest.me`, a public name that always points at your own machine, so there is nothing to configure in DNS.
+One Kubernetes namespace (`posterra`) holds about 20 pods: sign-in, Studio, the console and its API, the gateway, traces, observability and the databases. Every URL is `<service>.<base domain>`. On a laptop the base domain is `posterra.localtest.me`, a public name that always points at your own machine, so there is nothing to configure in DNS.
 
 ## The pages in this guide
 

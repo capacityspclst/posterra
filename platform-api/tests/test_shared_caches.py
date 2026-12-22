@@ -7,9 +7,9 @@ from unittest.mock import AsyncMock, MagicMock
 import httpx
 import pytest
 
-from loom_platform import auth
-from loom_platform.config import Settings
-from loom_platform.routers import health as health_router
+from posterra_platform import auth
+from posterra_platform.config import Settings
+from posterra_platform.routers import health as health_router
 
 
 @pytest.mark.parametrize("status", [200, 503])

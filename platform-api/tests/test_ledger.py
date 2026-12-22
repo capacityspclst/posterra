@@ -11,28 +11,30 @@ import jwt
 import pytest
 from sqlalchemy import update
 
-from loom_platform import config, db
+from posterra_platform import config, db
 
 ADMIN = {
     "Authorization": "Bearer "
-    + jwt.encode({"sub": "u1", "preferred_username": "admin", "realm_access": {"roles": ["loom-platform-admin"]}}, "x")
+    + jwt.encode(
+        {"sub": "u1", "preferred_username": "admin", "realm_access": {"roles": ["posterra-platform-admin"]}}, "x"
+    )
 }
 BUILDER = {
     "Authorization": "Bearer "
-    + jwt.encode({"sub": "u2", "preferred_username": "bo", "realm_access": {"roles": ["loom-builder"]}}, "x")
+    + jwt.encode({"sub": "u2", "preferred_username": "bo", "realm_access": {"roles": ["posterra-builder"]}}, "x")
 }
 OCT = datetime(2026, 10, 5, 12, tzinfo=UTC)
 
 
 @pytest.fixture
 async def api(tmp_path):
-    os.environ.update(LOOM_AUTH_INSECURE_DEV="true", LOOM_ENCRYPTION_KEY="k")
+    os.environ.update(POSTERRA_AUTH_INSECURE_DEV="true", POSTERRA_ENCRYPTION_KEY="k")
     config.get_settings.cache_clear()
     db.init_engine(f"sqlite+aiosqlite:///{tmp_path}/l.db")
     await db.create_schema()
-    from loom_platform.main import create_app
+    from posterra_platform.main import create_app
 
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app()), base_url="http://loom") as client:
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app()), base_url="http://posterra") as client:
         yield client
     config.get_settings.cache_clear()
 
@@ -77,7 +79,7 @@ async def seed():
                 db.GpuCost(server_id="rack", monthly_usd=100.0),
                 # Outside Posterra: an Anthropic organisation that also holds Posterra's key
                 db.UsageSource(
-                    id="anthropic-org", name="Anthropic org", kind="anthropic", config={"includes_loom": True}
+                    id="anthropic-org", name="Anthropic org", kind="anthropic", config={"includes_posterra": True}
                 ),
                 db.UsageRow(
                     source_id="anthropic-org",
@@ -213,7 +215,7 @@ async def test_ledger_month_end_to_end(api):
 
     # FOCUS export: one row per line, costs add up, GPU is an allocation not a bill
     r = await api.get("/api/ledger/export?month=2026-10&format=focus", headers=ADMIN)
-    assert r.status_code == 200 and "loom-ai-focus-2026-10.csv" in r.headers["content-disposition"]
+    assert r.status_code == 200 and "posterra-ai-focus-2026-10.csv" in r.headers["content-disposition"]
     rows = list(csv.DictReader(io.StringIO(r.text)))
     assert len(rows) == len(d["lines"])
     assert round(sum(float(x["EffectiveCost"]) for x in rows), 2) == t["total_usd"]
@@ -318,7 +320,7 @@ async def test_ledger_deducts_gateway_cost_once_for_shared_provider(api, first_b
                     id="second-anthropic-org",
                     name="Second Anthropic org",
                     kind="anthropic",
-                    config={"includes_loom": True},
+                    config={"includes_posterra": True},
                 ),
                 db.UsageRow(
                     source_id="second-anthropic-org",

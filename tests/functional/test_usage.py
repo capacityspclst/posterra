@@ -30,7 +30,7 @@ def test_ai_usage_gateway_and_csv():
         )
         page.goto("/usage")
         page.locator("#username").fill(
-            os.environ.get("POSTERRA_TEST_USER", "loom-admin")
+            os.environ.get("POSTERRA_TEST_USER", "posterra-admin")
         )
         page.locator("#password").fill(os.environ["POSTERRA_TEST_PASSWORD"])
         page.locator("#kc-login").click()
@@ -86,8 +86,8 @@ def test_ai_usage_gateway_and_csv():
             calls = checked(api.get(f"/api/keys/{key_id}/activity"))["calls"]
             if (
                 calls
-                and live["totals"]["loom"]["requests"]
-                > initial["totals"]["loom"]["requests"]
+                and live["totals"]["posterra"]["requests"]
+                > initial["totals"]["posterra"]["requests"]
             ):
                 break
             assert monotonic() < deadline, (
@@ -97,8 +97,8 @@ def test_ai_usage_gateway_and_csv():
         assert len(calls) == 1
         assert calls[0]["alias"] == alias and calls[0]["tokens"] == tokens
         assert (
-            live["totals"]["loom"]["tokens"]
-            >= initial["totals"]["loom"]["tokens"] + tokens
+            live["totals"]["posterra"]["tokens"]
+            >= initial["totals"]["posterra"]["tokens"] + tokens
         )
 
         page.get_by_role("button", name="Add a source").click()

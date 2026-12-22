@@ -8,12 +8,14 @@ import httpx
 import jwt
 import pytest
 
-from loom_platform import config, db
-from loom_platform.expenses import csv_import, pull, vendors
+from posterra_platform import config, db
+from posterra_platform.expenses import csv_import, pull, vendors
 
 ADMIN = {
     "Authorization": "Bearer "
-    + jwt.encode({"sub": "u1", "preferred_username": "admin", "realm_access": {"roles": ["loom-platform-admin"]}}, "x")
+    + jwt.encode(
+        {"sub": "u1", "preferred_username": "admin", "realm_access": {"roles": ["posterra-platform-admin"]}}, "x"
+    )
 }
 TODAY = datetime.now(UTC).date()
 D0, D3 = TODAY.isoformat(), (TODAY - timedelta(days=3)).isoformat()
@@ -166,20 +168,22 @@ class FakeExpenseSystems:
 @pytest.fixture
 async def api(tmp_path):
     os.environ.update(
-        LOOM_AUTH_INSECURE_DEV="true", LOOM_ENCRYPTION_KEY="k", LOOM_CONSOLE_PUBLIC_URL="https://console.acme"
+        POSTERRA_AUTH_INSECURE_DEV="true",
+        POSTERRA_ENCRYPTION_KEY="k",
+        POSTERRA_CONSOLE_PUBLIC_URL="https://console.acme",
     )
     config.get_settings.cache_clear()
     db.init_engine(f"sqlite+aiosqlite:///{tmp_path}/e.db")
     await db.create_schema()
     fake = FakeExpenseSystems()
     pull.set_transport(httpx.MockTransport(fake))
-    from loom_platform.main import create_app
+    from posterra_platform.main import create_app
 
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app()), base_url="http://loom") as client:
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app()), base_url="http://posterra") as client:
         client.fake = fake
         yield client
     pull.set_transport(None)
-    os.environ.pop("LOOM_CONSOLE_PUBLIC_URL", None)
+    os.environ.pop("POSTERRA_CONSOLE_PUBLIC_URL", None)
     config.get_settings.cache_clear()
 
 
@@ -291,7 +295,7 @@ async def test_concur_ramp_brex_and_overview(api):
     )
     paid = {c["merchant"]: c["paid_with"] for c in ex["recent"]}
     assert paid["OPENAI *CHATGPT SUBSCR"] == "card" and paid["Vendor"] == "expense"
-    assert data["totals"]["share_through_loom"]["by_cost"] == 0.0
+    assert data["totals"]["share_through_posterra"]["by_cost"] == 0.0
     assert {b["id"]: b["charges"] for b in ex["by_source"]} == {concur["id"]: 2, ramp["id"]: 2, brex["id"]: 1}
 
     # Payers show as users of the app in AI estate

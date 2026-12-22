@@ -6,7 +6,7 @@ Each policy says where it applies: **model calls** (the gateway), **connector ac
 
 ## How a call is checked
 
-1. The gateway's pre-call hook (`loom_policy.py`, loaded by LiteLLM) sends the caller, key, workspace, agent, model alias and messages to the Platform API.
+1. The gateway's pre-call hook (`posterra_policy.py`, loaded by LiteLLM) sends the caller, key, workspace, agent, model alias and messages to the Platform API.
 2. Posterra's built-in checks scan the text for **personal data** (email addresses, phone numbers, payment cards checked with Luhn, IBANs checked with their checksum, US Social Security numbers, IP addresses), **secrets** (cloud and API keys, GitHub, Slack and Google tokens, private keys, JWTs, password assignments) and **jailbreak** phrasing. Policies see counts per type, never the matched text. The entity names are Microsoft Presidio's.
 3. The live policies run on **Open Policy Agent**, a sidecar of the Platform API that only listens on the pod's localhost. Posterra pushes the policies to it and reloads them if OPA restarts.
 4. Posterra combines the answers: any **deny** from an enforcing policy blocks the call (HTTP 400 with the reasons). Otherwise any **redact** replaces those types in the messages with `<EMAIL_ADDRESS>`, `<AWS_ACCESS_KEY>` and so on. Monitoring policies change nothing.
@@ -18,7 +18,7 @@ If the Platform API doesn't answer within `platform.policy.timeoutSeconds` (3 s)
 
 Every action goes through the Connector Hub, which is the one place agents, MCP clients and the console reach business systems. After the connection's own rules (switched on, action approved, read-only, workspace, draft agents) and the argument check, the Hub asks the policies:
 
-1. It sends the connection, its connector type, the action, whether it reads or writes, who called it (`via`: `flow` for a Studio agent, `mcp` for an MCP client, `console`), the agent and whether it is published or a draft, the workspace, and the arguments as JSON text. The Hub in its own pod posts this to the Platform API's `/internal/policy/check` (`LOOM_POLICY_CHECK_URL`, set by the chart), since OPA runs next to the Platform API. Without a separate Hub (development), it decides in-process.
+1. It sends the connection, its connector type, the action, whether it reads or writes, who called it (`via`: `flow` for a Studio agent, `mcp` for an MCP client, `console`), the agent and whether it is published or a draft, the workspace, and the arguments as JSON text. The Hub in its own pod posts this to the Platform API's `/internal/policy/check` (`POSTERRA_POLICY_CHECK_URL`, set by the chart), since OPA runs next to the Platform API. Without a separate Hub (development), it decides in-process.
 2. The built-in checks scan the arguments, so "Block secrets" stops an agent pasting an API key into a ServiceNow ticket as well as into a prompt.
 3. An enforcing **deny** refuses the action with the reasons (HTTP 403, or a tool error for MCP clients) and the Hub's call log records it as denied. Redaction doesn't apply to actions: a policy that only redacts lets the action run.
 4. Decisions are logged like the gateway's, with the action (`connection.action`) and no arguments.
@@ -34,13 +34,13 @@ Coding agents ask before they act: the Posterra VS Code extension, a Claude Code
 1. The action is a command line, a file read or write (and whether it is outside the workspace), an MCP tool call with its arguments, or a web fetch.
 2. The built-in checks scan it, so "Block secrets" also stops `export AWS_SECRET_ACCESS_KEY=…` in a terminal.
 3. An enforcing **deny** answers `deny` with the reasons, and the agent doesn't run the action. Redaction doesn't apply.
-4. Posterra keeps every checked action for replay, with secrets replaced (`LOOM_IDE_ACTION_DAYS`, 90 days). Decisions are logged like the others, with the action (`command: git push --force …`).
+4. Posterra keeps every checked action for replay, with secrets replaced (`POSTERRA_IDE_ACTION_DAYS`, 90 days). Decisions are logged like the others, with the action (`command: git push --force …`).
 
 If Posterra can't answer, the client does what the admin chose: go ahead (`open`, the default) or stop (`closed`).
 
 ## Writing a policy
 
-A policy is a Rego v1 module. Posterra writes the `package` line (`loom.policies.<name>`) and `import rego.v1`; you write the rules:
+A policy is a Rego v1 module. Posterra writes the `package` line (`posterra.policies.<name>`) and `import rego.v1`; you write the rules:
 
 ```rego
 # Block calls that carry a secret.
@@ -94,14 +94,14 @@ Templates to start from: block secrets (all points), no personal data to cloud m
 
 Edits, including where a policy applies, are saved as a draft; the published version keeps running until you publish again.
 
-- **Replay** runs the draft on the last 1, 7 or 30 days of calls at its points: model calls from the legal record, connector actions from the Connector Hub's call log and coding agent actions (the newest 20,000 of each at most, `LOOM_POLICY_REPLAY_MAX_RECORDS`). The call log keeps no arguments, so rules on `text` or `detections` can't fire on past actions; rules on who called what can. Coding agent actions are kept with secrets replaced, so rules on secrets can't fire on them either. It shows how many calls it would block or redact, why, which people and workspaces it would affect, and up to 200 example calls by id. Calls whose content retention already purged are counted but can't be checked. The page never shows prompt text. Compliance officers can hold or export the example calls by id in Legal discovery.
+- **Replay** runs the draft on the last 1, 7 or 30 days of calls at its points: model calls from the legal record, connector actions from the Connector Hub's call log and coding agent actions (the newest 20,000 of each at most, `POSTERRA_POLICY_REPLAY_MAX_RECORDS`). The call log keeps no arguments, so rules on `text` or `detections` can't fire on past actions; rules on who called what can. Coding agent actions are kept with secrets replaced, so rules on secrets can't fire on them either. It shows how many calls it would block or redact, why, which people and workspaces it would affect, and up to 200 example calls by id. Calls whose content retention already purged are counted but can't be checked. The page never shows prompt text. Compliance officers can hold or export the example calls by id in Legal discovery.
 - **Publish** needs a replay of that exact draft at those points, or a deliberate "publish without a replay", which the audit log records. Publish to **monitor** first to watch real traffic, then switch to **enforce**. **Turn off** stops a policy without deleting it.
 
 Every create, edit, replay, publish, mode change and delete is in the audit log (`policy.*`), with a hash of the policy text.
 
 ## In development
 
-Without `LOOM_OPA_URL` (local development, tests), the Platform API runs the same Rego in-process on [rego-cpp](https://github.com/microsoft/rego-cpp), in a separate worker process. It supports almost all of Rego. One known gap: regular expressions with flags such as `(?i)`; use `lower()` instead. CI runs the policy tests on both rego-cpp and a real OPA server.
+Without `POSTERRA_OPA_URL` (local development, tests), the Platform API runs the same Rego in-process on [rego-cpp](https://github.com/microsoft/rego-cpp), in a separate worker process. It supports almost all of Rego. One known gap: regular expressions with flags such as `(?i)`; use `lower()` instead. CI runs the policy tests on both rego-cpp and a real OPA server.
 
 ## Not yet
 

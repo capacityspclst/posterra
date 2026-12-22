@@ -4,7 +4,7 @@ A workflow earns validated status when its main path and relevant role or failur
 
 ## 0.7.1 on the DGX Spark, December 17, 2026
 
-Every browser test in [tests/functional](../tests/functional) ran against the founder's DGX Spark install (Helm release `loom`, revision 46, Posterra 0.7.1 from the published image) with the founder's approval. The tests create and remove their own users, keys, agents, flows and model aliases. Their model calls and audit records stay in that install's history.
+Every browser test in [tests/functional](../tests/functional) ran against the founder's DGX Spark install (Helm release `posterra`, revision 46, Posterra 0.7.1 from the published image) with the founder's approval. The tests create and remove their own users, keys, agents, flows and model aliases. Their model calls and audit records stay in that install's history.
 
 **Why it was needed.** The suite hadn't run since 0.4.0. The console's navigation changed in 0.7.0, and the tests weren't updated with it. 19 of 21 files failed before reaching what they test. The 0.7.2 branch updates them:
 - a shared sidebar helper, [console.py](../tests/functional/console.py);
@@ -61,7 +61,7 @@ They stay. The six Beta workflows passed their browser tests here, as they did o
 
 ## 0.4.0, December 5–6, 2026
 
-Reviewed against the local `k3d-loom` Helm release, revision 33, and the repository test inventory.
+Reviewed against the local `k3d-posterra` Helm release, revision 33, and the repository test inventory.
 
 ### Validated on the local deployment
 
@@ -82,12 +82,12 @@ Reviewed against the local `k3d-loom` Helm release, revision 33, and the reposit
 | Activity | [Browser functional test](../tests/functional/test_activity.py), [audit redaction tests](../platform-api/tests/test_core.py) | Successful admin and refused builder actions appeared with the correct outcomes. The browser verified area filters, expandable details, trace ID correlation, and restricted legal discovery details. Audit sanitization also covers credentials inside nested lists. |
 | Users | [Browser functional test](../tests/functional/test_users.py), [principal claim regression](../platform-api/tests/test_core.py) | Admin created a workspace and a local builder, then added and removed reviewer and workspace membership. Fresh sign-ins verified review access and workspace publication before and after the change. The test also verified builder denial for Users, self-disable protection, and refusal to delete an occupied workspace. |
 | Releases | [Browser functional test](../tests/functional/test_releases.py), [release API tests](../platform-api/tests/test_releases.py) | Administrators and builders saw the same shipped release history and running version. The test verified builder navigation, older notes expansion, the changelog link, the build mismatch warning, and signed-out denial. |
-| Console sign-in | Successful manual login as `loom-admin` | Existing platform admin account in the `loom` realm |
+| Console sign-in | Successful manual login as `posterra-admin` | Existing platform admin account in the `posterra` realm |
 | Keycloak discovery | Helm smoke test | Realm discovery endpoint responds |
 | Langflow health | Helm smoke test | Studio backend health endpoint responds |
 | Gateway | [Browser functional tests](../tests/functional/test_gateway.py), [model switch test](../tests/functional/test_models.py) | Scoped key lists only its allowed alias, completes a chat and rejects an out-of-scope chat, enforces the dollar budget, and stops accepting the key after revocation. A separate key returns two embedding vectors. The model switch test verifies live vLLM and Ollama chat. |
 
-The [Helm smoke test](../deploy/helm/loom/templates/tests/smoke-test.yaml) passed on December 5. It covers sign-in discovery, service health, gateway model listing and default chat. The remaining Beta features have separate exit checks below.
+The [Helm smoke test](../deploy/helm/posterra/templates/tests/smoke-test.yaml) passed on December 5. It covers sign-in discovery, service health, gateway model listing and default chat. The remaining Beta features have separate exit checks below.
 
 ### Repository verification
 

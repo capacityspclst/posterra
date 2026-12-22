@@ -11,22 +11,22 @@ import pytest
 from sqlalchemy import select
 
 os.environ.update(
-    LOOM_AUTH_INSECURE_DEV="true",
-    LOOM_ENCRYPTION_KEY="test-encryption-key",
-    LOOM_INTERNAL_TOKEN="test-internal",
-    LOOM_CONNECTOR_HUB_URL="",
+    POSTERRA_AUTH_INSECURE_DEV="true",
+    POSTERRA_ENCRYPTION_KEY="test-encryption-key",
+    POSTERRA_INTERNAL_TOKEN="test-internal",
+    POSTERRA_CONNECTOR_HUB_URL="",
 )
 
-from loom_platform import config, db, deps, mock_saas  # noqa: E402
-from loom_platform.aiops import tools  # noqa: E402
-from loom_platform.connectors import hub  # noqa: E402
-from loom_platform.policy import service as policy  # noqa: E402
+from posterra_platform import config, db, deps, mock_saas  # noqa: E402
+from posterra_platform.aiops import tools  # noqa: E402
+from posterra_platform.connectors import hub  # noqa: E402
+from posterra_platform.policy import service as policy  # noqa: E402
 
 M = "http://mock"
 SECRET = "my salary review notes"
 
 
-def auth(username="admin", roles=("loom-platform-admin",), email=""):
+def auth(username="admin", roles=("posterra-platform-admin",), email=""):
     claims = {
         "sub": f"sub-{username}",
         "preferred_username": username,
@@ -37,7 +37,7 @@ def auth(username="admin", roles=("loom-platform-admin",), email=""):
 
 
 ADMIN = auth()
-SAM = auth("sam", ("loom-builder",), "sam@acme.example")
+SAM = auth("sam", ("posterra-builder",), "sam@acme.example")
 TRACE = "4bf92f3577b34da6a3ce929d0e0e4736"
 
 
@@ -53,11 +53,11 @@ class FakeGateway:
 
     async def chat(self, body, timeout=120):
         if self.fail:
-            from loom_platform.adapters.litellm import GatewayError
+            from posterra_platform.adapters.litellm import GatewayError
 
             raise GatewayError("The gateway did not answer (ConnectError).")
         self.bodies.append(json.loads(json.dumps(body)))
-        assert body["metadata"]["loom_copilot"] and body["tools"]
+        assert body["metadata"]["posterra_copilot"] and body["tools"]
         msg = self.script.pop(0) if self.script else {"content": "Done."}
         return {"choices": [{"message": {"role": "assistant", **msg}}]}, {}
 
@@ -67,7 +67,7 @@ class FakeGateway:
 
 @pytest.fixture
 async def api(tmp_path):
-    os.environ["LOOM_CONNECTOR_SECRET_DIR"] = str(tmp_path)
+    os.environ["POSTERRA_CONNECTOR_SECRET_DIR"] = str(tmp_path)
     config.get_settings.cache_clear()
     db.init_engine(f"sqlite+aiosqlite:///{tmp_path}/a.db")
     await db.create_schema()
@@ -76,9 +76,9 @@ async def api(tmp_path):
     deps.set_adapters(deps.Adapters(gateway=gw, identity=None, kube=None, builder=None))
     hub.set_transport(httpx.ASGITransport(app=mock_saas.app))
     await mock_saas.reset()
-    from loom_platform.main import create_app
+    from posterra_platform.main import create_app
 
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app()), base_url="http://loom") as client:
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app()), base_url="http://posterra") as client:
         client.gw = gw
         yield client
     hub.set_transport(None)
@@ -220,7 +220,7 @@ async def test_admin_opens_the_proposed_incident(api):
             "settings": {
                 "instance_url": f"{M}/servicenow",
                 "auth": "basic",
-                "username": "loom.integration",
+                "username": "posterra.integration",
                 "password": "demo-password",
             },
         },
@@ -269,7 +269,7 @@ async def test_my_ai_shows_your_own_use_only(api):
                     record_id="rk",
                     received_at=day(0),
                     user="sam",
-                    loom_key_id="k-sam",
+                    posterra_key_id="k-sam",
                     cost=0.5,
                     model_alias="agent-default",
                 ),
