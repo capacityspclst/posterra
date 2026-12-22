@@ -120,6 +120,8 @@ The seed also works around a 0.7.1 bug: adding a platform admin from the console
 
 The 14 unit tests in `scripts/migrate-to-posterra` also run in the main CI workflow.
 
+**First CI run, December 22 (PR #86).** Every data check passed after the move, and so did the sign-in checks before `finish`. After `finish`, the first sign-in got a 502: `finish` removes the old CoreDNS key and restarts CoreDNS, whose new pod is Ready before lookups work again, so the console's proxy couldn't resolve the Platform API for a moment. `finish` and `undo` now wait until the release's services and sign-in host resolve from inside it, three times in a row.
+
 **Local result, 2026-12-18.** The workflow's steps ran on the `posterra-preview` k3d cluster: the published 0.7.1 chart and image, with the installer's settings, the default local domain and Langfuse on, moved to an image built from the renamed trial branch. The third clean run passed all 192 checks, before and after `finish`. The whole run took about 8 minutes; the move itself, from backup to a passing `helm test`, took 154 seconds.
 
 Limits:

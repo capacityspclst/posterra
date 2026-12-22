@@ -32,7 +32,9 @@ def gateway_url() -> str:
     """The model gateway's URL. Raises PosterraError when it isn't set."""
     url = os.environ.get("POSTERRA_GATEWAY_URL", "").rstrip("/")
     if not url:
-        raise PosterraError("Posterra isn't connected to the model gateway (POSTERRA_GATEWAY_URL is not set). Ask your admin.")
+        raise PosterraError(
+            "Posterra isn't connected to the model gateway (POSTERRA_GATEWAY_URL is not set). Ask your admin."
+        )
     return url
 
 

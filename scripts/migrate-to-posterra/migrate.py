@@ -725,14 +725,47 @@ def cluster_dns(ctx: Ctx) -> None:
     print(f"   cluster DNS: kube-system/coredns-custom key {NEW}.override added")
 
 
-def drop_dns_key(key: str) -> None:
-    """Remove one key from the CoreDNS entry, if it is there."""
+def drop_dns_key(key: str) -> bool:
+    """Remove one key from the CoreDNS entry, if it is there. True if it was."""
     out = sh(["kubectl", "-n", "kube-system", "get", "configmap", "coredns-custom", "-o", "json"], check=False)
     if out.strip() and key in (json.loads(out).get("data") or {}):
         patch = json.dumps([{"op": "remove", "path": f"/data/{key}"}])
         sh(["kubectl", "-n", "kube-system", "patch", "configmap", "coredns-custom", "--type", "json", "-p", patch])
         sh(["kubectl", "-n", "kube-system", "rollout", "restart", "deployment/coredns"])
         sh(["kubectl", "-n", "kube-system", "rollout", "status", "deployment/coredns", "--timeout=120s"])
+        return True
+    return False
+
+
+# Waits until names resolve three times in a row, two seconds apart, for up to two minutes.
+DNS_WAIT = """
+import socket, time
+hosts, ok = os.environ["HOSTS"].split(), 0
+for _ in range(60):
+    try:
+        for h in hosts:
+            socket.getaddrinfo(h, 80)
+        ok += 1
+        if ok == 3:
+            break
+    except OSError:
+        ok = 0
+    time.sleep(2)
+else:
+    raise SystemExit("cluster DNS doesn't answer for: " + " ".join(hosts))
+print("ok")
+"""
+
+
+def wait_for_cluster_dns(ctx: Ctx, ns: str, release: str) -> None:
+    """After CoreDNS restarts, its new pod is Ready before every lookup works again,
+    and a sign-in in that gap gets a 502 (found by the migration test). Wait until
+    the release's own services and its sign-in host resolve from inside it.
+    """
+    computed = json.loads(sh(["helm", "get", "values", release, "-n", ns, "--all", "-o", "json"]))
+    hosts = f"{release}-platform-api {release}-keycloak auth.{computed['global']['baseDomain']}"
+    pod_python(ctx, ns, release, DNS_WAIT, {"HOSTS": hosts})
+    print("   cluster DNS answers again")
 
 
 def install(ctx: Ctx) -> None:
@@ -880,7 +913,7 @@ def undo(ctx: Ctx) -> None:
             claim(ctx, ctx.old_ns, ctx.old_release, v["old"], v["pv"], v["spec"])
         print(f"   {v['pv']} -> {ctx.old_ns}/{v['old']}")
     sh(["kubectl", "delete", "namespace", ctx.new_ns, "--ignore-not-found", "--wait=true", "--timeout=10m"])
-    drop_dns_key(f"{NEW}.override")
+    dns_restarted = drop_dns_key(f"{NEW}.override")
     if "keycloak" in done:
         restore_databases(ctx)
     sh(["helm", "rollback", ctx.old_release, str(rel["revision"]), "-n", ctx.old_ns, "--wait", "--timeout", "30m"])
@@ -888,6 +921,8 @@ def undo(ctx: Ctx) -> None:
     sh(["kubectl", "-n", ctx.old_ns, "rollout", "restart", "deployment"])
     for name in kubectl(ctx, ctx.old_ns, "get", "deployment", "-o", "name").split():
         kubectl(ctx, ctx.old_ns, "rollout", "status", name, "--timeout=15m")
+    if dns_restarted:
+        wait_for_cluster_dns(ctx, ctx.old_ns, ctx.old_release)
     print(f"   release {ctx.old_release} is back at revision {rel['revision']} with its Ingresses")
     print(f"   check it, then: helm test {ctx.old_release} -n {ctx.old_ns}")
 
@@ -899,7 +934,8 @@ def finish(ctx: Ctx) -> None:
         return
     sh(["helm", "uninstall", ctx.old_release, "-n", ctx.old_ns], check=False)
     sh(["kubectl", "delete", "namespace", ctx.old_ns, "--wait=true", "--timeout=10m"])
-    drop_dns_key(f"{OLD}.override")
+    if drop_dns_key(f"{OLD}.override"):
+        wait_for_cluster_dns(ctx, ctx.new_ns, ctx.new_release)
     print("   removed. Old metrics volume: see `kubectl get pv -l posterra.io/was=old-prometheus-metrics`.")
 
 
