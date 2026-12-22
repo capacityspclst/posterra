@@ -29,6 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .. import audit
 from .. import observability as O
 from ..adapters.kube import KubeError
+from ..addons import HOW
 from ..auth import Principal, require_admin
 from ..config import Settings, get_settings
 from ..crypto import decrypt, encrypt
@@ -216,7 +217,7 @@ async def _apply_logged(session: AsyncSession, settings: Settings, who: str) -> 
 def _check_settings(settings: Settings) -> None:
     """409 when observability is turned off in the chart."""
     if not settings.observability_enabled:
-        raise HTTPException(409, "Observability is turned off in the chart (observability.enabled).")
+        raise HTTPException(409, "Dashboards, an add-on, aren't turned on in this installation. " + HOW)
 
 
 # ------------------------------------------------------------------ status

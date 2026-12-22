@@ -3,7 +3,7 @@ Studio (Langflow), where builders make agents: its data volume, and ConfigMaps
 with Posterra's Studio code (sign-in, gateway client, branding), Posterra's
 components and the starter flows.
 */}}
-{{- if .Values.langflow.enabled }}
+{{- if (include "posterra.on" (dict "root" . "addon" "langflow")) }}
 {{- $name := include "posterra.name" (dict "root" . "component" "langflow") }}
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -203,7 +203,7 @@ spec:
             {{- end }}
             {{- end }}
             {{- include "posterra.otelEnv" (dict "root" . "service" "posterra-studio") | nindent 12 }}
-            {{- if .Values.langfuse.enabled }}
+            {{- if (include "posterra.on" (dict "root" . "addon" "langfuse")) }}
             - name: LANGFUSE_HOST
               value: {{ include "posterra.langfuseInternalUrl" . | quote }}
             {{- include "posterra.secretEnv" (dict "root" . "name" "LANGFUSE_PUBLIC_KEY" "key" "langfuse-public-key") | nindent 12 }}

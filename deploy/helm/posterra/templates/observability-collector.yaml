@@ -7,10 +7,10 @@ OpenTelemetry Collector: the one hub for traces, metrics and logs
     destination, reading from those connectors. Admins change it from the
     console; the chart only creates it empty and never overwrites it.
 */ -}}
-{{- if .Values.observability.enabled }}
+{{- if (include "posterra.on" (dict "root" . "addon" "observability")) }}
 {{- $o := .Values.observability }}
 {{- $name := include "posterra.otelCollector" . }}
-{{- $langfuse := and $o.langfuseOtlp .Values.langfuse.enabled }}
+{{- $langfuse := and $o.langfuseOtlp (include "posterra.on" (dict "root" . "addon" "langfuse")) }}
 {{- $config := include "posterra.otelCollectorConfig" . }}
 apiVersion: v1
 kind: ConfigMap

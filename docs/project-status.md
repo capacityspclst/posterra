@@ -11,6 +11,23 @@
 - Next: verify GitHub controls, Cloudflare preview isolation and an isolated fork PR. Validate the container build and compare audited dependencies with the image inventory.
 - Pending decisions: secure reporting destination, GitHub administrative rules and approval to push or open a PR. Deployment, release and publication each require separate authorization.
 
+## December 22 Essentials by default (0.8, R6)
+
+Branch `claude/essentials` from main at `06616ed`, by Claude Code. The founder chose (December 22) to release the rename together with the Easy-start work as 0.8.0; this is its first item.
+
+Done:
+- **Chart:** `langflow`, `langfuse` and `observability` default to `enabled: auto`, settled by the `posterra.on` helper: off on a new install, on when upgrading an install that runs the add-on (`lookup`), `true` or `false` always win. Essentials renders 8 workloads instead of 19. The DGX Spark and enterprise profiles turn on all three; the CI values turn on Studio and dashboards.
+- **API:** `POSTERRA_STUDIO_ENABLED` (false when Studio is off), `/api/me` reports `addons`, Studio routes answer 409 with how to turn it on, no catalog retries without Studio (`addons.py`, `tests/test_addons.py`).
+- **Console:** `AddOnOff` explains a missing add-on on Studio catalog and Observability; the setup checklist and account menu follow the add-ons; Docs has an Add-ons section.
+- **Installer:** asks which add-ons, `POSTERRA_ADDONS` unattended; it only turns add-ons on. `bootstrap.sh` lists only installed tools.
+- **Migration:** writes out the add-ons the old install ran (`values-addons.yaml`), because the moved install is new to its namespace.
+- **CI:** the install test runs Essentials and all add-ons; the k3d smoke test checks that an upgrade on `auto` keeps the add-ons it runs.
+- **Docs:** [install/add-ons.md](install/add-ons.md), guided install, sizing, install overview, `deploy/README.md`, changelog.
+
+Open: Essentials and full-set numbers for sizing from the install test; the 8 GB target is checked there. Founder approval to push and open the PR.
+
+Paths: `deploy/helm/posterra/`, `deploy/install.sh`, `deploy/local/bootstrap.sh`, `platform-api/`, `portal/src/`, `scripts/migrate-to-posterra/`, `.github/workflows/{ci,install-test}.yml`, `docs/`, `CHANGELOG.md`. Overlap: none open.
+
 ## December 22 rename applied: Posterra everywhere (0.8, step 1)
 
 Branch `claude/rename-posterra`, rebased on main at the 0.7.2 tag (`ecd3beb`), by Claude Code. The founder chose (December 22) to remove the Spark's `loom` users and groups through this migration, not by hand.

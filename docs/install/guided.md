@@ -50,9 +50,10 @@ Open a terminal on the VM. The VM needs Bash, curl, Python 3, and standard Linux
    ```
 
 3. Choose where you’re installing. Enter a base domain such as `posterra.example.com`, and the shared ingress IP or hostname for AKS or EKS, or the VM’s public IP address. On AKS or EKS, confirm the Kubernetes context the installer displays.
-4. If DNS isn’t ready, the installer shows the exact wildcard record to add. Add it or send it to your DNS administrator, then press Enter to check again. If you exit, run the same command when DNS is ready.
-5. Set and confirm the `posterra-admin` password. The installer hides what you type. When a retry finds the original password Secret, it reuses it.
-6. Wait for the service checks. The installer provides the console URL when the console and sign-in endpoints are reachable over HTTPS.
+4. Choose add-ons, or press Enter for **Essentials**: sign-in, the console, the model gateway and the database. The add-ons are **1. Studio** (the agent builder), **2. Traces** and **3. Dashboards**; enter numbers such as `1,3`. You can add any of them later by running the installer again. See [Essentials and add-ons](add-ons.md).
+5. If DNS isn’t ready, the installer shows the exact wildcard record to add. Add it or send it to your DNS administrator, then press Enter to check again. If you exit, run the same command when DNS is ready.
+6. Set and confirm the `posterra-admin` password. The installer hides what you type. When a retry finds the original password Secret, it reuses it.
+7. Wait for the service checks. The installer provides the console URL when the console and sign-in endpoints are reachable over HTTPS.
 
 Use a release that contains `deploy/install.sh` and has a matching published image, or use a matching image mirror your team has configured. The installer verifies public image availability up front. [Posterra releases](https://github.com/capacityspclst/posterra/releases)
 
@@ -62,12 +63,13 @@ Open the URL printed by the installer and sign in as `posterra-admin` with the p
 
 ## Unattended and customized installs
 
-Set `POSTERRA_TARGET` to `aks`, `eks` or `vm`, plus `POSTERRA_DOMAIN` and `POSTERRA_ENDPOINT`. On a VM with automatic HTTPS, also set `POSTERRA_CERT_EMAIL`. Set up DNS before running unattended.
+Set `POSTERRA_TARGET` to `aks`, `eks` or `vm`, plus `POSTERRA_DOMAIN`, `POSTERRA_ENDPOINT` and `POSTERRA_ADDONS`. On a VM with automatic HTTPS, also set `POSTERRA_CERT_EMAIL`. Set up DNS before running unattended.
 
 Supply the initial password through a protected one-line file identified by `POSTERRA_PASSWORD_FILE`. On an existing cluster, you can instead create an Opaque Secret called `posterra-initial-admin` with the key `posterra-admin-password` in the target namespace before running the installer. This bootstraps the initial account. To rotate the password after installation, use Keycloak.
 
 | Optional setting | What it controls |
 |---|---|
+| `POSTERRA_ADDONS` | Add-ons to turn on: a comma-separated list of `studio`, `traces` and `dashboards`, or `all` or `none`. Set it, even to `none`, for an unattended install. It only turns add-ons on; see [Essentials and add-ons](add-ons.md). |
 | `POSTERRA_CONTEXT` | Kubernetes context for AKS or EKS. Defaults to the current context. |
 | `POSTERRA_NAMESPACE` | Namespace. Defaults to `posterra`. |
 | `POSTERRA_INGRESS_CLASS` | Shared IngressClass for AKS or EKS if the installer can’t select it unambiguously. |

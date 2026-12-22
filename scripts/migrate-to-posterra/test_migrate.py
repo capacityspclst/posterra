@@ -179,3 +179,11 @@ def test_studio_flows_from_templates_match_the_renamed_templates():
         assert got == want, name
         text = json.dumps(got, ensure_ascii=False)
         assert "loom" not in text.lower().replace("wiki/loom", ""), name
+
+
+def test_addons_carried_over_as_the_old_release_ran_them():
+    """0.7 installs ran every add-on unless turned off; the move keeps exactly those."""
+    out = m.addon_values({"langflow": {"enabled": True}, "langfuse": {"enabled": False}})
+    assert "langflow:\n  enabled: true\n" in out
+    assert "langfuse:\n  enabled: false\n" in out
+    assert "observability:\n  enabled: true\n" in out  # missing means the old default, on

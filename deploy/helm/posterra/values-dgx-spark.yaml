@@ -78,6 +78,7 @@ smokeTest:
 
 # Plenty of memory: give the heavier services more headroom.
 langflow:
+  enabled: true  # add-on, on in this profile (docs/install/add-ons.md)
   resources:
     requests: { cpu: 500m, memory: 2Gi }
     limits: { memory: 8Gi }
@@ -101,3 +102,11 @@ platform:
 connectors:
   mockSaas:
     enabled: true
+
+# Add-on, on in this profile (docs/install/add-ons.md).
+langfuse:
+  enabled: true
+
+# Add-on, on in this profile (docs/install/add-ons.md).
+observability:
+  enabled: true

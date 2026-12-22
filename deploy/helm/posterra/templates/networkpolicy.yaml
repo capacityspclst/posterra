@@ -41,7 +41,7 @@ internet, needs a setting: networkPolicy.studio.internet for public web
 sites, networkPolicy.studio.extraEgress for anything else. SaaS systems are
 reached through the Connector Hub, never from Studio directly (ADR-0008).
 */ -}}
-{{- if and .Values.networkPolicy.enabled .Values.networkPolicy.studio.enabled .Values.langflow.enabled }}
+{{- if and .Values.networkPolicy.enabled .Values.networkPolicy.studio.enabled (include "posterra.on" (dict "root" . "addon" "langflow")) }}
 {{- $np := .Values.networkPolicy.studio }}
 ---
 apiVersion: networking.k8s.io/v1

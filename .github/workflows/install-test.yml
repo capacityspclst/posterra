@@ -43,7 +43,13 @@ concurrency:
 
 jobs:
   install:
-    name: Install on a fresh VM
+    # Essentials (the default) and the full set of add-ons, measured separately
+    # (docs/install/add-ons.md). Installers before 0.8 ignore POSTERRA_ADDONS.
+    name: Install on a fresh VM${{ matrix.addons == 'all' && ' (all add-ons)' || '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        addons: [none, all]
     if: >-
       github.event_name != 'workflow_run' ||
       (github.event.workflow_run.conclusion == 'success' && startsWith(github.event.workflow_run.head_branch, 'v'))
@@ -130,6 +136,7 @@ jobs:
           POSTERRA_TARGET: vm
           POSTERRA_ENDPOINT: 127.0.0.1
           POSTERRA_TLS_CA_SECRET: posterra-ca
+          POSTERRA_ADDONS: ${{ matrix.addons }}
         run: |
           started=$(date +%s)
           POSTERRA_DOMAIN="$DOMAIN" POSTERRA_PASSWORD_FILE="$RUNNER_TEMP/admin-password" \
@@ -140,10 +147,13 @@ jobs:
         run: python3 scripts/ci/sign_in.py "https://console.${DOMAIN}" posterra-admin "$RUNNER_TEMP/admin-password" "$VERSION"
 
       - name: Measure the install (sizing)
+        env:
+          ADDONS: ${{ matrix.addons }}
         run: |
           for _ in $(seq 1 24); do kubectl top pods -n posterra >/dev/null 2>&1 && break; sleep 5; done
           {
-            echo "### Posterra ${VERSION} installed in $(( INSTALL_SECONDS / 60 )) min $(( INSTALL_SECONDS % 60 )) s"
+            what=$([[ "$ADDONS" == all ]] && echo "with every add-on" || echo "Essentials")
+            echo "### Posterra ${VERSION}, ${what}, installed in $(( INSTALL_SECONDS / 60 )) min $(( INSTALL_SECONDS % 60 )) s"
             echo
             echo "Idle, right after install, with no model servers (models.*.mode=disabled, as the installer sets)."
             echo
@@ -161,7 +171,7 @@ jobs:
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: sizing-${{ env.VERSION }}
+          name: sizing-${{ env.VERSION }}-${{ matrix.addons == 'all' && 'all-add-ons' || 'essentials' }}
           path: sizing.md
 
       - name: What went wrong

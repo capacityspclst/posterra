@@ -21,6 +21,9 @@ keycloak:
   resources:
     requests: { cpu: 100m, memory: 512Mi }
 langflow:
+  # Studio and dashboards are add-ons (docs/install/add-ons.md). The smoke test
+  # turns them on to test them; traces stay off to save memory.
+  enabled: true
   resources:
     requests: { cpu: 100m, memory: 512Mi }
 litellm:
@@ -34,3 +37,5 @@ smokeTest:
 connectors:
   mockSaas:
     enabled: true
+observability:
+  enabled: true

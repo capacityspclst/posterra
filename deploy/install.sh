@@ -118,6 +118,30 @@ else:
 PY
 )" || exit 1
 
+# Add-ons (docs/install/add-ons.md). Essentials is the default. A choice here only
+# turns add-ons on: the rest stay on auto, so running the installer again never
+# removes one an install already has.
+if [[ -z "${POSTERRA_ADDONS+set}" ]]; then
+  info 'Posterra starts with Essentials: sign-in, the console, the model gateway and the database.'
+  info 'Add-ons, each optional (you can add one later by running this installer again):'
+  info '  1. Studio: the visual agent builder'
+  info '  2. Traces: every agent run and model call, step by step (Langfuse)'
+  info '  3. Dashboards: metrics, alerts and logs (Prometheus and Grafana)'
+  read -r -p 'Add-ons to install, for example 1,3 (press Enter for none): ' POSTERRA_ADDONS ||
+    fail 'Input ended. Set POSTERRA_ADDONS (for example studio,dashboards, or none) for an unattended install.'
+fi
+addon_flags=()
+for addon in ${POSTERRA_ADDONS//,/ }; do
+  case "$addon" in
+    1|studio) addon_flags+=(--set langflow.enabled=true) ;;
+    2|traces) addon_flags+=(--set langfuse.enabled=true) ;;
+    3|dashboards) addon_flags+=(--set observability.enabled=true) ;;
+    all) addon_flags+=(--set langflow.enabled=true --set langfuse.enabled=true --set observability.enabled=true) ;;
+    none) ;;
+    *) fail "Choose add-ons by number (1, 2, 3) or name (studio, traces, dashboards, all or none)." ;;
+  esac
+done
+
 check_dns() {
   python3 - "$domain" "$endpoint" "${hosts[@]}" <<'PY'
 import socket
@@ -354,7 +378,8 @@ info 'Installing Posterra. The cluster will pull the release images.'
   --set-string "global.baseDomain=$domain,global.tls.secretName=$tls_secret,global.tls.caSecret=$ca_secret,global.storageClass=$storage_class" \
   --set-string "platform.image.repository=$image_repository,platform.image.tag=$image_tag" \
   --set-string "ingress.className=$ingress_class,keycloak.users.admin.bootstrapPasswordSecret=$password_secret" \
-  --set global.tls.enabled=true,models.ollama.mode=disabled,models.vllm.mode=disabled,smokeTest.chatCompletion=false ||
+  --set global.tls.enabled=true,models.ollama.mode=disabled,models.vllm.mode=disabled,smokeTest.chatCompletion=false \
+  "${addon_flags[@]}" ||
   fail "The install is incomplete. Check pods with kubectl --context $context -n $namespace get pods, then run the installer again."
 "${hel[@]}" test "$release" -n "$namespace" --logs --timeout 5m ||
   fail 'Posterra did not pass the service checks. Review the smoke test output and retry.'

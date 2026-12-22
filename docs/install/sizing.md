@@ -4,6 +4,8 @@ How big a machine Posterra needs, from what it uses on a real install. These num
 
 ## What a fresh install uses
 
+From 0.8 a new install runs **Essentials** unless you choose [add-ons](add-ons.md). The install test now measures Essentials and the full set separately, and this page gets both tables from the 0.8 install test. The table below is the full set, which every install ran before 0.8.
+
 Measured by the [install test](../runbooks/releasing.md) on a fresh 4 vCPU, 16 GB Linux VM, right after the guided installer finished (Posterra 0.7.1 release candidate, 2026-12-16). Every release's install test records the same table in its run summary.
 
 | | Measured |

@@ -37,7 +37,7 @@ import Releases from "./pages/Releases";
 import Report from "./pages/Report";
 import Studio from "./pages/Studio";
 import Users from "./pages/Users";
-import { Alert } from "./ui";
+import { AddOnOff, Alert, hasAddOn, PageHeader } from "./ui";
 
 /** Every page in the console, as used in its address. */
 export type PageId =
@@ -428,7 +428,7 @@ function AccountMenu({ me, go }: { me: Me; go: (id: PageId) => void }) {
             <div style={{ fontWeight: 600 }}>{me.name || me.username}</div>
             <div className="muted small">{me.is_admin ? "Platform admin" : me.is_compliance ? "Compliance officer" : me.is_reviewer ? "Reviewer" : me.username}</div>
           </div>
-          {(me.is_builder || me.is_admin) && !isDemo() && <a role="menuitem" href={me.studio_url}>
+          {(me.is_builder || me.is_admin) && !isDemo() && me.studio_url && <a role="menuitem" href={me.studio_url}>
             Open agent builder <span className="muted">↗</span>
           </a>}
           {me.is_admin && (
@@ -825,7 +825,7 @@ export default function App() {
               {page === "gateway" && <Gateway keyRequests={badges.keys} openApprovals={() => go("approvals", "#key-requests")} />}
               {page === "coding-agents" && <CodingAgents go={go} />}
               {page === "skills" && <Skills />}
-              {page === "studio" && <Studio />}
+              {page === "studio" && (hasAddOn(me, "studio") ? <Studio /> : <div className="stack"><PageHeader title="Studio catalog" /><AddOnOff addOn="studio" /></div>)}
               {page === "connections" && <Connections />}
               {page === "observability" && <Observability />}
               {page === "users" && <Users me={me} />}

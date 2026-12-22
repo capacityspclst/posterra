@@ -43,7 +43,7 @@ only lets /config/update change fallbacks that are not in the config file. */}}
 {{- $fallbacks = list }}
 {{- end }}
 {{- $callbacks := list }}
-{{- if .Values.langfuse.enabled }}{{- $callbacks = append $callbacks "langfuse" }}{{- end }}
+{{- if (include "posterra.on" (dict "root" . "addon" "langfuse")) }}{{- $callbacks = append $callbacks "langfuse" }}{{- end }}
 {{- /* Legal discovery: copy every call into the Platform API's prompt record store. */}}
 {{- $recordPrompts := and $managed .Values.platform.discovery.enabled }}
 {{- $extraCallbacks := list }}
@@ -52,7 +52,7 @@ only lets /config/update change fallbacks that are not in the config file. */}}
 {{- $checkPolicies := and $managed .Values.platform.policy.enabled }}
 {{- if $checkPolicies }}{{- $extraCallbacks = append $extraCallbacks "posterra_policy.proxy_handler_instance" }}{{- end }}
 {{- /* OpenTelemetry: one litellm_request span per call, to the collector (docs/observability.md §7). */}}
-{{- if .Values.observability.enabled }}{{- $extraCallbacks = append $extraCallbacks "otel" }}{{- end }}
+{{- if (include "posterra.on" (dict "root" . "addon" "observability")) }}{{- $extraCallbacks = append $extraCallbacks "otel" }}{{- end }}
 {{- $config := dict
   "model_list" $modelList
   "router_settings" (dict
@@ -182,7 +182,7 @@ spec:
             {{- end }}
             - name: PROXY_BASE_URL
               value: {{ include "posterra.url" (dict "root" . "name" "gateway") | quote }}
-            {{- if .Values.observability.enabled }}
+            {{- if (include "posterra.on" (dict "root" . "addon" "observability")) }}
             {{- /* Without the GenAI opt-in LiteLLM keeps its stable litellm_request span
                    name, which the SLO rules use (it names spans "chat <model>" with it). */}}
             {{- include "posterra.otelEnv" (dict "root" . "service" "posterra-gateway" "semconv" "http") | nindent 12 }}
@@ -194,7 +194,7 @@ spec:
             - name: LITELLM_OTEL_INTEGRATION_ENABLE_METRICS
               value: "true"
             {{- end }}
-            {{- if .Values.langfuse.enabled }}
+            {{- if (include "posterra.on" (dict "root" . "addon" "langfuse")) }}
             - name: LANGFUSE_HOST
               value: {{ include "posterra.langfuseInternalUrl" . | quote }}
             {{- include "posterra.secretEnv" (dict "root" . "name" "LANGFUSE_PUBLIC_KEY" "key" "langfuse-public-key") | nindent 12 }}
