@@ -2,7 +2,7 @@
 
 How [ADR-0025](adr/0025-easy-start-and-posterra-everywhere.md) decision 3 ("no trace of `loom`") and decision 4 (a tested migration) are carried out. This is the first change in 0.8. It lands alone, on top of the 0.7.2 tag, before any other 0.8 work.
 
-Status: **design, with the code rename and the two riskiest migration steps proven.** Nothing is released or deployed.
+Status: **the rename is applied (December 22, on the 0.7.2 tag `ecd3beb`), and the migration is built and tested locally.** Nothing is released or deployed yet.
 
 ## 1. The code: one repeatable script
 
@@ -18,11 +18,13 @@ It keeps what ADR-0025 allows: ADR-0021, ADR-0025, this record, the release note
 
 **Trial on 0.7.2 plus the admin-access fix (`9abeb8c`), discarded afterwards:** 256 files changed, 173 paths moved, and no mention left outside the kept files. The chart linted and every profile rendered. All 236 API tests passed, the starter template check passed, and the console and demo builds passed. Afterwards, `ruff format` must be run on 28 files and a few long lines wrapped, because `posterra` is longer than `loom`.
 
+**The real run, December 22, on 0.7.2 (`ecd3beb`):** the same 256 files and 173 paths. Afterwards `--check` lists only two files, on purpose: the upgrade guide's section for installs under the old names, and the changelog's upgrade notes, which must name `loom` to tell people what moves. Ruff check and format, 237 API tests, the migration's 14 tests, the template check, Helm lint and all five profiles, and the console, demo and VS Code builds pass, and the rendered chart and console contain no `loom`.
+
 **Hand-made follow-ups, as separate commits after the script.** These are names that already exist outside the repository:
 
 - **Tokens already issued.** Ingest tokens start with `loom_ingest_` and generated keys with `sk-loom-…`. Ingest tokens are checked only by their SHA-256 hash (`routers/usage.py`), never by prefix, so old ones keep working, and the gateway keys are opaque to LiteLLM. New ones get the new prefix. The secret detector (`policy/detect.py`) must still match both prefixes.
 - **Published addresses.** The chart moves from `oci://ghcr.io/capacityspclst/posterra/charts/loom` to `…/charts/posterra`, and the release asset from `loom-X.tgz` to `posterra-X.tgz`. Releases before 0.8 stay where they are.
-- **Install docs and `~/.loom`.** The installer writes credentials to `~/.posterra/access.txt` and reads the old file once, if it's there.
+- **Install docs and `~/.loom`.** Not needed: the installer never wrote a credentials file (the Spark's `~/.loom/access.txt` was made by hand).
 
 ## 2. What an existing install holds under old names
 

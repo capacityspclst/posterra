@@ -11,6 +11,19 @@
 - Next: verify GitHub controls, Cloudflare preview isolation and an isolated fork PR. Validate the container build and compare audited dependencies with the image inventory.
 - Pending decisions: secure reporting destination, GitHub administrative rules and approval to push or open a PR. Deployment, release and publication each require separate authorization.
 
+## December 22 rename applied: Posterra everywhere (0.8, step 1)
+
+Branch `claude/rename-posterra`, rebased on main at the 0.7.2 tag (`ecd3beb`), by Claude Code. The founder chose (December 22) to remove the Spark's `loom` users and groups through this migration, not by hand.
+
+Done:
+- `scripts/rename/posterra_rename.py` run for real: 256 files, 173 paths. The trial's two follow-ups applied: the secret detector recognises ingest tokens by shape, and the migration test workflow (R3).
+- Upgrade guide section and changelog upgrade notes for installs under the old names.
+- Checks: ruff clean, 237 API tests (1 skipped), migration 14 tests, template check, Helm lint and five profiles with no `loom` in the output, console, demo and VS Code builds.
+
+Open: founder approval to push and open the PR (CI runs the R3 migration test from v0.7.1 for the first time), then the release, then the Spark move (separate approval).
+
+Paths: the whole tree (mechanical), `docs/install/upgrade-and-remove.md`, `docs/rename-to-posterra.md`, `CHANGELOG.md`, this file.
+
 ## December 17 rename to Posterra: groundwork for 0.8
 
 Branch `claude/rename-posterra` (local, not pushed), from `claude/release-0.7.2` at `9abeb8c`, by Claude Code. It prepares ADR-0025's first 0.8 step. The rename itself is applied on the 0.7.2 tag, alone.

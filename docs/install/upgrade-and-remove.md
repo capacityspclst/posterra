@@ -27,6 +27,23 @@ Posterra upgrades in place. Your data, passwords, users, agents and keys are kep
 
 To go back, run `helm rollback posterra -n posterra`, which returns to the previous revision.
 
+### Upgrading from 0.7 or earlier (the old `loom` names)
+
+Up to 0.7.2, an install used the old internal name `loom`: namespace and Helm release `loom`, the `loom` sign-in realm, groups such as `loom-builders`, and the account `loom-admin`. From 0.8 everything is called `posterra`, so the usual `helm upgrade` doesn't apply once. Move the install with the migration instead. It runs on the same cluster, takes a few minutes, and keeps every user, password, key, agent, flow and record:
+
+```bash
+python3 scripts/migrate-to-posterra/migrate.py plan                             # what would happen; changes nothing
+python3 scripts/migrate-to-posterra/migrate.py run --chart deploy/helm/posterra --yes
+# sign in, check your agents and keys, then:
+python3 scripts/migrate-to-posterra/migrate.py finish --yes                     # removes the old namespace
+```
+
+- `run` backs everything up first and stops at the first failed step. Until `finish`, `migrate.py undo --yes --backup-dir <dir>` puts the old install back exactly as it was.
+- `loom-admin` becomes `posterra-admin`, with the same password. Everyone signs in once more afterwards, because the sign-in address changes.
+- The audit trail, prompts and spend history keep the old names they were written with. Old metrics in Prometheus start fresh, and old traces age out.
+
+[rename-to-posterra.md](../rename-to-posterra.md) explains each step and how it was tested.
+
 ### Things that don't change on upgrade
 
 - **Gateway models.** Model aliases in the values only seed the gateway on the first install. Change models in the console afterwards.
