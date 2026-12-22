@@ -63,7 +63,7 @@ export default function Report({ go }: { go: (id: PageId) => void }) {
     ["Value", val.error], ["Approvals", reviews.error],
   ].filter(([, error]) => error).map(([name]) => name);
   const change = cur && prev && prev.totals.total_usd > 0 ? (cur.totals.total_usd - prev.totals.total_usd) / prev.totals.total_usd : null;
-  const share = usage.data?.totals.share_through_loom.by_cost ?? usage.data?.totals.share_through_loom.by_tokens ?? null;
+  const share = usage.data?.totals.share_through_posterra.by_cost ?? usage.data?.totals.share_through_posterra.by_tokens ?? null;
 
   const inMonth = (iso: string) => iso.slice(0, 7) === month;
   const decisions = (pol.data?.decisions ?? []).filter((d) => d.mode === "enforce" && inMonth(d.at));

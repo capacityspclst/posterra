@@ -27,9 +27,9 @@ The model calls tools until it can answer, at most six rounds, and is told to qu
 
 ### Which model answers
 
-The copilot asks `copilot_alias` (`LOOM_COPILOT_ALIAS`, `agent-default` by default). The page's **Model** menu changes it for everyone, and the change is audited. The tool results it sends to that model include usernames, spend and admin changes. Pick a local alias to keep them on site.
+The copilot asks `copilot_alias` (`POSTERRA_COPILOT_ALIAS`, `agent-default` by default). The page's **Model** menu changes it for everyone, and the change is audited. The tool results it sends to that model include usernames, spend and admin changes. Pick a local alias to keep them on site.
 
-Copilot calls go through the gateway with the `loom-copilot` tag and the admin as the user. They show up in usage and the prompt record like any other call.
+Copilot calls go through the gateway with the `posterra-copilot` tag and the admin as the user. They show up in usage and the prompt record like any other call.
 
 ### Incidents
 

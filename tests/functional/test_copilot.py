@@ -20,7 +20,7 @@ def sign_in(browser, username, password):
 def test_ask_posterra():
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=os.environ.get("POSTERRA_TEST_CHROME"))
-        page = sign_in(browser, os.environ.get("POSTERRA_TEST_USER", "loom-admin"), os.environ["POSTERRA_TEST_PASSWORD"])
+        page = sign_in(browser, os.environ.get("POSTERRA_TEST_USER", "posterra-admin"), os.environ["POSTERRA_TEST_PASSWORD"])
         expect(page.get_by_role("heading", name="Ask Posterra", exact=True)).to_be_visible()
         navigation = page.get_by_role("navigation")
         expect(nav_link(page, "Ask Posterra")).to_have_attribute(

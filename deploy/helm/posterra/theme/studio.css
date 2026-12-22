@@ -1,0 +1,250 @@
+/*
+ * Posterra Studio bridge: points Langflow's own CSS variables at the Posterra tokens
+ * in posterra-theme.css. No colors are defined here, only references, so a
+ * rebrand still only replaces posterra-theme.css.
+ *
+ * Loaded after Langflow's stylesheet and posterra-theme.css. A few Langflow
+ * variables are set with !important upstream, so they are repeated with
+ * !important here.
+ */
+
+:root,
+.dark,
+body.dark {
+  /* Type */
+  --font-chivo: var(--font-display);
+
+  /* Langflow uses "accent" for hovers and selected rows. Posterra reserves its
+     accent (saffron) for the agent node type and one highlight per screen,
+     so Studio's accent follows the quiet secondary color instead. */
+  --accent: var(--secondary);
+  --accent-foreground: var(--secondary-foreground);
+
+  /* Hover states derived from the base tokens */
+  --primary-hover: var(--primary);
+  --secondary-hover: var(--muted);
+  --placeholder-foreground: var(--muted-foreground);
+  --control-boundary: var(--muted-foreground);
+  --tooltip: var(--foreground);
+  --tooltip-foreground: var(--background);
+
+  /* Status colors */
+  --status-green: hsl(var(--posterra-success));
+  --status-yellow: hsl(var(--posterra-warning));
+  --status-red: hsl(var(--destructive));
+  --status-blue: hsl(var(--posterra-node-data));
+  --success-foreground: var(--posterra-success);
+  --success-background: hsl(var(--posterra-success) / 0.12);
+  --warning: var(--posterra-warning);
+  --warning-foreground: var(--posterra-warning);
+  --warning-text: var(--posterra-warning);
+  --error: var(--destructive);
+  --error-foreground: var(--destructive);
+  --error-red: var(--destructive);
+  --error-background: hsl(var(--destructive) / 0.12);
+  --info-foreground: var(--posterra-node-data);
+  --info-background: hsl(var(--posterra-node-data) / 0.12);
+
+  /* Canvas */
+  --canvas: var(--background) !important;
+  --canvas-dot: var(--posterra-canvas-dot) !important;
+  --node-selected: var(--primary) !important;
+  --node-ring: var(--border) !important;
+  --connection: hsl(var(--muted-foreground)) !important;
+  --build-trigger: var(--primary);
+  --chat-send: var(--primary);
+  --chat-trigger: var(--primary);
+
+  /* Langflow's port/data-type palette, mapped onto the Posterra node categories */
+  --datatype-indigo: var(--posterra-node-model);
+  --datatype-indigo-foreground: var(--posterra-node-model);
+  --datatype-blue: var(--posterra-node-data);
+  --datatype-blue-foreground: var(--posterra-node-data);
+  --datatype-cyan: var(--posterra-node-data);
+  --datatype-cyan-foreground: var(--posterra-node-data);
+  --datatype-emerald: var(--posterra-node-tool);
+  --datatype-emerald-foreground: var(--posterra-node-tool);
+  --datatype-lime: var(--posterra-node-tool);
+  --datatype-lime-foreground: var(--posterra-node-tool);
+  --datatype-yellow: var(--posterra-node-agent);
+  --datatype-yellow-foreground: var(--posterra-node-agent);
+  --datatype-orange: var(--posterra-node-agent);
+  --datatype-orange-foreground: var(--posterra-node-agent);
+  --datatype-pink: var(--posterra-node-trigger);
+  --datatype-pink-foreground: var(--posterra-node-trigger);
+  --datatype-rose: var(--posterra-node-trigger);
+  --datatype-rose-foreground: var(--posterra-node-trigger);
+  --datatype-gray: var(--posterra-node-io);
+  --datatype-gray-foreground: var(--posterra-node-io);
+}
+
+/* Selected node: primary border plus a soft ring (theme README, rule 5). */
+.react-flow__node.selected > div,
+.react-flow__node.selected .generic-node-div {
+  box-shadow: 0 0 0 3px hsl(var(--primary) / 0.18);
+}
+
+/* Tabular figures for numbers in tables and stats. */
+table,
+.ag-theme-shadcn {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Headings in the display face. */
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  letter-spacing: -0.01em;
+}
+
+/* Header brand (added by studio.js): mark plus lowercase wordmark. */
+.posterra-home {
+  width: auto !important;
+  gap: 0.5rem;
+  padding: 0 0.25rem;
+}
+.posterra-home .posterra-mark {
+  width: 22px;
+  height: 22px;
+}
+.posterra-wordmark {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 1.05rem;
+  letter-spacing: -0.02em;
+  color: hsl(var(--foreground));
+}
+
+/* Publish button and dialog (added by studio.js). Tokens only. */
+.posterra-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 2rem;
+  padding: 0 0.85rem;
+  border-radius: var(--radius);
+  border: 1px solid transparent;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.posterra-btn:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+.posterra-btn:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+}
+.posterra-btn-primary {
+  background: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
+}
+.posterra-btn-primary:hover:not(:disabled) {
+  background: hsl(var(--primary) / 0.9);
+}
+.posterra-btn-ghost {
+  background: transparent;
+  color: hsl(var(--foreground));
+  border-color: hsl(var(--border));
+}
+.posterra-btn-ghost:hover {
+  background: hsl(var(--muted));
+}
+.posterra-publish {
+  margin-right: 0.5rem;
+}
+.posterra-console-link {
+  margin-right: 0.5rem;
+  text-decoration: none;
+}
+.posterra-dialog::backdrop {
+  background: hsl(var(--foreground) / 0.35);
+}
+.posterra-dialog {
+  width: min(640px, calc(100% - 2rem));
+  padding: 0;
+  max-height: calc(100vh - 2rem);
+  overflow: auto;
+  background: hsl(var(--background));
+  color: hsl(var(--foreground));
+  border: 1px solid hsl(var(--border));
+  border-radius: calc(var(--radius) * 1.5);
+  box-shadow: 0 20px 50px hsl(var(--foreground) / 0.2);
+}
+.posterra-dialog-title {
+  margin: 0;
+  padding: 1.1rem 1.25rem 0.25rem;
+  font-size: 1.15rem;
+}
+.posterra-dialog-body {
+  padding: 0.5rem 1.25rem;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+.posterra-guide {
+  margin-right: 0.5rem;
+}
+.posterra-guide-steps {
+  margin: 0;
+  padding-inline-start: 1.5rem;
+}
+.posterra-guide-steps li {
+  margin-block: 0.6rem;
+}
+.posterra-dialog-body p {
+  margin: 0.5rem 0;
+}
+.posterra-dialog-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  padding: 0.75rem 1.25rem 1.1rem;
+}
+.posterra-field {
+  margin: 0.75rem 0;
+}
+.posterra-field-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: hsl(var(--muted-foreground));
+  margin-bottom: 0.25rem;
+}
+.posterra-copy {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+}
+.posterra-secret {
+  flex: 1;
+  margin: 0;
+  padding: 0.5rem 0.65rem;
+  max-height: 7rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.78rem;
+  background: hsl(var(--muted));
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--radius);
+}
+.posterra-muted {
+  color: hsl(var(--muted-foreground));
+}
+.posterra-error {
+  color: hsl(var(--destructive));
+}
+.posterra-error:empty {
+  display: none;
+}
+.posterra-note {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  white-space: pre-wrap;
+  background: hsl(var(--muted));
+  border-left: 3px solid hsl(var(--border));
+  border-radius: var(--radius);
+}

@@ -78,13 +78,13 @@ export default function Home({ me, go, accessRequests, skillRequests }: {
     const cards = new Map((u.expenses?.by_day ?? []).map((d) => [d.day, d.cost_usd]));
     return fillDays(u.daily, u.period.days, emptyUsageDay).map((d) => ({ ...d, expenses_usd: cards.get(d.day) ?? 0 }));
   }, [u]);
-  const spendSeries = useMemo(() => daily.map((d) => d.loom_cost_usd + d.outside_cost_usd + d.expenses_usd), [daily]);
-  const tokenSeries = useMemo(() => daily.map((d) => d.loom_tokens), [daily]);
+  const spendSeries = useMemo(() => daily.map((d) => d.posterra_cost_usd + d.outside_cost_usd + d.expenses_usd), [daily]);
+  const tokenSeries = useMemo(() => daily.map((d) => d.posterra_tokens), [daily]);
   const spendChange = weekChange(spendSeries);
   const tokenChange = weekChange(tokenSeries);
   const cardSpend = u?.totals.expenses?.cost_usd ?? 0;
-  const spend30 = u ? u.totals.loom.cost_usd + u.totals.outside.cost_usd + cardSpend : null;
-  const share = u?.totals.share_through_loom.by_cost ?? u?.totals.share_through_loom.by_tokens ?? null;
+  const spend30 = u ? u.totals.posterra.cost_usd + u.totals.outside.cost_usd + cardSpend : null;
+  const share = u?.totals.share_through_posterra.by_cost ?? u?.totals.share_through_posterra.by_tokens ?? null;
 
   const decisions = pol.data?.decisions ?? [];
   const blocksByDay = useMemo(() => perDay(decisions, (d) => d.at, 14).map((d) => d.value), [decisions]);
@@ -178,10 +178,10 @@ export default function Home({ me, go, accessRequests, skillRequests }: {
             <Stat
               label="Calls through Posterra"
               icon={ICONS.calls}
-              value={u ? compact(u.totals.loom.requests) : "–"}
+              value={u ? compact(u.totals.posterra.requests) : "–"}
               trend={tokenSeries}
               delta={tokenChange}
-              sub={u ? `${compact(u.totals.loom.tokens)} tokens` : undefined}
+              sub={u ? `${compact(u.totals.posterra.tokens)} tokens` : undefined}
               onClick={() => go("usage")}
             />
             <Stat
@@ -522,7 +522,7 @@ export default function Home({ me, go, accessRequests, skillRequests }: {
             stacked
             format={summaryMoney}
             series={[
-              ...(spendScope !== "outside" ? [{ key: "loom_cost_usd", label: "Through Posterra", color: SERIES[0] }] : []),
+              ...(spendScope !== "outside" ? [{ key: "posterra_cost_usd", label: "Through Posterra", color: SERIES[0] }] : []),
               ...(spendScope !== "gateway" ? [{ key: "outside_cost_usd", label: "Outside Posterra", color: SERIES[1] }] : []),
               ...(cardSpend > 0 && spendScope !== "gateway" ? [{ key: "expenses_usd", label: "Cards and expenses" }] : []),
             ]}

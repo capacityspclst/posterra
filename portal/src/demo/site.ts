@@ -76,7 +76,7 @@ export function releases() {
 }
 
 const PEOPLE = {
-  builder: { username: "priya.shah", name: "Priya Shah", roles: ["loom-builder"], is_builder: true },
+  builder: { username: "priya.shah", name: "Priya Shah", roles: ["posterra-builder"], is_builder: true },
   employee: { username: "casey.okafor", name: "Casey Okafor", roles: [], is_builder: false },
 };
 
@@ -99,7 +99,7 @@ export function me(): Me {
   return {
     username: "alex.morgan",
     name: "Alex Morgan",
-    roles: ["loom-platform-admin", "loom-compliance", "loom-reviewer", "loom-builder"],
+    roles: ["posterra-platform-admin", "posterra-compliance", "posterra-reviewer", "posterra-builder"],
     is_admin: true,
     is_compliance: true,
     is_reviewer: true,

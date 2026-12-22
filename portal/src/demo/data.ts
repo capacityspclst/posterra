@@ -35,16 +35,16 @@ const health = {
   service_actions: { enabled: true, protected: ['postgres'] }, links: { grafana: '#', traces: '#' },
   components: [{ name: 'Gateway', kind: 'http', status: 'ok', detail: '', latency_ms: 14 }, { name: 'Postgres', kind: 'db', status: 'ok', detail: '', latency_ms: 3 }],
   workloads: [], nodes: [{ name: 'gpu-node-1', ready: true, arch: 'arm64', os: 'Ubuntu 24.04', kubelet: 'v1.31', cpu_cores: 20, cpu_used_cores: 6.4, memory_bytes: 128e9, memory_used_bytes: 71e9, gpus: 1 }],
-  pods: [], kubernetes: { available: true, error: '', namespace: 'loom' },
+  pods: [], kubernetes: { available: true, error: '', namespace: 'posterra' },
 };
 
-const daily = Array.from({ length: 30 }, (_, i) => ({ day: day(29 - i), loom_tokens: Math.round(wave(i, 40, 12) * 1e6), loom_cost_usd: wave(i, 180, 50), outside_tokens: Math.round(wave(i, 22, 8, 2) * 1e6), outside_cost_usd: wave(i, 120, 30, 2) }));
-const usage = { period: { days: 30, from: day(30) }, totals: { loom: { requests: 412000, tokens: 1.21e9, cost_usd: 5420 }, outside: { requests: 190000, tokens: 6.6e8, cost_usd: 3610 }, share_through_loom: { by_cost: 0.6, by_tokens: 0.65 } }, daily,
-  by_source: [{ id: 'oa', name: 'OpenAI org', kind: 'openai', requests: 120000, tokens: 4e8, cost_usd: 2400, cost_known: true, loom_removed: { tokens: 1e8, cost_usd: 400 } }, { id: 'an', name: 'Anthropic org', kind: 'anthropic', requests: 70000, tokens: 2.6e8, cost_usd: 1210, cost_known: true }],
-  by_provider: [{ provider: 'anthropic', loom_tokens: 6e8, loom_cost_usd: 3100, outside_tokens: 2.6e8, outside_cost_usd: 1210 }, { provider: 'openai', loom_tokens: 3e8, loom_cost_usd: 1500, outside_tokens: 4e8, outside_cost_usd: 2400 }, { provider: 'local', loom_tokens: 3.1e8, loom_cost_usd: 820, outside_tokens: 0, outside_cost_usd: 0 }],
+const daily = Array.from({ length: 30 }, (_, i) => ({ day: day(29 - i), posterra_tokens: Math.round(wave(i, 40, 12) * 1e6), posterra_cost_usd: wave(i, 180, 50), outside_tokens: Math.round(wave(i, 22, 8, 2) * 1e6), outside_cost_usd: wave(i, 120, 30, 2) }));
+const usage = { period: { days: 30, from: day(30) }, totals: { posterra: { requests: 412000, tokens: 1.21e9, cost_usd: 5420 }, outside: { requests: 190000, tokens: 6.6e8, cost_usd: 3610 }, share_through_posterra: { by_cost: 0.6, by_tokens: 0.65 } }, daily,
+  by_source: [{ id: 'oa', name: 'OpenAI org', kind: 'openai', requests: 120000, tokens: 4e8, cost_usd: 2400, cost_known: true, posterra_removed: { tokens: 1e8, cost_usd: 400 } }, { id: 'an', name: 'Anthropic org', kind: 'anthropic', requests: 70000, tokens: 2.6e8, cost_usd: 1210, cost_known: true }],
+  by_provider: [{ provider: 'anthropic', posterra_tokens: 6e8, posterra_cost_usd: 3100, outside_tokens: 2.6e8, outside_cost_usd: 1210 }, { provider: 'openai', posterra_tokens: 3e8, posterra_cost_usd: 1500, outside_tokens: 4e8, outside_cost_usd: 2400 }, { provider: 'local', posterra_tokens: 3.1e8, posterra_cost_usd: 820, outside_tokens: 0, outside_cost_usd: 0 }],
   top_models: [{ provider: 'anthropic', model: 'claude-sonnet', tokens: 5e8, requests: 200000, cost_usd: 2900 }, { provider: 'openai', model: 'gpt-5', tokens: 3e8, requests: 90000, cost_usd: 1800 }, { provider: 'local', model: 'llama-4', tokens: 3.1e8, requests: 80000, cost_usd: 820 }],
   top_principals: [{ source: 'OpenAI org', provider: 'openai', principal: 'key_marketing_ops', tokens: 1.2e8, requests: 30000, cost_usd: 640 }, { source: 'Anthropic org', provider: 'anthropic', principal: 'data-science', tokens: 9e7, requests: 20000, cost_usd: 410 }],
-  overlap_providers: ['openai'], sources: [{ id: 'oa', name: 'OpenAI org', kind: 'openai', kind_name: 'OpenAI', enabled: true, provider: 'openai', base_url: '', includes_loom: true, secret_set: true, secret_hint: 'sk-…9f', ingest_url: '', last_sync_at: iso(0.05), last_outcome: 'ok', last_message: '', created_by: 'admin' }],
+  overlap_providers: ['openai'], sources: [{ id: 'oa', name: 'OpenAI org', kind: 'openai', kind_name: 'OpenAI', enabled: true, provider: 'openai', base_url: '', includes_posterra: true, secret_set: true, secret_hint: 'sk-…9f', ingest_url: '', last_sync_at: iso(0.05), last_outcome: 'ok', last_message: '', created_by: 'admin' }],
   kinds: { openai: 'OpenAI', anthropic: 'Anthropic', otlp: 'OpenTelemetry', csv: 'CSV' } };
 
 // AI paid for on corporate cards and expense reports (Concur and Ramp in the demo)
@@ -84,7 +84,7 @@ function expensesFor(days) {
     recent: rows,
   };
 }
-const expenseSource = (id, name, kind, kind_name, msg) => ({ id, name, kind, kind_name, category: "expenses", client_id: `${id}-posterra`, enabled: true, provider: "", base_url: "", includes_loom: false, secret_set: true, secret_hint: "…k2", ingest_url: "", last_sync_at: iso(0.2), last_outcome: "ok", last_message: msg, created_by: "admin" });
+const expenseSource = (id, name, kind, kind_name, msg) => ({ id, name, kind, kind_name, category: "expenses", client_id: `${id}-posterra`, enabled: true, provider: "", base_url: "", includes_posterra: false, secret_set: true, secret_hint: "…k2", ingest_url: "", last_sync_at: iso(0.2), last_outcome: "ok", last_message: msg, created_by: "admin" });
 usage.sources = [
   ...usage.sources.map((s) => ({ ...s, category: "usage", client_id: "" })),
   expenseSource("concur", "SAP Concur", "concur", "SAP Concur", "Read 1,284 lines from the last 30 days; 7 were AI vendors."),
@@ -291,14 +291,14 @@ const providers = { catalog: [], accounts: [{ id: 'anthropic', name: 'Anthropic'
 const alias = (name, models, o = {}) => ({ name, type: 'chat', description: '', models: models.map((x, i) => ({ id: x, name: x, server: i ? 'cloud' : 'ollama', status: 'ready' })), fallbacks: [], live_deployments: models.length, ...o });
 const gateway = { gateway: { reachable: true, error: '' }, aliases: [alias('agent-default', ['claude-sonnet'], { fallbacks: ['agent-local'] }), alias('agent-local', ['llama4']), alias('agent-reasoning', ['claude-opus']), alias('embed-default', ['nomic'], { type: 'embedding' })] };
 const spend = Array.from({ length: 40 }, (_, i) => ({ at: iso(i / 48), alias: ['agent-default', 'agent-local', 'agent-reasoning'][i % 3], model: ['claude-sonnet', 'llama4', 'claude-opus'][i % 3], key_alias: ['help-desk', 'alex-laptop', 'pipeline-bot'][i % 3], tokens: 800 + i * 37, spend_usd: i % 3 === 1 ? 0 : 0.004 * (i + 1), status: i % 13 === 0 ? 'failure' : 'success', api_base: '' }));
-const catalog = { components: ['Chat input', 'Chat output', 'Prompt', 'Agent', 'Posterra model', 'Posterra connector', 'Text splitter', 'Vector store', 'Python code', 'API request'].map((n, i) => ({ key: n, category: ['Inputs', 'Outputs', 'Prompts', 'Agents', 'Models', 'Tools', 'Data', 'Data', 'Code', 'Code'][i], name: n, description: `${n} component`, legacy: i === 9, loom: i === 4 || i === 5, approved: i !== 8, visible: true })), templates: [{ key: 't1', name: 'Help desk triage', approved: true }, { key: 't2', name: 'Document Q&A', approved: true }], providers: ['Posterra'], in_sync: true, revision: 12 };
+const catalog = { components: ['Chat input', 'Chat output', 'Prompt', 'Agent', 'Posterra model', 'Posterra connector', 'Text splitter', 'Vector store', 'Python code', 'API request'].map((n, i) => ({ key: n, category: ['Inputs', 'Outputs', 'Prompts', 'Agents', 'Models', 'Tools', 'Data', 'Data', 'Code', 'Code'][i], name: n, description: `${n} component`, legacy: i === 9, posterra: i === 4 || i === 5, approved: i !== 8, visible: true })), templates: [{ key: 't1', name: 'Help desk triage', approved: true }, { key: 't2', name: 'Document Q&A', approved: true }], providers: ['Posterra'], in_sync: true, revision: 12 };
 const conn = (id, name, type, status, o = {}) => ({ id, name, type, connector: type, icon: '', description: '', settings: {}, secrets: {}, secret_refs: {}, enabled: true, enabled_actions: ['find_users'], allow_write: false, workspaces: [], draft_access: 'read', rate_limit: 60, actions: [], status, status_detail: '', tested_at: iso(1), created_by: 'admin', updated_at: iso(2), mcp_url: '', calls_24h: 120, ...o });
 const connections = [conn('entra-id', 'Entra ID', 'microsoft-graph', 'ok', { allow_write: true }), conn('servicenow', 'ServiceNow', 'servicenow', 'ok'), conn('workday', 'Workday', 'workday', 'ok'), conn('salesforce', 'Salesforce', 'salesforce', 'failed', { status_detail: '401 Unauthorized' })];
 const connectorTypes = [{ type: 'microsoft-graph', name: 'Microsoft Entra ID', vendor: 'Microsoft', description: 'Users and groups', icon: '', settings: [], actions: [], dynamic: false, docs: '' }];
 const calls = Array.from({ length: 30 }, (_, i) => ({ id: i, at: iso(i / 30), connection: ['entra-id', 'servicenow', 'workday'][i % 3], action: ['find_users', 'create_incident', 'get_worker'][i % 3], write: i % 3 === 1, via: ['flow', 'mcp', 'console'][i % 3], caller: 'sam', agent: 'IT helper', workspace: 'it', outcome: i % 9 === 0 ? 'failed' : i % 11 === 0 ? 'denied' : 'ok', status_code: 200, duration_ms: 120 + i * 9, error: '', trace_id: '' }));
 const observability = { enabled: true, collector: { ok: true, message: 'Applied' }, applied_hash: 'abc', links: { grafana: '#', traces: '#' }, destinations: [{ id: 'd1', name: 'Datadog', type: 'datadog', type_name: 'Datadog', settings: {}, secrets_set: {}, signals: ['traces', 'metrics'], enabled: true, created_by: 'admin', updated_at: iso(3), last_test: { at: iso(1), ok: true, message: 'ok' }, stats: { sent: 182000, failed: 12, queue: 0 } }], catalog: [] };
 const alerts = Array.from({ length: 8 }, (_, i) => ({ id: i, at: iso(i / 3), name: ['GatewayErrorRate', 'ModelServerDown', 'BudgetNearLimit'][i % 3], status: i < 2 ? 'firing' : 'resolved', severity: ['critical', 'warning', 'info'][i % 3], summary: 'Gateway error rate above 5% for 10 minutes', labels: {}, delivered: { pagerduty: 'ok' } }));
-const users = { users: ['alex.morgan', 'sam.rivera', 'dana.lee', 'morgan.lee', 'casey.okafor'].map((u, i) => ({ id: u, username: u, email: `${u}@acme.example`, first_name: u.split('.')[0], last_name: u.split('.')[1], enabled: i !== 4, federated: i > 1, roles: i === 0 ? ['loom-platform-admins'] : ['loom-builders'], workspaces: ['it', 'sales'].slice(0, (i % 2) + 1) })), roles: [{ group: 'loom-platform-admins', label: 'Platform admin' }, { group: 'loom-builders', label: 'Builder' }, { group: 'loom-compliance', label: 'Compliance officer' }], workspaces: ['it', 'sales', 'platform-eng'] };
+const users = { users: ['alex.morgan', 'sam.rivera', 'dana.lee', 'morgan.lee', 'casey.okafor'].map((u, i) => ({ id: u, username: u, email: `${u}@acme.example`, first_name: u.split('.')[0], last_name: u.split('.')[1], enabled: i !== 4, federated: i > 1, roles: i === 0 ? ['posterra-platform-admins'] : ['posterra-builders'], workspaces: ['it', 'sales'].slice(0, (i % 2) + 1) })), roles: [{ group: 'posterra-platform-admins', label: 'Platform admin' }, { group: 'posterra-builders', label: 'Builder' }, { group: 'posterra-compliance', label: 'Compliance officer' }], workspaces: ['it', 'sales', 'platform-eng'] };
 const audit = Array.from({ length: 25 }, (_, i) => ({ id: i, at: iso(i / 6), actor: ['admin', 'sam.rivera', 'chart'][i % 3], action: ['policy.publish', 'key.create', 'model.deploy', 'inventory.kill', 'gateway.alias.update'][i % 5], target: ['block-secrets', 'help-desk', 'llama4', 'pipeline-bot', 'agent-default'][i % 5], outcome: i % 7 === 0 ? 'failed' : 'ok', detail: {} }));
 const keys = { keys: ['help-desk', 'alex-laptop', 'pipeline-bot', 'website-chatbot'].map((k, i) => ({ id: k, kind: ['agent', 'user', 'service', 'workspace'][i], owner: 'sam', name: k, description: '', workspace: 'it', key_alias: k, key_hint: 'sk-…' + i, models: ['agent-default'], budget_usd: [100, 50, 200, 0][i], budget_duration: '30d', spend_usd: [72, 11.3, 188, 4][i], budget_resets_at: iso(-10), tpm_limit: 0, rpm_limit: 0, expires_at: null, status: 'active', revoke_at: null, replaced_by: '', rotated_from: '', created_by: 'admin', created_at: iso(40), can_revoke: true })).concat([{ id: 'legal-research', kind: 'workspace', owner: 'legal', name: 'legal-research', description: '', workspace: 'legal', key_alias: 'legal-research', key_hint: 'sk-…4', models: ['agent-default'], budget_usd: 40, budget_duration: '30d', spend_usd: 6.1, budget_resets_at: iso(-10), tpm_limit: 0, rpm_limit: 0, expires_at: iso(4), status: 'frozen', revoke_at: null, replaced_by: '', rotated_from: '', created_by: 'admin', created_at: iso(365), can_revoke: true }]), gateway_error: '' };
 const teams = [{ workspace: 'it', team_id: 't', models: [], budget_usd: 500, budget_duration: '30d', tpm_limit: 0, rpm_limit: 0, spend_usd: 311, budget_resets_at: iso(-10), updated_by: 'admin' }];
@@ -321,25 +321,25 @@ function usageFor(days) {
     const ago = days - 1 - i;
     const lt = level(ago, 48e6, 1);
     const ot = level(ago, 24e6, 2) * (1 - ago / 400);
-    return { day: day(ago), loom_tokens: Math.round(lt), loom_cost_usd: +(lt / 1e6 * 4.4).toFixed(2), outside_tokens: Math.round(ot), outside_cost_usd: +(ot / 1e6 * 5.1).toFixed(2) };
+    return { day: day(ago), posterra_tokens: Math.round(lt), posterra_cost_usd: +(lt / 1e6 * 4.4).toFixed(2), outside_tokens: Math.round(ot), outside_cost_usd: +(ot / 1e6 * 5.1).toFixed(2) };
   });
   const sum = (k) => daily.reduce((a, d) => a + d[k], 0);
-  const lt = sum("loom_tokens"), lc = sum("loom_cost_usd"), ot = sum("outside_tokens"), oc = sum("outside_cost_usd");
+  const lt = sum("posterra_tokens"), lc = sum("posterra_cost_usd"), ot = sum("outside_tokens"), oc = sum("outside_cost_usd");
   const f = days / 30;
   const ex = expensesFor(days);
   return {
     ...usage,
     period: { days, from: day(days) },
     totals: {
-      loom: { requests: Math.round(lt / 2900), tokens: lt, cost_usd: +lc.toFixed(2) },
+      posterra: { requests: Math.round(lt / 2900), tokens: lt, cost_usd: +lc.toFixed(2) },
       outside: { requests: Math.round(ot / 3400), tokens: ot, cost_usd: +oc.toFixed(2) },
       expenses: { charges: ex.charges, cost_usd: ex.cost_usd },
-      share_through_loom: { by_cost: lc / (lc + oc + ex.cost_usd), by_tokens: lt / (lt + ot) },
+      share_through_posterra: { by_cost: lc / (lc + oc + ex.cost_usd), by_tokens: lt / (lt + ot) },
     },
     expenses: ex,
     daily,
     by_source: usage.by_source.map((s) => ({ ...s, requests: Math.round(s.requests * f), tokens: Math.round(s.tokens * f), cost_usd: +(s.cost_usd * f).toFixed(2) })),
-    by_provider: usage.by_provider.map((p) => ({ ...p, loom_tokens: Math.round(p.loom_tokens * f), loom_cost_usd: +(p.loom_cost_usd * f).toFixed(2), outside_tokens: Math.round(p.outside_tokens * f), outside_cost_usd: +(p.outside_cost_usd * f).toFixed(2) })),
+    by_provider: usage.by_provider.map((p) => ({ ...p, posterra_tokens: Math.round(p.posterra_tokens * f), posterra_cost_usd: +(p.posterra_cost_usd * f).toFixed(2), outside_tokens: Math.round(p.outside_tokens * f), outside_cost_usd: +(p.outside_cost_usd * f).toFixed(2) })),
     top_models: usage.top_models.map((m) => ({ ...m, tokens: Math.round(m.tokens * f), requests: Math.round(m.requests * f), cost_usd: +(m.cost_usd * f).toFixed(2) })),
   };
 }
@@ -443,7 +443,7 @@ const wouldGet = { models: ["agent-default", "agent-fast", "embed-default"], bud
 const reviewsDemo = {
   required: true,
   can_change: true,
-  me: "loom-admin",
+  me: "posterra-admin",
   pending: [
     {
       flow_id: "demo-review-1", name: "Supplier contract checker", owner: "priya.shah", workspace: "procurement", status: "pending",

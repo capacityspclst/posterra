@@ -1,0 +1,441 @@
+{{- /*
+Platform API and Posterra Admin Console (one pod). The API drives each
+component's own admin API (LiteLLM, Keycloak, Langflow, Ollama, Kubernetes
+for vLLM) and keeps desired state and an audit log in its own database. The
+console is served by the same pod behind oauth2-proxy on the console host.
+*/ -}}
+{{- if include "posterra.platformEnabled" . }}
+{{- $name := include "posterra.name" (dict "root" . "component" "platform-api") }}
+{{- $p := .Values.platform }}
+{{- $targets := list }}
+{{- $targets = append $targets (dict "name" "Gateway (LiteLLM)" "url" (printf "%s/health/liveliness" (include "posterra.litellmUrl" .)) "kind" "litellm" "component" "litellm") }}
+{{- if .Values.langflow.enabled }}
+{{- $targets = append $targets (dict "name" "Studio (Langflow)" "url" (printf "http://%s:7860/health" (include "posterra.name" (dict "root" . "component" "langflow"))) "kind" "langflow" "component" "langflow") }}
+{{- end }}
+{{- $targets = append $targets (dict "name" "Sign-in (Keycloak)" "url" (printf "http://%s:8080/realms/%s" (include "posterra.name" (dict "root" . "component" "keycloak")) .Values.keycloak.realm) "kind" "keycloak" "component" "keycloak") }}
+{{- if .Values.langfuse.enabled }}
+{{- $targets = append $targets (dict "name" "Traces (Langfuse)" "url" (printf "%s/api/public/health" (include "posterra.langfuseInternalUrl" .)) "kind" "langfuse" "component" "langfuse-web") }}
+{{- end }}
+{{- if eq .Values.models.ollama.mode "cluster" }}
+{{- $targets = append $targets (dict "name" "Ollama" "url" (printf "%s/api/version" (include "posterra.ollamaUrl" .)) "kind" "ollama" "component" "ollama") }}
+{{- end }}
+{{- if .Values.observability.enabled }}
+{{- $targets = append $targets (dict "name" "Telemetry (OpenTelemetry Collector)" "url" (printf "http://%s:13133/" (include "posterra.otelCollector" .)) "kind" "http" "component" "otel-collector") }}
+{{- end }}
+{{- if include "posterra.otelMetricsStack" . }}
+{{- $targets = append $targets (dict "name" "Metrics (Prometheus)" "url" (printf "http://%s:9090/-/ready" (include "posterra.name" (dict "root" . "component" "prometheus"))) "kind" "http" "component" "prometheus") }}
+{{- $targets = append $targets (dict "name" "Dashboards (Grafana)" "url" (printf "http://%s:3000/api/health" (include "posterra.name" (dict "root" . "component" "grafana"))) "kind" "http" "component" "grafana") }}
+{{- end }}
+{{- if ne .Values.models.vllm.mode "disabled" }}
+{{- $targets = append $targets (dict "name" "vLLM" "url" (printf "%s/models" (include "posterra.vllmUrl" .)) "kind" "vllm" "component" "vllm") }}
+{{- end }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "posterra.labels" (dict "root" . "component" "platform-api") | nindent 4 }}
+---
+# Namespace-scoped: deploy and remove managed vLLM models, read workloads for
+# the Health page and restart them from it (rolling restart: a pod template
+# annotation, as `kubectl rollout restart` does).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "posterra.labels" (dict "root" . "component" "platform-api") | nindent 4 }}
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "watch", "create", "patch", "update", "delete"]
+  - apiGroups: ["apps"]
+    resources: ["deployments/scale"]
+    verbs: ["get", "patch", "update"]
+  - apiGroups: ["apps"]
+    resources: ["statefulsets"]
+    verbs: ["get", "list"{{ if $p.serviceActions.enabled }}, "patch"{{ end }}]
+  - apiGroups: [""]
+    resources: ["services", "persistentvolumeclaims"]
+    verbs: ["get", "list", "create", "patch", "update", "delete"]
+  - apiGroups: [""]
+    resources: ["pods", "events"]
+    verbs: ["get", "list"]
+  - apiGroups: ["metrics.k8s.io"]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  {{- if .Values.observability.enabled }}
+  # AIOps destinations: the collector's destinations overlay and credentials
+  - apiGroups: [""]
+    resources: ["configmaps", "secrets"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: [{{ printf "%s-destinations" (include "posterra.otelCollector" .) | quote }}]
+    verbs: ["get", "patch", "update"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: [{{ include "posterra.name" (dict "root" . "component" "otel-destinations") | quote }}]
+    verbs: ["get", "patch", "update"]
+  {{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "posterra.labels" (dict "root" . "component" "platform-api") | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
+{{- if $p.nodeAccess }}
+---
+# Cluster-scoped, read only: node memory, CPU and GPUs for the Health page.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ .Release.Namespace }}-{{ $name }}-nodes
+  labels:
+    {{- include "posterra.labels" (dict "root" . "component" "platform-api") | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["get", "list"]
+  - apiGroups: ["metrics.k8s.io"]
+    resources: ["nodes"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ .Release.Namespace }}-{{ $name }}-nodes
+  labels:
+    {{- include "posterra.labels" (dict "root" . "component" "platform-api") | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ .Release.Namespace }}-{{ $name }}-nodes
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "posterra.labels" (dict "root" . "component" "platform-api") | nindent 4 }}
+spec:
+  selector:
+    {{- include "posterra.selectorLabels" (dict "root" . "component" "platform-api") | nindent 4 }}
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "posterra.labels" (dict "root" . "component" "platform-api") | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "posterra.selectorLabels" (dict "root" . "component" "platform-api") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "posterra.selectorLabels" (dict "root" . "component" "platform-api") | nindent 8 }}
+      annotations:
+        checksum/theme: {{ include "posterra.themeChecksum" . }}
+        {{- with $p.image.buildId }}
+        posterra/image-build: {{ . | quote }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ $name }}
+      {{- include "posterra.podSecurity" . | nindent 6 }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+      initContainers:
+        # Creates the Platform API database and brings the Keycloak realm up to
+        # date (idempotent). Holds the admin passwords; the API container doesn't.
+        - name: bootstrap
+          image: {{ include "posterra.image" $p.image }}
+          imagePullPolicy: {{ $p.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+            readOnlyRootFilesystem: true
+          args: ["bootstrap"]
+          env:
+            - name: PGHOST
+              value: {{ include "posterra.postgresHost" . | quote }}
+            - name: PGPORT
+              value: {{ include "posterra.postgresPort" . | quote }}
+            {{- if .Values.postgres.enabled }}
+            # In-cluster PostgreSQL: create the posterra_platform database and user.
+            # External PostgreSQL: create them beforehand (docs/runbooks).
+            - name: PGADMIN_USER
+              value: postgres
+            {{- include "posterra.secretEnv" (dict "root" . "name" "PGADMIN_PASSWORD" "key" "postgres-password") | nindent 12 }}
+            {{- end }}
+            {{- include "posterra.secretEnv" (dict "root" . "name" "POSTERRA_DB_PASSWORD" "key" "platform-db-password") | nindent 12 }}
+            - name: KC_URL
+              value: http://{{ include "posterra.name" (dict "root" . "component" "keycloak") }}:8080
+            - name: KC_REALM
+              value: {{ .Values.keycloak.realm | quote }}
+            - name: KC_ADMIN_USER
+              value: kcadmin
+            {{- include "posterra.secretEnv" (dict "root" . "name" "KC_ADMIN_PASSWORD" "key" "keycloak-admin-password") | nindent 12 }}
+            {{- include "posterra.secretEnv" (dict "root" . "name" "PLATFORM_CLIENT_SECRET" "key" "platform-client-secret") | nindent 12 }}
+            - name: CONSOLE_URL
+              value: {{ include "posterra.url" (dict "root" . "name" "console") | quote }}
+            {{- if include "posterra.otelMetricsStack" . }}
+            - name: GRAFANA_URL
+              value: {{ include "posterra.url" (dict "root" . "name" "grafana") | quote }}
+            {{- end }}
+            - name: DISCOVERY_ROLE
+              value: {{ ternary $p.discovery.role "" $p.discovery.enabled | quote }}
+            - name: DISCOVERY_GROUP
+              value: {{ $p.discovery.group | quote }}
+            # Keycloak admin console with the Posterra sign-in (keycloak.adminConsole)
+            - name: KC_ADMIN_CONSOLE_GROUPS
+              value: {{ join "," .Values.keycloak.adminConsole.groups | quote }}
+            - name: KC_ADMIN_CONSOLE_ROLES
+              value: {{ join "," .Values.keycloak.adminConsole.roles | quote }}
+            - name: KC_REALM_DISPLAY_NAME
+              value: {{ .Values.theme.productName | quote }}
+          resources:
+            requests: { cpu: 20m, memory: 64Mi }
+            limits: { memory: 256Mi }
+      containers:
+        - name: platform-api
+          image: {{ include "posterra.image" $p.image }}
+          imagePullPolicy: {{ $p.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+            readOnlyRootFilesystem: true
+          args: ["serve"]
+          env:
+            {{- include "posterra.secretEnv" (dict "root" . "name" "POSTERRA_DB_PASSWORD" "key" "platform-db-password") | nindent 12 }}
+            - name: POSTERRA_DATABASE_URL
+              value: postgresql+asyncpg://posterra_platform:$(POSTERRA_DB_PASSWORD)@{{ include "posterra.postgresHost" . }}:{{ include "posterra.postgresPort" . }}/posterra_platform{{ if not .Values.postgres.enabled }}?ssl={{ .Values.postgres.external.sslmode }}{{ end }}
+            {{- include "posterra.secretEnv" (dict "root" . "name" "POSTERRA_ENCRYPTION_KEY" "key" "platform-encryption-key") | nindent 12 }}
+            {{- include "posterra.secretEnv" (dict "root" . "name" "POSTERRA_INTERNAL_TOKEN" "key" "platform-internal-token") | nindent 12 }}
+            - name: POSTERRA_OIDC_ISSUER
+              value: {{ include "posterra.issuerUrl" . | quote }}
+            - name: POSTERRA_OIDC_JWKS_URL
+              value: http://{{ include "posterra.name" (dict "root" . "component" "keycloak") }}:8080/realms/{{ .Values.keycloak.realm }}/protocol/openid-connect/certs
+            - name: POSTERRA_OIDC_AUDIENCE
+              value: posterra-oauth2-proxy
+            - name: POSTERRA_LITELLM_URL
+              value: {{ include "posterra.litellmUrl" . | quote }}
+            {{- include "posterra.secretEnv" (dict "root" . "name" "POSTERRA_LITELLM_MASTER_KEY" "key" "litellm-master-key") | nindent 12 }}
+            {{- include "posterra.secretEnv" (dict "root" . "name" "POSTERRA_BUILDER_GATEWAY_KEY" "key" "langflow-gateway-key") | nindent 12 }}
+            - name: POSTERRA_KEYCLOAK_URL
+              value: http://{{ include "posterra.name" (dict "root" . "component" "keycloak") }}:8080
+            - name: POSTERRA_KEYCLOAK_REALM
+              value: {{ .Values.keycloak.realm | quote }}
+            {{- include "posterra.secretEnv" (dict "root" . "name" "POSTERRA_KEYCLOAK_CLIENT_SECRET" "key" "platform-client-secret") | nindent 12 }}
+            {{- if .Values.langflow.enabled }}
+            - name: POSTERRA_LANGFLOW_URL
+              value: http://{{ include "posterra.name" (dict "root" . "component" "langflow") }}:7860
+            - name: POSTERRA_LANGFLOW_SUPERUSER
+              value: {{ .Values.langflow.superuser | quote }}
+            {{- include "posterra.secretEnv" (dict "root" . "name" "POSTERRA_LANGFLOW_SUPERUSER_PASSWORD" "key" "langflow-superuser-password") | nindent 12 }}
+            {{- with $p.studioCatalog }}
+            - name: POSTERRA_STUDIO_CATALOG
+              value: {{ toJson . | quote }}
+            {{- end }}
+            {{- end }}
+            - name: POSTERRA_STUDIO_PUBLIC_URL
+              value: {{ include "posterra.url" (dict "root" . "name" "studio") | quote }}
+            - name: POSTERRA_GATEWAY_PUBLIC_URL
+              value: {{ include "posterra.url" (dict "root" . "name" "gateway") | quote }}
+            - name: POSTERRA_CONSOLE_PUBLIC_URL
+              value: {{ include "posterra.url" (dict "root" . "name" "console") | quote }}
+            - name: POSTERRA_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: POSTERRA_RELEASE
+              value: {{ .Release.Name | quote }}
+            - name: POSTERRA_VLLM_IMAGE
+              value: {{ include "posterra.image" .Values.models.vllm.cluster.image | quote }}
+            - name: POSTERRA_VLLM_RUNTIME_CLASS
+              value: {{ .Values.models.gpuRuntimeClassName | quote }}
+            - name: POSTERRA_VLLM_STORAGE_CLASS
+              value: {{ .Values.global.storageClass | quote }}
+            - name: POSTERRA_VLLM_CACHE_SIZE
+              value: {{ $p.modelCacheSize | quote }}
+            - name: POSTERRA_HEALTH_TARGETS
+              value: {{ toJson $targets | quote }}
+            - name: POSTERRA_SERVICE_ACTIONS_ENABLED
+              value: {{ $p.serviceActions.enabled | quote }}
+            - name: POSTERRA_SERVICE_RESTART_PROTECTED
+              value: {{ toJson ($p.serviceActions.protected | default list) | quote }}
+            - name: POSTERRA_SEED
+              value: {{ include "posterra.gatewaySeed" . | quote }}
+            - name: POSTERRA_AGENT_DEFAULT_MODELS
+              value: {{ toJson $p.agentDefaults.models | quote }}
+            - name: POSTERRA_AGENT_DEFAULT_BUDGET_USD
+              value: {{ $p.agentDefaults.budgetUsd | default 0 | quote }}
+            - name: POSTERRA_AGENT_DEFAULT_TOKEN_BUDGET
+              value: {{ $p.agentDefaults.tokenBudget | quote }}
+            - name: POSTERRA_AGENT_DEFAULT_BUDGET_DURATION
+              value: {{ $p.agentDefaults.budgetDuration | quote }}
+            - name: POSTERRA_AGENT_DEFAULT_TPM
+              value: {{ $p.agentDefaults.tpm | quote }}
+            - name: POSTERRA_AGENT_DEFAULT_RPM
+              value: {{ $p.agentDefaults.rpm | quote }}
+            - name: POSTERRA_AGENT_APPROVAL_REQUIRED
+              value: {{ $p.approvals.required | quote }}
+            - name: POSTERRA_REVIEWER_ROLE
+              value: {{ $p.approvals.role | quote }}
+            - name: POSTERRA_DEV_KEY_MODELS
+              value: {{ toJson $p.codingTools.models | quote }}
+            - name: POSTERRA_DEV_KEY_BUDGET_USD
+              value: {{ $p.codingTools.budgetUsd | quote }}
+            - name: POSTERRA_DEV_KEY_BUDGET_DURATION
+              value: {{ $p.codingTools.budgetDuration | quote }}
+            - name: POSTERRA_DEV_KEY_DAYS
+              value: {{ $p.codingTools.days | quote }}
+            - name: POSTERRA_DEV_KEY_COLLECT_DAYS
+              value: {{ $p.codingTools.collectDays | default 7 | quote }}
+            {{- with $p.codingTools.itsm }}
+            - name: POSTERRA_KEY_REQUEST_CONNECTION
+              value: {{ .connection | default "" | quote }}
+            - name: POSTERRA_KEY_REQUEST_CATALOG_ITEM
+              value: {{ .catalogItem | default "" | quote }}
+            - name: POSTERRA_KEY_REQUEST_WAIT_FOR_APPROVAL
+              value: {{ ternary "true" "false" (ne .waitForApproval false) | quote }}
+            {{- end }}
+            {{- if include "posterra.connectorsEnabled" . }}
+            # Connection tests and "try it" run in the Connector Hub.
+            - name: POSTERRA_CONNECTOR_HUB_URL
+              value: {{ include "posterra.connectorsUrl" . | quote }}
+            - name: POSTERRA_CONNECTORS_PUBLIC_URL
+              value: {{ include "posterra.url" (dict "root" . "name" "connectors") | quote }}
+            - name: POSTERRA_CONNECTORS_SEED
+              value: {{ include "posterra.connectorsSeed" . | quote }}
+            {{- end }}
+            - name: POSTERRA_AUTH_PUBLIC_URL
+              value: {{ include "posterra.url" (dict "root" . "name" "auth") | quote }}
+            {{- with $p.discovery }}
+            - name: POSTERRA_DISCOVERY_ENABLED
+              value: {{ .enabled | quote }}
+            - name: POSTERRA_DISCOVERY_ROLES
+              value: {{ list .role | toJson | quote }}
+            - name: POSTERRA_DISCOVERY_RETENTION_DAYS
+              value: {{ .retentionDays | quote }}
+            - name: POSTERRA_DISCOVERY_RETENTION_INTERVAL_HOURS
+              value: {{ .retentionIntervalHours | quote }}
+            - name: POSTERRA_DISCOVERY_EMBEDDING_ALIAS
+              value: {{ .embeddingAlias | quote }}
+            - name: POSTERRA_DISCOVERY_EMBEDDING_DIMS
+              value: {{ .embeddingDims | quote }}
+            - name: POSTERRA_DISCOVERY_EXPORT_MAX_RECORDS
+              value: {{ .exportMaxRecords | quote }}
+            {{- end }}
+            {{- with .Values.observability }}
+            {{- if .enabled }}
+            - name: POSTERRA_OBSERVABILITY_ENABLED
+              value: "true"
+            - name: POSTERRA_LOG_FORMAT
+              value: json
+            {{- include "posterra.secretEnv" (dict "root" $ "name" "POSTERRA_TELEMETRY_SALT" "key" "telemetry-salt") | nindent 12 }}
+            - name: POSTERRA_OTEL_COLLECTOR_DEPLOYMENT
+              value: {{ include "posterra.otelCollector" $ | quote }}
+            - name: POSTERRA_OTEL_DESTINATIONS_CONFIGMAP
+              value: {{ printf "%s-destinations" (include "posterra.otelCollector" $) | quote }}
+            - name: POSTERRA_OTEL_DESTINATIONS_SECRET
+              value: {{ include "posterra.name" (dict "root" $ "component" "otel-destinations") | quote }}
+            - name: POSTERRA_OTEL_PERSISTENT_QUEUE
+              value: {{ .collector.persistentQueue | quote }}
+            - name: POSTERRA_OTEL_COLLECTOR_HEALTH_URL
+              value: {{ printf "http://%s:13133/" (include "posterra.otelCollector" $) | quote }}
+            - name: POSTERRA_OTEL_COLLECTOR_METRICS_URL
+              value: {{ printf "http://%s:8888/metrics" (include "posterra.otelCollector" $) | quote }}
+            {{- if include "posterra.otelMetricsStack" $ }}
+            - name: POSTERRA_GRAFANA_PUBLIC_URL
+              value: {{ include "posterra.url" (dict "root" $ "name" "grafana") | quote }}
+            {{- end }}
+            {{- if $.Values.langfuse.enabled }}
+            - name: POSTERRA_TRACES_PUBLIC_URL
+              value: {{ include "posterra.url" (dict "root" $ "name" "traces") | quote }}
+            {{- end }}
+            - name: POSTERRA_OBSERVABILITY_SEED
+              value: {{ toJson .destinations | quote }}
+            {{- include "posterra.otelEnv" (dict "root" $ "service" "posterra-platform-api") | nindent 12 }}
+            {{- end }}
+            {{- end }}
+            {{- if .Values.langfuse.enabled }}
+            # Shadow-test scores go to Langfuse next to the gateway's traces (docs/savings.md).
+            - name: POSTERRA_LANGFUSE_HOST
+              value: {{ include "posterra.langfuseInternalUrl" . | quote }}
+            {{- include "posterra.secretEnv" (dict "root" . "name" "POSTERRA_LANGFUSE_PUBLIC_KEY" "key" "langfuse-public-key") | nindent 12 }}
+            {{- include "posterra.secretEnv" (dict "root" . "name" "POSTERRA_LANGFUSE_SECRET_KEY" "key" "langfuse-secret-key") | nindent 12 }}
+            {{- end }}
+            {{- if $p.policy.enabled }}
+            # Policies run on the OPA sidecar below (docs/policies.md).
+            - name: POSTERRA_OPA_URL
+              value: http://127.0.0.1:8181
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: 8080
+          startupProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 3
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            timeoutSeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 30
+          resources:
+            {{- toYaml $p.resources | nindent 12 }}
+          volumeMounts:
+            - name: theme
+              mountPath: /app/console/theme
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+        {{- if $p.policy.enabled }}
+        # Open Policy Agent: evaluates the Rego policies the Platform API pushes
+        # to it. Listens on localhost only; nothing else in the cluster reaches it.
+        - name: opa
+          image: {{ include "posterra.image" $p.policy.opa.image }}
+          imagePullPolicy: {{ $p.policy.opa.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+            readOnlyRootFilesystem: true
+          args: ["run", "--server", "--addr=127.0.0.1:8181", "--disable-telemetry", "--log-level=error"]
+          # No kubelet probe: it can't reach localhost. The Platform API reports
+          # an unreachable OPA on the Policies page and retries every few seconds.
+          resources:
+            {{- toYaml $p.policy.opa.resources | nindent 12 }}
+        {{- end }}
+      volumes:
+        - name: theme
+          configMap:
+            name: {{ include "posterra.themeConfigMap" . }}
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+{{- end }}

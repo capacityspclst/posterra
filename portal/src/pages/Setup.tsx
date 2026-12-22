@@ -50,7 +50,7 @@ export function showSetup() {
 }
 
 // The sign-ins the chart creates. Anyone else means the team has been added.
-const STARTER_USERS = ["loom-admin", "builder"];
+const STARTER_USERS = ["posterra-admin", "builder"];
 
 interface Step {
   id: string;

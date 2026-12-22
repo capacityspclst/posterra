@@ -9,21 +9,21 @@ import jwt
 import pytest
 
 os.environ.update(
-    LOOM_AUTH_INSECURE_DEV="true",
-    LOOM_ENCRYPTION_KEY="test-encryption-key",
-    LOOM_INTERNAL_TOKEN="test-internal",
-    LOOM_CONNECTOR_HUB_URL="",
+    POSTERRA_AUTH_INSECURE_DEV="true",
+    POSTERRA_ENCRYPTION_KEY="test-encryption-key",
+    POSTERRA_INTERNAL_TOKEN="test-internal",
+    POSTERRA_CONNECTOR_HUB_URL="",
 )
 
-from loom_platform import config, db, deps, mock_saas  # noqa: E402
-from loom_platform.connectors import hub  # noqa: E402
-from loom_platform.inventory import service  # noqa: E402
+from posterra_platform import config, db, deps, mock_saas  # noqa: E402
+from posterra_platform.connectors import hub  # noqa: E402
+from posterra_platform.inventory import service  # noqa: E402
 
 M = "http://mock"
-INTERNAL = {"X-Loom-Internal-Token": "test-internal"}
+INTERNAL = {"X-Posterra-Internal-Token": "test-internal"}
 
 
-def auth(username="admin", roles=("loom-platform-admin",), groups=(), email=""):
+def auth(username="admin", roles=("posterra-platform-admin",), groups=(), email=""):
     claims = {
         "sub": f"sub-{username}",
         "preferred_username": username,
@@ -39,16 +39,16 @@ def auth(username="admin", roles=("loom-platform-admin",), groups=(), email=""):
 ADMIN = auth()
 GRAPH = {
     "tenant_id": "acme-tenant",
-    "client_id": "loom-demo",
-    "client_secret": "loom-demo-secret",
+    "client_id": "posterra-demo",
+    "client_secret": "posterra-demo-secret",
     "graph_url": f"{M}/graph",
     "login_url": f"{M}/entra",
 }
 WORKDAY = {
     "host": f"{M}/workday",
     "tenant": "acme",
-    "client_id": "loom-demo",
-    "client_secret": "loom-demo-secret",
+    "client_id": "posterra-demo",
+    "client_secret": "posterra-demo-secret",
     "refresh_token": "demo-refresh-token",
 }
 
@@ -67,7 +67,7 @@ class FakeGateway:
 
 @pytest.fixture
 async def api(tmp_path):
-    os.environ["LOOM_CONNECTOR_SECRET_DIR"] = str(tmp_path)
+    os.environ["POSTERRA_CONNECTOR_SECRET_DIR"] = str(tmp_path)
     config.get_settings.cache_clear()
     db.init_engine(f"sqlite+aiosqlite:///{tmp_path}/i.db")
     await db.create_schema()
@@ -76,9 +76,9 @@ async def api(tmp_path):
     hub.set_transport(httpx.ASGITransport(app=mock_saas.app))
     hub._windows.clear()
     await mock_saas.reset()
-    from loom_platform.main import create_app
+    from posterra_platform.main import create_app
 
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app()), base_url="http://loom") as client:
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app()), base_url="http://posterra") as client:
         client.gw = gw
         yield client
     hub.set_transport(None)
@@ -130,7 +130,7 @@ async def seed(api):
                     record_id=f"r{i}",
                     received_at=t - timedelta(days=1),
                     agent_id="f-it" if i < 12 else "",
-                    loom_key_id="k1" if i >= 12 else "",
+                    posterra_key_id="k1" if i >= 12 else "",
                     provider="anthropic" if i < 12 else "ollama_chat",
                     model_alias="agent-default",
                     status="failed" if i in (0, 1, 2, 3) else "ok",
@@ -151,7 +151,7 @@ async def run_flow(api, flow_id, action="add_group_member", args=None):
 async def mcp_call(api, username, groups=("/workspaces/it",)):
     return await api.post(
         "/mcp/entra-id",
-        headers=auth(username, ("loom-builder",), groups),
+        headers=auth(username, ("posterra-builder",), groups),
         json={
             "jsonrpc": "2.0",
             "id": 1,
@@ -250,7 +250,7 @@ async def test_inventory_risk_kill_switch_and_leavers(api):
 
 async def test_attestation_and_import(api):
     await seed(api)
-    morgan = auth("morgan.lee", ("loom-builder",))
+    morgan = auth("morgan.lee", ("posterra-builder",))
     mine = (await api.get("/api/inventory/mine", headers=morgan)).json()
     assert [a["id"] for a in mine] == ["key:k1"]
     assert not mine[0]["attestation_overdue"]
@@ -262,11 +262,11 @@ async def test_attestation_and_import(api):
         await s.commit()
     a = (await api.get("/api/inventory/key:k1", headers=morgan)).json()
     assert a["attestation_overdue"] and any("attestation overdue" in x["reason"] for x in a["risk_reasons"])
-    assert (await api.get("/api/inventory/key:k1", headers=auth("bo", ("loom-builder",)))).status_code == 403
+    assert (await api.get("/api/inventory/key:k1", headers=auth("bo", ("posterra-builder",)))).status_code == 403
     r = await api.post("/api/inventory/key:k1/attest", json={"still_needed": True, "note": "Live site"}, headers=morgan)
     assert r.status_code == 200 and not r.json()["attestation_overdue"] and r.json()["attested_by"] == "morgan.lee"
     r = await api.post(
-        "/api/inventory/key:k1/attest", json={"still_needed": True}, headers=auth("bo", ("loom-builder",))
+        "/api/inventory/key:k1/attest", json={"still_needed": True}, headers=auth("bo", ("posterra-builder",))
     )
     assert r.status_code == 403
     # "No longer needed" switches it off
@@ -294,7 +294,7 @@ async def test_attestation_and_import(api):
     )
     assert r.json() == {"platform": "copilot-studio", "added": 0, "updated": 1, "retired": 1}
     r = await api.post("/api/inventory/copilot-studio:b-1/kill", json={"reason": "Shadow"}, headers=ADMIN)
-    assert r.json()["outside_loom"] and r.json()["keys_blocked"] == 0
+    assert r.json()["outside_posterra"] and r.json()["keys_blocked"] == 0
     assert (await api.delete("/api/inventory/copilot-studio:b-2", headers=ADMIN)).status_code == 200
     assert (await api.delete("/api/inventory/studio:f-it", headers=ADMIN)).status_code == 409
     r = await api.post("/api/inventory/import", json={"platform": "foundry", "agents": [{"name": "x"}]}, headers=ADMIN)
@@ -329,7 +329,7 @@ async def test_imported_agent_key_link_survives_import_and_rejects_user_keys(api
     path = "/api/inventory/other:worker"
     invalid = await api.put(path, json={"gateway_key_lineage": "user-key"}, headers=ADMIN)
     assert invalid.status_code == 400
-    builder = auth("builder", ("loom-builder",))
+    builder = auth("builder", ("posterra-builder",))
     assert (await api.put(path, json={"gateway_key_lineage": "service-lineage"}, headers=builder)).status_code == 403
 
     linked = await api.put(path, json={"gateway_key_lineage": "service-lineage"}, headers=ADMIN)

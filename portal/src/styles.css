@@ -1,6 +1,6 @@
 /*
  * Posterra Admin Console styles. Every color, radius and font is a token from
- * loom-theme.css (loaded first in index.html). No literal colors here.
+ * posterra-theme.css (loaded first in index.html). No literal colors here.
  */
 
 *,
@@ -420,12 +420,12 @@ td.actions-cell {
   background: currentColor;
 }
 .badge-ok {
-  color: hsl(var(--loom-success));
-  background: hsl(var(--loom-success) / 0.1);
+  color: hsl(var(--posterra-success));
+  background: hsl(var(--posterra-success) / 0.1);
 }
 .badge-warn {
-  color: hsl(var(--loom-warning));
-  background: hsl(var(--loom-warning) / 0.12);
+  color: hsl(var(--posterra-warning));
+  background: hsl(var(--posterra-warning) / 0.12);
 }
 .badge-bad {
   color: hsl(var(--destructive));
@@ -452,10 +452,10 @@ td.actions-cell {
   font-size: 0.78rem;
 }
 .chip-model {
-  border-left: 3px solid hsl(var(--loom-node-model));
+  border-left: 3px solid hsl(var(--posterra-node-model));
 }
 .chip-alias {
-  border-left: 3px solid hsl(var(--loom-node-agent));
+  border-left: 3px solid hsl(var(--posterra-node-agent));
 }
 
 /* ---------- buttons and inputs */
@@ -595,9 +595,9 @@ input[type="radio"] {
   border-color: hsl(var(--destructive) / 0.3);
 }
 .alert-ok {
-  color: hsl(var(--loom-success));
-  background: hsl(var(--loom-success) / 0.06);
-  border-color: hsl(var(--loom-success) / 0.3);
+  color: hsl(var(--posterra-success));
+  background: hsl(var(--posterra-success) / 0.06);
+  border-color: hsl(var(--posterra-success) / 0.3);
 }
 .alert-info {
   color: hsl(var(--foreground));
@@ -632,7 +632,7 @@ input[type="radio"] {
   background: hsl(var(--primary));
 }
 .meter-warn {
-  background: hsl(var(--loom-warning));
+  background: hsl(var(--posterra-warning));
 }
 .meter-bad {
   background: hsl(var(--destructive));
@@ -910,8 +910,8 @@ input[type="radio"] {
   --chart-4: #8c6bd6;
   --chart-5: #c2477e;
   --chart-other: #a3a9bf;
-  --status-ok: hsl(var(--loom-success));
-  --status-warn: hsl(var(--loom-warning));
+  --status-ok: hsl(var(--posterra-success));
+  --status-warn: hsl(var(--posterra-warning));
   --status-bad: hsl(var(--destructive));
   --status-info: hsl(var(--primary));
   --status-muted: #a3a9bf;
@@ -1569,12 +1569,12 @@ main {
   height: 16px;
 }
 .stat-icon.tone-ok {
-  background: hsl(var(--loom-success) / 0.12);
-  color: hsl(var(--loom-success));
+  background: hsl(var(--posterra-success) / 0.12);
+  color: hsl(var(--posterra-success));
 }
 .stat-icon.tone-warn {
-  background: hsl(var(--loom-warning) / 0.14);
-  color: hsl(var(--loom-warning));
+  background: hsl(var(--posterra-warning) / 0.14);
+  color: hsl(var(--posterra-warning));
 }
 .stat-icon.tone-bad {
   background: hsl(var(--destructive) / 0.12);
@@ -1602,7 +1602,7 @@ main {
   font-weight: 600;
 }
 .delta-good {
-  color: hsl(var(--loom-success));
+  color: hsl(var(--posterra-success));
 }
 .delta-bad {
   color: hsl(var(--destructive));
@@ -1611,7 +1611,7 @@ main {
   border-color: hsl(var(--destructive) / 0.45);
 }
 .stat-warn {
-  border-color: hsl(var(--loom-warning) / 0.5);
+  border-color: hsl(var(--posterra-warning) / 0.5);
 }
 
 /* Dashboard layout helpers */
@@ -1705,8 +1705,8 @@ main {
   background: hsl(var(--destructive) / 0.05);
 }
 .tile.tile-warn {
-  border-color: hsl(var(--loom-warning) / 0.55);
-  background: hsl(var(--loom-warning) / 0.06);
+  border-color: hsl(var(--posterra-warning) / 0.55);
+  background: hsl(var(--posterra-warning) / 0.06);
 }
 .tile-top {
   display: flex;
@@ -1980,7 +1980,7 @@ main {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: hsl(var(--loom-success));
+  background: hsl(var(--posterra-success));
   transition: width 0.3s ease;
 }
 .setup-next-card {
@@ -2049,8 +2049,8 @@ main {
   stroke-linejoin: round;
 }
 .setup-done .setup-mark {
-  border-color: hsl(var(--loom-success));
-  background: hsl(var(--loom-success));
+  border-color: hsl(var(--posterra-success));
+  background: hsl(var(--posterra-success));
 }
 .setup-next .setup-mark {
   border-color: hsl(var(--primary));
@@ -2108,15 +2108,15 @@ main {
   padding: 10px 14px;
   margin-bottom: 20px;
   border-radius: var(--radius);
-  background: hsl(var(--loom-warning) / 0.12);
-  border: 1px solid hsl(var(--loom-warning) / 0.35);
+  background: hsl(var(--posterra-warning) / 0.12);
+  border: 1px solid hsl(var(--posterra-warning) / 0.35);
   font-size: 0.86rem;
 }
 .demo-pill {
   flex: none;
   padding: 2px 8px;
   border-radius: 999px;
-  background: hsl(var(--loom-warning));
+  background: hsl(var(--posterra-warning));
   color: hsl(var(--background));
   font-weight: 700;
   font-size: 0.72rem;
@@ -2407,9 +2407,9 @@ main {
 .override {
   margin-top: 12px;
   padding: 12px 14px;
-  border: 1px solid hsl(var(--loom-warning) / 0.45);
+  border: 1px solid hsl(var(--posterra-warning) / 0.45);
   border-radius: var(--radius);
-  background: hsl(var(--loom-warning) / 0.06);
+  background: hsl(var(--posterra-warning) / 0.06);
   display: grid;
   gap: 10px;
 }
@@ -2546,7 +2546,7 @@ main {
   font-weight: 600;
 }
 .text-warn {
-  color: hsl(var(--loom-warning));
+  color: hsl(var(--posterra-warning));
   font-weight: 600;
 }
 
@@ -2651,7 +2651,7 @@ main {
   background: hsl(var(--muted) / 0.4);
 }
 .home-next-bad { border-inline-start: 3px solid hsl(var(--destructive)); }
-.home-next-warn { border-inline-start: 3px solid hsl(var(--loom-warning)); }
+.home-next-warn { border-inline-start: 3px solid hsl(var(--posterra-warning)); }
 .home-next-title { flex: 1 1 160px; }
 .home-next-title strong,
 .home-next-title span { display: block; }

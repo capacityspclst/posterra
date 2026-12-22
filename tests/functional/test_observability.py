@@ -62,8 +62,8 @@ def eventually(predicate, message, timeout=75):
 
 def test_observability_trace_and_alert_delivery():
     context = os.environ["POSTERRA_TEST_OBSERVABILITY_CONTEXT"]
-    namespace = os.environ.get("POSTERRA_TEST_OBSERVABILITY_NAMESPACE", "loom")
-    release = os.environ.get("POSTERRA_TEST_OBSERVABILITY_RELEASE", "loom")
+    namespace = os.environ.get("POSTERRA_TEST_OBSERVABILITY_NAMESPACE", "posterra")
+    release = os.environ.get("POSTERRA_TEST_OBSERVABILITY_RELEASE", "posterra")
     name = f"functional-observability-{uuid4().hex[:8]}"
     trace_id = uuid4().hex
 
@@ -173,7 +173,7 @@ def test_observability_trace_and_alert_delivery():
         page = browser.new_context(base_url=os.environ["POSTERRA_TEST_URL"]).new_page()
         page.goto("/observability")
         page.locator("#username").fill(
-            os.environ.get("POSTERRA_TEST_USER", "loom-admin")
+            os.environ.get("POSTERRA_TEST_USER", "posterra-admin")
         )
         page.locator("#password").fill(os.environ["POSTERRA_TEST_PASSWORD"])
         page.locator("#kc-login").click()
@@ -229,7 +229,7 @@ def test_observability_trace_and_alert_delivery():
             headers={"traceparent": f"00-{trace_id}-{uuid4().hex[:16]}-01"},
         )
         checked(request)
-        assert request.headers["x-loom-trace-id"] == trace_id
+        assert request.headers["x-posterra-trace-id"] == trace_id
         events = checked(api.get("/api/audit?action=observability.destination.update"))
         assert any(
             e["target"] == trace_dest and e["trace_id"] == trace_id for e in events

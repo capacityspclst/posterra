@@ -167,7 +167,7 @@ export default function Models() {
                           <Badge tone={statusTone(m.status)}>{m.status}</Badge>
                           {m.status !== "ready" && m.status_detail && <div className="muted small">{m.status_detail}</div>}
                           {m.status === "ready" && m.present_on_server === false && s.reachable && (
-                            <div className="small" style={{ color: "hsl(var(--loom-warning))" }}>Not found on the server</div>
+                            <div className="small" style={{ color: "hsl(var(--posterra-warning))" }}>Not found on the server</div>
                           )}
                         </td>
                         <td>

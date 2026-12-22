@@ -1,0 +1,161 @@
+{{- /*
+One oauth2-proxy per protected app. Each one is a plain reverse proxy in front
+of its upstream, so it works with any Ingress controller (no controller-specific
+auth annotations). Sign-in is always through Keycloak.
+*/ -}}
+{{- if .Values.keycloak.enabled }}
+{{- $apps := list }}
+{{- if .Values.langflow.enabled }}
+{{- $studioUpstreams := list (printf "http://%s:7860/" (include "posterra.name" (dict "root" . "component" "langflow"))) }}
+{{- if include "posterra.platformEnabled" . }}
+{{- /* Studio's Publish button calls the Platform API on the same origin. */}}
+{{- $studioUpstreams = append $studioUpstreams (printf "%s/posterra-api/" (include "posterra.platformUrl" .)) }}
+{{- end }}
+{{- $apps = append $apps (dict
+    "host" "studio"
+    "upstreams" $studioUpstreams
+    "groups" .Values.langflow.allowedGroups
+    "skipAuthRoutes" (list "^/health$" "^/api/v1/run/" "^/api/v1/webhook/")) }}
+{{- end }}
+{{- if .Values.litellm.enabled }}
+{{- $gatewayUpstreams := list (include "posterra.litellmUrl" .) }}
+{{- $gatewaySkip := list "^/health/liveliness$" "^/v1/" "^/chat/completions" "^/completions" "^/embeddings" "^/models" }}
+{{- if include "posterra.platformEnabled" . }}
+{{- /* Opens LiteLLM's admin UI with the Posterra sign-in (no master key to type). */}}
+{{- $gatewayUpstreams = append $gatewayUpstreams (printf "%s/posterra-sso/" (include "posterra.platformUrl" .)) }}
+{{- /* Coding agents read their setup and check actions with their Posterra key
+       on the gateway's address (docs/ide-api.md). The Platform API checks the key. */}}
+{{- $gatewayUpstreams = append $gatewayUpstreams (printf "%s/api/ide/" (include "posterra.platformUrl" .)) }}
+{{- $gatewaySkip = concat $gatewaySkip (list "GET=^/api/ide/config$" "POST=^/api/ide/actions/check$" "GET=^/api/ide/skills/[a-z0-9-]+$") }}
+{{- end }}
+{{- $apps = append $apps (dict
+    "host" "gateway"
+    "upstreams" $gatewayUpstreams
+    "groups" .Values.litellm.adminGroups
+    "skipAuthRoutes" $gatewaySkip) }}
+{{- end }}
+{{- if include "posterra.platformEnabled" . }}
+{{- /* Other gateways send OpenTelemetry usage to /ingest/usage/ with their own ingest token. */}}
+{{- $apps = append $apps (dict
+    "host" "console"
+    "upstreams" (list (printf "%s/" (include "posterra.platformUrl" .)))
+    "groups" (concat .Values.platform.adminGroups (list .Values.platform.approvals.group) (.Values.platform.selfServiceGroups | default list) (ternary (list .Values.platform.discovery.group) (list) .Values.platform.discovery.enabled))
+    "skipAuthRoutes" (list "^/healthz$" "POST=^/ingest/usage/[a-z0-9-]+/v1/traces$")) }}
+{{- end }}
+{{- if include "posterra.otelMetricsStack" . }}
+{{- $apps = append $apps (dict
+    "host" "grafana"
+    "upstreams" (list (printf "http://%s:3000/" (include "posterra.name" (dict "root" . "component" "grafana"))))
+    "groups" .Values.observability.grafana.allowedGroups
+    "skipAuthRoutes" (list "^/api/health$")) }}
+{{- end }}
+{{- range $app := $apps }}
+{{- $component := printf "oauth2-proxy-%s" $app.host }}
+{{- $name := include "posterra.name" (dict "root" $ "component" $component) }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "posterra.labels" (dict "root" $ "component" $component) | nindent 4 }}
+spec:
+  selector:
+    {{- include "posterra.selectorLabels" (dict "root" $ "component" $component) | nindent 4 }}
+  ports:
+    - name: http
+      port: 4180
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "posterra.labels" (dict "root" $ "component" $component) | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "posterra.selectorLabels" (dict "root" $ "component" $component) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "posterra.selectorLabels" (dict "root" $ "component" $component) | nindent 8 }}
+    spec:
+      {{- include "posterra.podSecurity" $ | nindent 6 }}
+      securityContext:
+        {{- toYaml $.Values.podSecurityContext | nindent 8 }}
+        runAsNonRoot: true
+        runAsUser: 65532
+      containers:
+        - name: oauth2-proxy
+          image: {{ include "posterra.image" $.Values.oauth2Proxy.image }}
+          securityContext:
+            {{- toYaml $.Values.containerSecurityContext | nindent 12 }}
+            readOnlyRootFilesystem: true
+          args:
+            - --provider=keycloak-oidc
+            - --oidc-issuer-url={{ include "posterra.issuerUrl" $ }}
+            - --client-id=posterra-oauth2-proxy
+            - --redirect-url={{ include "posterra.url" (dict "root" $ "name" $app.host) }}/oauth2/callback
+            {{- range $app.upstreams }}
+            - --upstream={{ . }}
+            {{- end }}
+            {{- if eq $app.host "studio" }}
+            - --upstream-timeout={{ $.Values.oauth2Proxy.studioUpstreamTimeout }}
+            {{- else if eq $app.host "console" }}
+            - --upstream-timeout={{ $.Values.oauth2Proxy.consoleUpstreamTimeout }}
+            {{- else if and (eq $app.host "gateway") $.Values.oauth2Proxy.gatewayUpstreamTimeout }}
+            - --upstream-timeout={{ $.Values.oauth2Proxy.gatewayUpstreamTimeout }}
+            {{- end }}
+            - --http-address=0.0.0.0:4180
+            - --email-domain=*
+            - --scope=openid email profile
+            - --code-challenge-method=S256
+            {{- if $.Values.global.tls.caSecret }}
+            - --provider-ca-file=/etc/posterra-ca/ca.crt
+            - --use-system-trust-store=true
+            {{- end }}
+            - --reverse-proxy=true
+            - --skip-provider-button=true
+            - --pass-access-token=true
+            - --set-xauthrequest=true
+            - --pass-user-headers=true
+            - --cookie-name=_posterra_{{ $app.host }}
+            - --cookie-secure={{ $.Values.global.tls.enabled }}
+            - --cookie-samesite=lax
+            - --cookie-expire=8h
+            - --cookie-refresh=10m
+            {{- range $app.groups }}
+            - --allowed-group={{ . }}
+            {{- end }}
+            {{- range $app.skipAuthRoutes }}
+            - --skip-auth-route={{ . }}
+            {{- end }}
+          env:
+            {{- include "posterra.secretEnv" (dict "root" $ "name" "OAUTH2_PROXY_CLIENT_SECRET" "key" "oauth2-proxy-client-secret") | nindent 12 }}
+            {{- include "posterra.secretEnv" (dict "root" $ "name" "OAUTH2_PROXY_COOKIE_SECRET" "key" "oauth2-proxy-cookie-secret") | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: 4180
+          readinessProbe:
+            httpGet: { path: /ready, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /ping, port: http }
+            periodSeconds: 20
+          resources:
+            {{- toYaml $.Values.oauth2Proxy.resources | nindent 12 }}
+          {{- with include "posterra.caMount" $ }}
+          volumeMounts:
+            {{- . | nindent 12 }}
+          {{- end }}
+      {{- with include "posterra.caVolume" $ }}
+      volumes:
+        {{- . | nindent 8 }}
+      {{- end }}
+---
+{{ include "posterra.ingress" (dict "root" $ "name" $app.host "service" $name "port" 4180) }}
+{{- end }}
+{{- end }}

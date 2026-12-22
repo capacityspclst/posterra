@@ -4,7 +4,7 @@ name: install test
 # On a fresh runner VM, the way a customer installs on one Linux VM: k3s,
 # then deploy/install.sh from the release's own source archive, which pulls
 # the published, signed image. Then helm test (run by the installer), a real
-# sign-in as loom-admin, and the measured size of the install (R4).
+# sign-in as posterra-admin, and the measured size of the install (R4).
 #
 # - After the release workflow publishes a tag: that tag.
 # - Run workflow with a tag: that tag again.
@@ -28,8 +28,8 @@ on:
     paths:
       - deploy/install.sh
       - deploy/apparmor/**
-      - deploy/helm/loom/templates/_helpers.tpl
-      - deploy/helm/loom/templates/oauth2-proxy.yaml
+      - deploy/helm/posterra/templates/_helpers.tpl
+      - deploy/helm/posterra/templates/oauth2-proxy.yaml
       - deploy/local/coredns-custom.yaml
       - scripts/ci/**
       - .github/workflows/install-test.yml
@@ -73,7 +73,7 @@ jobs:
         if: env.TAG == ''
         run: |
           echo "SRC=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
-          echo "VERSION=$(sed -n 's/^appVersion: *//p' deploy/helm/loom/Chart.yaml | tr -d '"')" >> "$GITHUB_ENV"
+          echo "VERSION=$(sed -n 's/^appVersion: *//p' deploy/helm/posterra/Chart.yaml | tr -d '"')" >> "$GITHUB_ENV"
 
       - name: Free disk space for the images
         run: |
@@ -111,9 +111,9 @@ jobs:
           openssl req -newkey rsa:2048 -nodes -subj "/CN=*.${DOMAIN}" -keyout tls.key -out tls.csr
           printf 'subjectAltName=DNS:*.%s\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\n' "$DOMAIN" > ext.cnf
           openssl x509 -req -in tls.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 2 -extfile ext.cnf -out tls.crt
-          kubectl create namespace loom
-          kubectl -n loom create secret tls loom-tls --cert tls.crt --key tls.key
-          kubectl -n loom create secret generic loom-ca --from-file=ca.crt
+          kubectl create namespace posterra
+          kubectl -n posterra create secret tls posterra-tls --cert tls.crt --key tls.key
+          kubectl -n posterra create secret generic posterra-ca --from-file=ca.crt
           # The runner trusts it too, as a company laptop trusts its company's authority.
           sudo cp ca.crt /usr/local/share/ca-certificates/posterra-install-test.crt
           sudo update-ca-certificates
@@ -129,30 +129,30 @@ jobs:
         env:
           POSTERRA_TARGET: vm
           POSTERRA_ENDPOINT: 127.0.0.1
-          POSTERRA_TLS_CA_SECRET: loom-ca
+          POSTERRA_TLS_CA_SECRET: posterra-ca
         run: |
           started=$(date +%s)
           POSTERRA_DOMAIN="$DOMAIN" POSTERRA_PASSWORD_FILE="$RUNNER_TEMP/admin-password" \
             "$SRC/deploy/install.sh" < /dev/null
           echo "INSTALL_SECONDS=$(( $(date +%s) - started ))" >> "$GITHUB_ENV"
 
-      - name: Sign in as loom-admin
-        run: python3 scripts/ci/sign_in.py "https://console.${DOMAIN}" loom-admin "$RUNNER_TEMP/admin-password" "$VERSION"
+      - name: Sign in as posterra-admin
+        run: python3 scripts/ci/sign_in.py "https://console.${DOMAIN}" posterra-admin "$RUNNER_TEMP/admin-password" "$VERSION"
 
       - name: Measure the install (sizing)
         run: |
-          for _ in $(seq 1 24); do kubectl top pods -n loom >/dev/null 2>&1 && break; sleep 5; done
+          for _ in $(seq 1 24); do kubectl top pods -n posterra >/dev/null 2>&1 && break; sleep 5; done
           {
             echo "### Posterra ${VERSION} installed in $(( INSTALL_SECONDS / 60 )) min $(( INSTALL_SECONDS % 60 )) s"
             echo
             echo "Idle, right after install, with no model servers (models.*.mode=disabled, as the installer sets)."
             echo
             echo '```'
-            kubectl top pods -n loom --sum --sort-by=memory
+            kubectl top pods -n posterra --sum --sort-by=memory
             echo
             kubectl top nodes
             echo
-            kubectl get pvc -n loom -o custom-columns=CLAIM:.metadata.name,REQUESTED:.spec.resources.requests.storage
+            kubectl get pvc -n posterra -o custom-columns=CLAIM:.metadata.name,REQUESTED:.spec.resources.requests.storage
             echo
             echo "Disk used by volumes: $(sudo du -sh /var/lib/rancher/k3s/storage | cut -f1)"
             echo "Disk used by images:  $(sudo du -sh /var/lib/rancher/k3s/agent/containerd | cut -f1)"
@@ -170,12 +170,12 @@ jobs:
           echo "::group::Kernel: security module denials"
           sudo dmesg | grep -iE 'apparmor="DENIED"|denied|segfault' | tail -40 || true
           echo "::endgroup::"
-          kubectl -n loom get pods -o wide || true
-          kubectl -n loom get events --sort-by=.lastTimestamp | tail -40 || true
-          for p in $(kubectl -n loom get pods --no-headers | awk '$2 !~ /^([0-9]+)\/\1$/ && $3 != "Completed" {print $1}'); do
+          kubectl -n posterra get pods -o wide || true
+          kubectl -n posterra get events --sort-by=.lastTimestamp | tail -40 || true
+          for p in $(kubectl -n posterra get pods --no-headers | awk '$2 !~ /^([0-9]+)\/\1$/ && $3 != "Completed" {print $1}'); do
             echo "::group::$p"
-            kubectl -n loom describe pod "$p" | tail -25
-            kubectl -n loom logs "$p" --all-containers --tail 60 || true
-            kubectl -n loom logs "$p" --all-containers --previous --tail 40 || true
+            kubectl -n posterra describe pod "$p" | tail -25
+            kubectl -n posterra logs "$p" --all-containers --tail 60 || true
+            kubectl -n posterra logs "$p" --all-containers --previous --tail 40 || true
             echo "::endgroup::"
           done

@@ -41,7 +41,7 @@ def test_discovery_search_hold_and_signed_export():
 
         administrator = sign_in(
             "/home",
-            os.environ.get("POSTERRA_TEST_USER", "loom-admin"),
+            os.environ.get("POSTERRA_TEST_USER", "posterra-admin"),
             os.environ["POSTERRA_TEST_PASSWORD"],
         )
         expect(administrator.get_by_role("navigation")).to_be_visible()
@@ -73,7 +73,7 @@ def test_discovery_search_hold_and_signed_export():
                     "email": f"{officer_name}@example.invalid",
                     "first_name": "Functional",
                     "last_name": "Discovery",
-                    "roles": ["loom-compliance-officers"],
+                    "roles": ["posterra-compliance-officers"],
                 },
             )
         )
@@ -207,11 +207,11 @@ def test_discovery_search_hold_and_signed_export():
             hold_row.get_by_role("button", name="Export", exact=True).click()
         response = exported.value
         assert response.ok
-        export_id = response.headers["x-loom-export-id"]
+        export_id = response.headers["x-posterra-export-id"]
         archive = downloaded.value.path()
         assert (
             hashlib.sha256(archive.read_bytes()).hexdigest()
-            == response.headers["x-loom-archive-sha256"]
+            == response.headers["x-posterra-archive-sha256"]
         )
         with zipfile.ZipFile(archive) as bundle:
             assert set(bundle.namelist()) == {

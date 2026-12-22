@@ -13,10 +13,10 @@ import jwt
 import pytest
 from sqlalchemy import select
 
-from loom_platform import db, providers
-from loom_platform.adapters.litellm import LiteLLM
-from loom_platform.config import get_settings
-from loom_platform.deps import Adapters, set_adapters
+from posterra_platform import db, providers
+from posterra_platform.adapters.litellm import LiteLLM
+from posterra_platform.config import get_settings
+from posterra_platform.deps import Adapters, set_adapters
 
 
 class FakeLiteLLM:
@@ -54,7 +54,7 @@ class FakeLiteLLM:
             self.n += 1
             token = f"hash{self.n}"
             self.keys[token] = {**body, "token": token, "spend": 0.0, "blocked": False}
-            return httpx.Response(200, json={"key": f"sk-loom-secret-{self.n:04d}", "token": token})
+            return httpx.Response(200, json={"key": f"sk-posterra-secret-{self.n:04d}", "token": token})
         if path == "/key/update":
             self.keys[body["key"]].update({k: v for k, v in body.items() if k != "key"})
             return httpx.Response(200, json={})
@@ -110,29 +110,29 @@ class Dummy:
 
 ADMIN = {
     "Authorization": "Bearer "
-    + jwt.encode({"sub": "u1", "preferred_username": "admin", "realm_access": {"roles": ["loom-platform-admin"]}}, "x")
+    + jwt.encode({"sub": "u1", "preferred_username": "admin", "realm_access": {"roles": ["posterra-platform-admin"]}}, "x")
 }
 
 
 @pytest.fixture
 async def env(tmp_path, monkeypatch):
-    monkeypatch.setenv("LOOM_AUTH_INSECURE_DEV", "true")
-    monkeypatch.setenv("LOOM_ENCRYPTION_KEY", "test-secret")
-    monkeypatch.setenv("LOOM_CONSOLE_DIR", str(tmp_path / "none"))
+    monkeypatch.setenv("POSTERRA_AUTH_INSECURE_DEV", "true")
+    monkeypatch.setenv("POSTERRA_ENCRYPTION_KEY", "test-secret")
+    monkeypatch.setenv("POSTERRA_CONSOLE_DIR", str(tmp_path / "none"))
     get_settings.cache_clear()
     db.init_engine(f"sqlite+aiosqlite:///{tmp_path}/t.db")
     await db.create_schema()
     fake = FakeLiteLLM()
     gw = LiteLLM("http://litellm", "master", transport=httpx.MockTransport(fake.handler))
     set_adapters(Adapters(gateway=gw, identity=FakeIdentity(), kube=Dummy(), builder=Dummy()))  # type: ignore[arg-type]
-    from loom_platform.main import create_app
+    from posterra_platform.main import create_app
 
     app = create_app()
     client = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t", headers=ADMIN)
     yield client, fake
     await client.aclose()
     get_settings.cache_clear()
-    os.environ.pop("LOOM_AUTH_INSECURE_DEV", None)
+    os.environ.pop("POSTERRA_AUTH_INSECURE_DEV", None)
 
 
 # ------------------------------------------------------------------ catalog
@@ -234,7 +234,7 @@ async def test_guided_local_fallback_creates_and_reuses_alias(env):
         assert fake.fallbacks == [{"agent-default": ["agent-default-local-2", "other-local"]}]
 
     route = next(d for d in fake.deployments if d["model_name"] == "agent-default-local-2")
-    assert route["model_info"]["loom_model_id"] == "chat-local"
+    assert route["model_info"]["posterra_model_id"] == "chat-local"
     assert route["litellm_params"]["model"] == "ollama_chat/qwen"
     assert (await client.get("/api/gateway")).json()["aliases"][0]["models"][0]["id"] == "chat-cloud"
 
@@ -289,7 +289,7 @@ async def test_provider_lifecycle(env, monkeypatch):
     [dep] = fake.deployments
     assert dep["model_name"] == "agent-frontier"
     assert dep["litellm_params"] == {"model": "anthropic/claude-sonnet-5-5", "api_key": "sk-ant-good-key-123456"}
-    assert dep["model_info"]["loom_provider"] == "anthropic"
+    assert dep["model_info"]["posterra_provider"] == "anthropic"
 
     # Test a saved account runs a real call through the gateway
     r = await client.post(f"/api/providers/{acct['id']}/test", json={})
@@ -393,11 +393,11 @@ async def test_issue_scope_rotate_revoke(env):
     )
     assert r.status_code == 200, r.text
     issued = r.json()
-    assert issued["key"].startswith("sk-loom-secret") and issued["key_hint"].endswith(issued["key"][-4:])
+    assert issued["key"].startswith("sk-posterra-secret") and issued["key_hint"].endswith(issued["key"][-4:])
     lite = fake.keys[next(iter(fake.keys))]
     assert lite["user_id"] == "dana" and lite["team_id"] == "ws-finance" and lite["models"] == ["agent-default"]
     assert lite["max_budget"] == 25 and lite["rpm_limit"] == 60 and lite["duration"].endswith("s")
-    assert lite["metadata"]["loom_key_id"] == issued["id"] and lite["metadata"]["loom_owner_type"] == "user"
+    assert lite["metadata"]["posterra_key_id"] == issued["id"] and lite["metadata"]["posterra_owner_type"] == "user"
     assert "ws-finance" in fake.teams
 
     # the key is never stored or listed
@@ -424,14 +424,14 @@ async def test_issue_scope_rotate_revoke(env):
     assert new["key"] != issued["key"] and new["rotated_from"] == issued["id"]
     assert len(fake.keys) == 2
     new_lite = fake.keys[f"hash{max(int(t[4:]) for t in fake.keys)}"]
-    assert new_lite["metadata"]["loom_key_id"] == issued["id"]  # same lineage
+    assert new_lite["metadata"]["posterra_key_id"] == issued["id"]  # same lineage
     assert new_lite["models"] == ["agent-default", "agent-fast"]
     statuses = {k["id"]: k["status"] for k in (await client.get("/api/keys")).json()["keys"]}
     assert statuses == {issued["id"]: "retiring", new["id"]: "active"}
 
     # grace over -> sweep deletes the old key
-    from loom_platform.deps import adapters
-    from loom_platform.routers import keys as keys_router
+    from posterra_platform.deps import adapters
+    from posterra_platform.routers import keys as keys_router
 
     async with db.sessions()() as s:
         old = await s.get(db.ApiKey, issued["id"])
@@ -473,7 +473,7 @@ async def test_agent_keys_in_central_list(env):
             )
         )
         await s.commit()
-        from loom_platform.routers.keys import migrate_budgets
+        from posterra_platform.routers.keys import migrate_budgets
 
         assert await migrate_budgets(s) == 1
     [row] = (await client.get("/api/keys")).json()["keys"]
@@ -506,7 +506,7 @@ async def test_team_budget(env):
 
 async def test_non_admin_refused(env):
     client, _ = env
-    token = jwt.encode({"sub": "u2", "preferred_username": "bob", "realm_access": {"roles": ["loom-builder"]}}, "x")
+    token = jwt.encode({"sub": "u2", "preferred_username": "bob", "realm_access": {"roles": ["posterra-builder"]}}, "x")
     r = await client.get("/api/keys", headers={"Authorization": f"Bearer {token}"})
     assert r.status_code == 403
     r = await client.get("/api/providers", headers={"Authorization": f"Bearer {token}"})
@@ -546,7 +546,7 @@ async def test_alias_test_reports_a_slow_model_instead_of_failing(env, monkeypat
     """
     import types
 
-    from loom_platform.routers import gateway as G
+    from posterra_platform.routers import gateway as G
 
     client, _ = env
     async with db.sessions()() as session:

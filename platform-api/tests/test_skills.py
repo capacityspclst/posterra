@@ -15,8 +15,8 @@ import jwt
 import pytest
 from sqlalchemy import select
 
-from loom_platform import coding_keys, config, db, deps, ide, skills
-from loom_platform.policy import engine, service
+from posterra_platform import coding_keys, config, db, deps, ide, skills
+from posterra_platform.policy import engine, service
 
 BUILT_IN = Path(__file__).resolve().parents[2] / "clients" / "vscode" / "skills"
 
@@ -31,9 +31,9 @@ def headers(username, *roles, groups=()):
     return {"Authorization": "Bearer " + jwt.encode(claims, "x" * 32, algorithm="HS256")}
 
 
-ADMIN = headers("admin", "loom-platform-admin")
-RITA = headers("rita", "loom-reviewer")
-BEN = headers("ben", "loom-builder", groups=["/payments"])
+ADMIN = headers("admin", "posterra-platform-admin")
+RITA = headers("rita", "posterra-reviewer")
+BEN = headers("ben", "posterra-builder", groups=["/payments"])
 DANA_KEY = "sk-dana-coding-key-0123456789"
 OMAR_KEY = "sk-omar-coding-key-0123456789"
 DANA = {"Authorization": f"Bearer {DANA_KEY}", "X-Posterra-Client": "posterra-vscode/0.5.0"}
@@ -84,10 +84,10 @@ class FakeGateway:
 
 @pytest.fixture
 async def api(tmp_path, monkeypatch):
-    monkeypatch.setenv("LOOM_AUTH_INSECURE_DEV", "true")
-    monkeypatch.setenv("LOOM_ENCRYPTION_KEY", "k")
-    monkeypatch.setenv("LOOM_CONNECTOR_HUB_URL", "")
-    monkeypatch.setenv("LOOM_GATEWAY_PUBLIC_URL", "https://gateway.example.com")
+    monkeypatch.setenv("POSTERRA_AUTH_INSECURE_DEV", "true")
+    monkeypatch.setenv("POSTERRA_ENCRYPTION_KEY", "k")
+    monkeypatch.setenv("POSTERRA_CONNECTOR_HUB_URL", "")
+    monkeypatch.setenv("POSTERRA_GATEWAY_PUBLIC_URL", "https://gateway.example.com")
     config.get_settings.cache_clear()
     db.init_engine(f"sqlite+aiosqlite:///{tmp_path}/skills.db")
     await db.create_schema()
@@ -114,9 +114,9 @@ async def api(tmp_path, monkeypatch):
     ide.reset_cache()
     e = engine.RegoCpp()
     service.set_engine(e)
-    from loom_platform.main import create_app
+    from posterra_platform.main import create_app
 
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app()), base_url="http://loom") as client:
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app()), base_url="http://posterra") as client:
         yield client
     await e.close()
     service.set_engine(None)
@@ -221,7 +221,7 @@ async def test_a_skill_is_reviewed_then_reaches_the_right_group(api):
     assert (await api.get("/api/skills/reviews/queue", headers=BEN)).status_code == 403
 
     # Nobody reviews their own; turning one down needs a note.
-    ben_reviewer = headers("ben", "loom-reviewer")
+    ben_reviewer = headers("ben", "posterra-reviewer")
     r = await api.post("/api/skills/query-warehouse/approve", json={"version": 1}, headers=ben_reviewer)
     assert r.status_code == 403
     r = await api.post("/api/skills/query-warehouse/reject", json={"version": 1}, headers=RITA)
@@ -258,7 +258,7 @@ async def test_versions_rollback_retire_and_admins(api):
     assert r.status_code == 201 and r.json()["pending"] == 2
     assert (await config_skills(api, OMAR))["skills"][0]["version"] == 1
     # Someone else's skill: only its author and admins change it. Its name can't change.
-    other = headers("cara", "loom-builder")
+    other = headers("cara", "posterra-builder")
     r = await api.post("/api/skills/query-warehouse/versions", json={"files": v2_files}, headers=other)
     assert r.status_code == 403
     renamed = files(md=SKILL_MD.replace("name: query-warehouse", "name: other-name"))
@@ -312,7 +312,7 @@ async def test_uploads_are_checked(api):
     r = await api.post("/api/skills", json={"zip_b64": base64.b64encode(z).decode()}, headers=BEN)
     assert r.status_code == 201, r.text
     assert (await api.post("/api/skills", json={"files": files()}, headers=BEN)).status_code == 409
-    viewer = headers("vic", "loom-viewer")
+    viewer = headers("vic", "posterra-viewer")
     assert (await api.post("/api/skills", json={"files": files()}, headers=viewer)).status_code == 403
 
 

@@ -3,9 +3,9 @@
 Start with these three commands. They answer most questions:
 
 ```bash
-kubectl -n loom get pods                      # which pod is not Running or not READY
-kubectl -n loom describe pod <pod-name>       # why: the Events at the bottom
-kubectl -n loom logs deploy/loom-platform-api # the console's view of everything
+kubectl -n posterra get pods                      # which pod is not Running or not READY
+kubectl -n posterra describe pod <pod-name>       # why: the Events at the bottom
+kubectl -n posterra logs deploy/posterra-platform-api # the console's view of everything
 ```
 
 In the console, **Operations → Health** shows the same thing with an explanation per service.
@@ -19,7 +19,7 @@ Something else is listening on port 80. Find it with `sudo lsof -iTCP:80 -sTCP:L
 Start Docker Desktop, or on Linux run `sudo usermod -aG docker $USER`, then log out and back in.
 
 **The install stops at `Installing Posterra` and times out.**
-Usually a pod can't start because of memory. Run `kubectl -n loom get pods` in a second terminal:
+Usually a pod can't start because of memory. Run `kubectl -n posterra get pods` in a second terminal:
 
 - `Pending` with `Insufficient memory` in `describe`: give Docker Desktop more memory, or use the [smaller-machine settings](local.md#smaller-machines).
 - `OOMKilled` or `CrashLoopBackOff`: same cause. On a shared Spark, check `free -g`.
@@ -27,7 +27,7 @@ Usually a pod can't start because of memory. Run `kubectl -n loom get pods` in a
 
 Running the script again is always safe. It continues where it stopped.
 
-**On one Linux VM, `loom-postgres-0` restarts and logs `could not signal for checkpoint: Permission denied`.**
+**On one Linux VM, `posterra-postgres-0` restarts and logs `could not signal for checkpoint: Permission denied`.**
 Newer Ubuntu kernels (`kernel.apparmor_restrict_unprivileged_unconfined=1`) stack AppArmor profiles, and the pod profile in current k3s releases then blocks every signal inside a container ([k3s#15079](https://github.com/k3s-io/k3s/issues/15079)). `sudo dmesg | grep DENIED` shows `operation="signal"` and `peer="cri-containerd.apparmor.d//&unconfined"`. The guided installer loads a corrected profile on such hosts (`deploy/apparmor/`). If k3s was installed another way, run `deploy/apparmor/apply.sh`, delete the PostgreSQL volume of the failed first install, and run the installer again. On AKS and EKS, the node image's container runtime decides this; ask your cloud team if you see the same denial.
 
 **`The cluster cannot reach Ollama at host.k3d.internal:11434`.**
@@ -39,24 +39,24 @@ Check that `nvidia-smi` works and that `nvidia-container-runtime` is installed (
 ## After install
 
 **The browser says the site can't be reached.**
-- On a laptop, use the `loom.localtest.me` URLs on the same machine. They don't work from other machines.
-- From another machine, install with `LOOM_BASE_DOMAIN=<ip-with-dashes>.sslip.io`, and check that the machine can reach that IP (for example that both are on Tailscale).
+- On a laptop, use the `posterra.localtest.me` URLs on the same machine. They don't work from other machines.
+- From another machine, install with `POSTERRA_BASE_DOMAIN=<ip-with-dashes>.sslip.io`, and check that the machine can reach that IP (for example that both are on Tailscale).
 - Some company DNS servers block `sslip.io` or `localtest.me`. Try another network, or use your own domain.
 
 **Sign-in loops back to the sign-in page, or shows `Invalid redirect`.**
-The base domain changed after install. Run the install again with the same `LOOM_BASE_DOMAIN` as the first time. Keycloak keeps the realm from the first install.
+The base domain changed after install. Run the install again with the same `POSTERRA_BASE_DOMAIN` as the first time. Keycloak keeps the realm from the first install.
 
 **I lost the passwords.**
 
-For a guided install, the initial admin password is stored in the `loom-initial-admin` Secret. A later password change in Keycloak does not update the bootstrap Secret. If the password was changed, have another realm admin reset it in Keycloak.
+For a guided install, the initial admin password is stored in the `posterra-initial-admin` Secret. A later password change in Keycloak does not update the bootstrap Secret. If the password was changed, have another realm admin reset it in Keycloak.
 
 For installations that use chart-generated credentials:
 
 ```bash
-kubectl -n loom get secret loom-secrets -o jsonpath='{.data.loom-admin-password}' | base64 -d; echo
+kubectl -n posterra get secret posterra-secrets -o jsonpath='{.data.posterra-admin-password}' | base64 -d; echo
 ```
 
-Replace `loom-admin-password` with `loom-builder-password` or `langflow-superuser-password` for the others.
+Replace `posterra-admin-password` with `posterra-builder-password` or `langflow-superuser-password` for the others.
 
 **A model test fails, or agents answer with an error.**
 1. In the console, **Build → Models**: is the model **Ready**?
@@ -82,10 +82,10 @@ Two kinds of settings are only read on the first install: gateway model aliases 
 When you report a problem, include:
 
 ```bash
-helm list -n loom
-kubectl -n loom get pods -o wide
-kubectl -n loom get events --sort-by=.lastTimestamp | tail -30
-kubectl -n loom logs deploy/loom-platform-api --tail=200
+helm list -n posterra
+kubectl -n posterra get pods -o wide
+kubectl -n posterra get events --sort-by=.lastTimestamp | tail -30
+kubectl -n posterra logs deploy/posterra-platform-api --tail=200
 ```
 
 These contain no passwords or prompts. Open an issue at https://github.com/capacityspclst/posterra/issues.

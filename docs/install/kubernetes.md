@@ -14,7 +14,7 @@ This is for a shared install your organisation runs: on Azure Kubernetes Service
 | An ingress controller | AKS application routing add-on | Any controller works. Note its IngressClass name |
 | A base domain | `posterra.example.com` | Posterra uses `auth.`, `studio.`, `console.`, `gateway.`, `traces.`, `connectors.` and `grafana.` under it |
 | A wildcard DNS record | `*.posterra.example.com` → ingress IP | |
-| A wildcard TLS certificate | from cert-manager | Stored as a Secret named `loom-tls` in the `loom` namespace |
+| A wildcard TLS certificate | from cert-manager | Stored as a Secret named `posterra-tls` in the `posterra` namespace |
 | A container registry (optional) | `myorg.azurecr.io` | Only if the cluster can't pull from `ghcr.io` |
 | PostgreSQL 16+ (optional) | Azure Database for PostgreSQL Flexible Server | Or keep the in-cluster one |
 | Redis (optional) | Azure Cache for Redis | Or keep the in-cluster Valkey |
@@ -30,15 +30,15 @@ From release 0.5.0, every release publishes two things to GitHub Container Regis
 
 | What | Where |
 |---|---|
-| The Helm chart | `oci://ghcr.io/capacityspclst/posterra/charts/loom` |
+| The Helm chart | `oci://ghcr.io/capacityspclst/posterra/charts/posterra` |
 | The console and Platform API image, for amd64 and arm64 | `ghcr.io/capacityspclst/posterra/platform-api:<version>` |
 
 The chart already points at the published image, so there is nothing to build. Download the chart to get its values files:
 
 ```bash
 VERSION=0.5.0
-helm pull oci://ghcr.io/capacityspclst/posterra/charts/loom --version $VERSION --untar
-ls loom/values-*.yaml     # values-enterprise.yaml is your starting point
+helm pull oci://ghcr.io/capacityspclst/posterra/charts/posterra --version $VERSION --untar
+ls posterra/values-*.yaml     # values-enterprise.yaml is your starting point
 ```
 
 **Check the signatures** (optional, recommended), with [cosign](https://docs.sigstore.dev/cosign/system_config/installation/):
@@ -69,7 +69,7 @@ docker buildx build --platform linux/amd64,linux/arm64 \
   -f platform-api/Dockerfile -t $REG/posterra/platform-api:0.4.0 --push .
 ```
 
-Then use `deploy/helm/loom` from that checkout as the chart, and set `platform.image.repository: myorg.azurecr.io/posterra/platform-api` in step 5.
+Then use `deploy/helm/posterra` from that checkout as the chart, and set `platform.image.repository: myorg.azurecr.io/posterra/platform-api` in step 5.
 
 </details>
 
@@ -82,7 +82,7 @@ CREATE USER keycloak      WITH PASSWORD '...'; CREATE DATABASE keycloak      OWN
 CREATE USER langflow      WITH PASSWORD '...'; CREATE DATABASE langflow      OWNER langflow;
 CREATE USER litellm       WITH PASSWORD '...'; CREATE DATABASE litellm       OWNER litellm;
 CREATE USER langfuse      WITH PASSWORD '...'; CREATE DATABASE langfuse      OWNER langfuse;
-CREATE USER loom_platform WITH PASSWORD '...'; CREATE DATABASE loom_platform OWNER loom_platform;
+CREATE USER posterra_platform WITH PASSWORD '...'; CREATE DATABASE posterra_platform OWNER posterra_platform;
 \c langflow
 CREATE EXTENSION IF NOT EXISTS vector;
 ```
@@ -91,26 +91,26 @@ On Azure, add `VECTOR` to the server's `azure.extensions` parameter first.
 
 ## Step 4. Create the secret
 
-On a laptop, Posterra generates every password itself. In an enterprise install you supply them, usually from Key Vault through External Secrets Operator, as one Secret called `loom-secrets` in the `loom` namespace. Its keys are listed in [`templates/secrets.yaml`](../../deploy/helm/loom/templates/secrets.yaml). The database passwords must match step 3, and `entra-client-secret` holds the Entra app's client secret.
+On a laptop, Posterra generates every password itself. In an enterprise install you supply them, usually from Key Vault through External Secrets Operator, as one Secret called `posterra-secrets` in the `posterra` namespace. Its keys are listed in [`templates/secrets.yaml`](../../deploy/helm/posterra/templates/secrets.yaml). The database passwords must match step 3, and `entra-client-secret` holds the Entra app's client secret.
 
 For a first trial you can let Helm generate everything instead: add `secrets: { existingSecret: "" }` to your values file in step 5 and skip creating the Secret, then copy the generated Secret into your vault afterwards.
 
 ```bash
-kubectl create namespace loom
-# with ESO: apply your ExternalSecret that produces loom-secrets
-kubectl -n loom get secret loom-secrets   # must exist before step 6, unless Helm generates it
+kubectl create namespace posterra
+# with ESO: apply your ExternalSecret that produces posterra-secrets
+kubectl -n posterra get secret posterra-secrets   # must exist before step 6, unless Helm generates it
 ```
 
 ## Step 5. Write your values file
 
-Start from `loom/values-enterprise.yaml` from step 2 (also in the repository as [`values-enterprise.yaml`](../../deploy/helm/loom/values-enterprise.yaml)) and override every `CHANGE ME` in your own file, for example `my-org.yaml`:
+Start from `posterra/values-enterprise.yaml` from step 2 (also in the repository as [`values-enterprise.yaml`](../../deploy/helm/posterra/values-enterprise.yaml)) and override every `CHANGE ME` in your own file, for example `my-org.yaml`:
 
 ```yaml
 global:
   baseDomain: posterra.example.com
   tls:
     enabled: true
-    secretName: loom-tls
+    secretName: posterra-tls
 
 ingress:
   className: webapprouting.kubernetes.azure.com
@@ -126,9 +126,9 @@ keycloak:
     tenantId: <directory (tenant) id>
     clientId: <application (client) id>
     groupMappings:
-      - { entraGroupId: <object id>, loomGroup: loom-platform-admins }
-      - { entraGroupId: <object id>, loomGroup: loom-builders }
-      - { entraGroupId: <object id>, loomGroup: loom-viewers }
+      - { entraGroupId: <object id>, posterraGroup: posterra-platform-admins }
+      - { entraGroupId: <object id>, posterraGroup: posterra-builders }
+      - { entraGroupId: <object id>, posterraGroup: posterra-viewers }
 
 postgres:
   external:
@@ -153,31 +153,31 @@ To keep a data service in the cluster instead, set its `enabled: true` (for exam
 ## Step 6. Install
 
 ```bash
-helm upgrade --install loom oci://ghcr.io/capacityspclst/posterra/charts/loom --version $VERSION -n loom \
-  -f loom/values-enterprise.yaml -f my-org.yaml \
+helm upgrade --install posterra oci://ghcr.io/capacityspclst/posterra/charts/posterra --version $VERSION -n posterra \
+  -f posterra/values-enterprise.yaml -f my-org.yaml \
   --wait --timeout 30m
 ```
 
-(For 0.4.0, use `deploy/helm/loom` and `deploy/helm/loom/values-enterprise.yaml` from your checkout instead.)
+(For 0.4.0, use `deploy/helm/posterra` and `deploy/helm/posterra/values-enterprise.yaml` from your checkout instead.)
 
 Then check:
 
 ```bash
-kubectl -n loom get pods,ingress
-helm test loom -n loom --logs
+kubectl -n posterra get pods,ingress
+helm test posterra -n posterra --logs
 ```
 
 If you have no local model, the model call in `helm test` fails until you connect a cloud provider (see [First steps](first-steps.md#4-connect-a-cloud-model)). Run it again afterwards.
 
 ## Step 7. First sign-in
 
-Keycloak creates a local `loom-admin` account for break-glass use. Read its password with:
+Keycloak creates a local `posterra-admin` account for break-glass use. Read its password with:
 
 ```bash
-kubectl -n loom get secret loom-secrets -o jsonpath='{.data.loom-admin-password}' | base64 -d; echo
+kubectl -n posterra get secret posterra-secrets -o jsonpath='{.data.posterra-admin-password}' | base64 -d; echo
 ```
 
-Open `https://console.posterra.example.com`. Sign in either with Microsoft (if your Entra group is mapped to `loom-platform-admins`) or as `loom-admin`.
+Open `https://console.posterra.example.com`. Sign in either with Microsoft (if your Entra group is mapped to `posterra-platform-admins`) or as `posterra-admin`.
 
 Continue with [First steps](first-steps.md).
 
@@ -186,7 +186,7 @@ Continue with [First steps](first-steps.md).
 - [ ] TLS on every hostname, and HTTP redirected to HTTPS
 - [ ] Passwords in your vault, not generated by Helm
 - [ ] Managed PostgreSQL with backups and point-in-time restore
-- [ ] Entra ID sign-in working, and `loom-admin` kept for break-glass only
+- [ ] Entra ID sign-in working, and `posterra-admin` kept for break-glass only
 - [ ] Console fonts: the console loads its fonts from Google Fonts. Behind a strict egress proxy it falls back to system fonts, which is harmless
-- [ ] A named person in `loom-compliance-officers` if you use legal discovery
+- [ ] A named person in `posterra-compliance-officers` if you use legal discovery
 - [ ] Alerts sent somewhere people read (console **Observability**)

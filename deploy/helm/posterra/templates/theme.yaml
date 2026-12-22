@@ -1,0 +1,18 @@
+{{- /*
+The Posterra theme (deploy/helm/posterra/theme): design tokens, mark and the Studio
+brand layer, shared by Studio and the admin console. Replace it without
+editing the chart by setting theme.existingConfigMap.
+*/ -}}
+{{- if not .Values.theme.existingConfigMap }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "posterra.themeConfigMap" . }}
+  labels:
+    {{- include "posterra.labels" (dict "root" . "component" "theme") | nindent 4 }}
+data:
+  {{- range $path, $_ := .Files.Glob "theme/*.{css,js,svg}" }}
+  {{ base $path }}: |-
+    {{- $.Files.Get $path | nindent 4 }}
+  {{- end }}
+{{- end }}

@@ -4,7 +4,7 @@ Compliance officers can search and review every prompt and response that went th
 
 ## Who can use it
 
-Only members of the Keycloak group `loom-compliance-officers` (realm role `loom-compliance`). Platform admins don't have it by default. To give someone access, open **Users** in the console, edit the person and tick **Compliance officer**, or with Entra ID map an Entra group to `loom-compliance-officers`. A compliance officer who isn't a platform admin sees only the Legal discovery page.
+Only members of the Keycloak group `posterra-compliance-officers` (realm role `posterra-compliance`). Platform admins don't have it by default. To give someone access, open **Users** in the console, edit the person and tick **Compliance officer**, or with Entra ID map an Entra group to `posterra-compliance-officers`. A compliance officer who isn't a platform admin sees only the Legal discovery page.
 
 Everything a compliance officer does is recorded in the audit log against a **matter** (case reference) that they must enter first. Platform admins see these events on the Activity page without their details.
 
@@ -62,8 +62,8 @@ The console's **Exports** tab lists every export with its file hash and can chec
 platform:
   discovery:
     enabled: true
-    role: loom-compliance
-    group: loom-compliance-officers
+    role: posterra-compliance
+    group: posterra-compliance-officers
     retentionDays: 365
     retentionIntervalHours: 6
     embeddingAlias: embed-default

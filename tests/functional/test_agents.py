@@ -36,7 +36,7 @@ def test_studio_agent_ownership_and_kill_switch():
     console = os.environ["POSTERRA_TEST_URL"].rstrip("/")
     builder_name = os.environ.get("POSTERRA_TEST_BUILDER_USER", "builder")
     template = (
-        Path(__file__).resolve().parents[2] / "deploy/helm/loom/flows/email-triage.json"
+        Path(__file__).resolve().parents[2] / "deploy/helm/posterra/flows/email-triage.json"
     )
     graph = json.loads(template.read_text(encoding="utf-8"))
     graph.update(
@@ -51,7 +51,7 @@ def test_studio_agent_ownership_and_kill_switch():
             fields["template"]["value"] = (
                 "Reply with the single word READY. Message: {email}"
             )
-        if "LoomModelComponent" in data["type"]:
+        if "PosterraModelComponent" in data["type"]:
             fields["model_name"]["value"] = alias
             fields["max_tokens"]["value"] = 192
             fields["temperature"]["value"] = 0
@@ -71,7 +71,7 @@ def test_studio_agent_ownership_and_kill_switch():
 
         admin_page = sign_in(
             "/inventory?view=list",
-            os.environ.get("POSTERRA_TEST_USER", "loom-admin"),
+            os.environ.get("POSTERRA_TEST_USER", "posterra-admin"),
             os.environ["POSTERRA_TEST_PASSWORD"],
         )
         expect(
@@ -86,7 +86,7 @@ def test_studio_agent_ownership_and_kill_switch():
         catalog_url = "/api/studio/catalog"
         catalog = checked(admin.get(catalog_url))
         assert catalog["in_sync"]
-        assert any(c["loom"] and c["visible"] for c in catalog["components"])
+        assert any(c["posterra"] and c["visible"] for c in catalog["components"])
         assert any(
             not c["approved"] and not c["visible"] for c in catalog["components"]
         )
@@ -119,14 +119,14 @@ def test_studio_agent_ownership_and_kill_switch():
 
         agent_path = f"/api/agents/{flow_id}"
         studio_page.goto(f"{studio}/flow/{flow_id}")
-        publish_button = studio_page.locator(".loom-publish")
+        publish_button = studio_page.locator(".posterra-publish")
         expect(publish_button).to_have_text("Publish agent", timeout=20_000)
 
         def publish_from_editor():
             publish_button.click()
             dialog = studio_page.get_by_role("dialog")
             with studio_page.expect_response(
-                lambda response: response.url.endswith(f"/loom-api/agents/{flow_id}/publish"),
+                lambda response: response.url.endswith(f"/posterra-api/agents/{flow_id}/publish"),
                 timeout=30_000,
             ) as response:
                 # "Publish agent", or "Submit for review" when the agent needs a reviewer.

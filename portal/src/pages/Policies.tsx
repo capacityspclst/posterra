@@ -433,7 +433,7 @@ function Editor({ id, overview, onBack }: { id: string; overview: PoliciesOvervi
               </label>
             ))}
           </fieldset>
-          <div className="mono small muted">package loom.policies.{id.replace(/[^a-z0-9_]/g, "_")} · import rego.v1</div>
+          <div className="mono small muted">package posterra.policies.{id.replace(/[^a-z0-9_]/g, "_")} · import rego.v1</div>
           <textarea
             className="mono"
             value={text}

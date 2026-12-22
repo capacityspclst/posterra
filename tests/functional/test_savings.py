@@ -34,7 +34,7 @@ def test_savings_shadow_run():
         )
         page.goto("/savings")
         page.locator("#username").fill(
-            os.environ.get("POSTERRA_TEST_USER", "loom-admin")
+            os.environ.get("POSTERRA_TEST_USER", "posterra-admin")
         )
         page.locator("#password").fill(os.environ["POSTERRA_TEST_PASSWORD"])
         page.locator("#kc-login").click()

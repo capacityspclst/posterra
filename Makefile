@@ -1,7 +1,7 @@
 # Posterra developer shortcuts. Run `make help`.
-CHART      := deploy/helm/loom
-NAMESPACE  ?= loom
-RELEASE    ?= loom
+CHART      := deploy/helm/posterra
+NAMESPACE  ?= posterra
+RELEASE    ?= posterra
 KUBE_VER   ?= 1.33.0
 
 .PHONY: help install up down purge status test lint template validate observability

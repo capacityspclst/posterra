@@ -6,7 +6,7 @@ The Bayes Group stewards architecture and official releases. Maintainers review 
 | --- | --- |
 | `platform-api/` | FastAPI contracts, authentication, provider adapters, connectors, policies, data and FinOps |
 | `portal/` | Console, accessibility and synthetic demo |
-| `deploy/helm/loom/` | Kubernetes profiles, upstream Studio and gateway integration, policy and telemetry |
+| `deploy/helm/posterra/` | Kubernetes profiles, upstream Studio and gateway integration, policy and telemetry |
 | `.github/`, `scripts/` | Workflows, release integrity and local tooling |
 | `docs/` | User guides, project status and ADRs |
 

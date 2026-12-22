@@ -390,8 +390,8 @@ function IssueKey({ aliasNames, onClose, onDone }: { aliasNames: string[]; onClo
             </select>
           ) : (
             <>
-              <input list={ownerType === "user" ? "loom-users" : undefined} value={owner} onChange={(e) => setOwner(e.target.value)} placeholder={ownerType === "user" ? "dana" : "billing-bot"} autoFocus />
-              <datalist id="loom-users">
+              <input list={ownerType === "user" ? "posterra-users" : undefined} value={owner} onChange={(e) => setOwner(e.target.value)} placeholder={ownerType === "user" ? "dana" : "billing-bot"} autoFocus />
+              <datalist id="posterra-users">
                 {(users.data?.users ?? []).map((u) => (
                   <option key={u.id} value={u.username}>
                     {[u.first_name, u.last_name].filter(Boolean).join(" ")}

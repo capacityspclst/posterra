@@ -10,16 +10,16 @@ import httpx
 import jwt
 import pytest
 
-from loom_platform import config, db
-from loom_platform.usage import csv_import, otlp, pull
+from posterra_platform import config, db
+from posterra_platform.usage import csv_import, otlp, pull
 
 ADMIN = {
     "Authorization": "Bearer "
-    + jwt.encode({"sub": "u1", "preferred_username": "admin", "realm_access": {"roles": ["loom-platform-admin"]}}, "x")
+    + jwt.encode({"sub": "u1", "preferred_username": "admin", "realm_access": {"roles": ["posterra-platform-admin"]}}, "x")
 }
 BUILDER = {
     "Authorization": "Bearer "
-    + jwt.encode({"sub": "u2", "preferred_username": "bo", "realm_access": {"roles": ["loom-builder"]}}, "x")
+    + jwt.encode({"sub": "u2", "preferred_username": "bo", "realm_access": {"roles": ["posterra-builder"]}}, "x")
 }
 TODAY = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
 D0, D1 = TODAY.strftime("%Y-%m-%d"), (TODAY - timedelta(days=1)).strftime("%Y-%m-%d")
@@ -77,7 +77,7 @@ class FakeProviders:
                 assert q.get_list("group_by[]") == ["model", "api_key_id"]
                 result = {
                     "model": "claude-opus-5-5",
-                    "api_key_id": "apikey_loom",
+                    "api_key_id": "apikey_posterra",
                     "uncached_input_tokens": 100,
                     "cache_read_input_tokens": 50,
                     "cache_creation": {"ephemeral_1h_input_tokens": 10, "ephemeral_5m_input_tokens": 5},
@@ -95,24 +95,24 @@ class FakeProviders:
 @pytest.fixture
 async def api(tmp_path):
     os.environ.update(
-        LOOM_AUTH_INSECURE_DEV="true", LOOM_ENCRYPTION_KEY="k", LOOM_CONSOLE_PUBLIC_URL="https://console.acme"
+        POSTERRA_AUTH_INSECURE_DEV="true", POSTERRA_ENCRYPTION_KEY="k", POSTERRA_CONSOLE_PUBLIC_URL="https://console.acme"
     )
     config.get_settings.cache_clear()
     db.init_engine(f"sqlite+aiosqlite:///{tmp_path}/u.db")
     await db.create_schema()
     fake = FakeProviders()
     pull.set_transport(httpx.MockTransport(fake))
-    from loom_platform.main import create_app
+    from posterra_platform.main import create_app
 
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app()), base_url="http://loom") as client:
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app()), base_url="http://posterra") as client:
         client.fake = fake
         yield client
     pull.set_transport(None)
-    os.environ.pop("LOOM_CONSOLE_PUBLIC_URL", None)
+    os.environ.pop("POSTERRA_CONSOLE_PUBLIC_URL", None)
     config.get_settings.cache_clear()
 
 
-async def loom_calls(provider: str, cost: float, tokens: int, n: int = 1, at: datetime = TODAY):
+async def posterra_calls(provider: str, cost: float, tokens: int, n: int = 1, at: datetime = TODAY):
     async with db.sessions()() as s:
         for i in range(n):
             s.add(
@@ -218,7 +218,7 @@ def test_csv_import_formats():
 
 
 # ------------------------------------------------------------------ end to end
-async def test_pull_openai_and_anthropic_and_overlap_with_loom(api):
+async def test_pull_openai_and_anthropic_and_overlap_with_posterra(api):
     r = await api.post("/api/usage/sources", json={"kind": "openai", "name": "OpenAI org"}, headers=ADMIN)
     assert r.status_code == 400  # needs the admin key
     r = await api.post(
@@ -238,7 +238,7 @@ async def test_pull_openai_and_anthropic_and_overlap_with_loom(api):
     an = (
         await api.post(
             "/api/usage/sources",
-            json={"kind": "anthropic", "name": "Anthropic org", "admin_key": "sk-ant-admin", "includes_loom": True},
+            json={"kind": "anthropic", "name": "Anthropic org", "admin_key": "sk-ant-admin", "includes_posterra": True},
             headers=ADMIN,
         )
     ).json()
@@ -246,23 +246,23 @@ async def test_pull_openai_and_anthropic_and_overlap_with_loom(api):
 
     # Posterra's gateway: $1 and 100 tokens through Anthropic (also billed in that org), $0.50 through OpenAI's
     # Posterra key (a different org, so not deducted)
-    await loom_calls("anthropic", 0.5, 50, n=2)
-    await loom_calls("openai", 0.5, 100)
+    await posterra_calls("anthropic", 0.5, 50, n=2)
+    await posterra_calls("openai", 0.5, 100)
 
     data = (await api.get("/api/usage?days=7", headers=ADMIN)).json()
     t = data["totals"]
     # outside: OpenAI $2.00 + Anthropic $3.00 - $1.00 Posterra's own = $4.00
-    assert t["loom"] == {"requests": 3, "tokens": 200, "cost_usd": 1.5}
+    assert t["posterra"] == {"requests": 3, "tokens": 200, "cost_usd": 1.5}
     assert t["outside"]["cost_usd"] == 4.0
     assert t["outside"]["tokens"] == 3500 + 200 - 100
-    assert t["share_through_loom"]["by_cost"] == round(1.5 / 5.5, 4)
+    assert t["share_through_posterra"]["by_cost"] == round(1.5 / 5.5, 4)
     src = {s["id"]: s for s in data["by_source"]}
     assert src[oa["id"]]["tokens"] == 3500 and src[oa["id"]]["requests"] == 15
-    assert src[an["id"]]["loom_removed"] == {"tokens": 100, "cost_usd": 1.0}
+    assert src[an["id"]]["posterra_removed"] == {"tokens": 100, "cost_usd": 1.0}
     assert data["overlap_providers"] == ["anthropic"]
     prov = {p["provider"]: p for p in data["by_provider"]}
-    assert prov["anthropic"]["outside_cost_usd"] == 2.0 and prov["openai"]["loom_cost_usd"] == 0.5
-    assert data["top_principals"][0]["principal"] in ("key_marketing", "apikey_loom")
+    assert prov["anthropic"]["outside_cost_usd"] == 2.0 and prov["openai"]["posterra_cost_usd"] == 0.5
+    assert data["top_principals"][0]["principal"] in ("key_marketing", "apikey_posterra")
     assert {d["day"] for d in data["daily"]} >= {D0, D1}
 
     # a wrong key is reported, not hidden
@@ -279,13 +279,13 @@ async def test_otlp_ingest_with_token(api):
     )
     src = r.json()
     token = src["ingest_token"]
-    assert src["ingest_url"] == "https://console.acme/ingest/usage/kong-ai-gateway" and token.startswith("loom_ingest_")
+    assert src["ingest_url"] == "https://console.acme/ingest/usage/kong-ai-gateway" and token.startswith("posterra_ingest_")
     assert token not in (await api.get("/api/usage", headers=ADMIN)).text
     url = f"/ingest/usage/{src['id']}/v1/traces"
 
     body = json.dumps(export(span("gpt-5", "openai", 100, 20, "dana", cost=0.02))).encode()
     assert (await api.post(url, content=body, headers={"Content-Type": "application/json"})).status_code == 401
-    bad = {"Authorization": "Bearer loom_ingest_nope", "Content-Type": "application/json"}
+    bad = {"Authorization": "Bearer posterra_ingest_nope", "Content-Type": "application/json"}
     assert (await api.post(url, content=body, headers=bad)).status_code == 401
     good = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
     assert (await api.post(url, content=body, headers=good)).status_code == 200
@@ -332,13 +332,13 @@ async def test_csv_source_delete_and_admin_only(api):
     r = await api.post(f"/api/usage/sources/{src['id']}/import", json={"content": content}, headers=ADMIN)
     assert r.status_code == 200 and "1 lines" in r.json()["last_message"]
     data = (await api.get("/api/usage", headers=ADMIN)).json()
-    assert data["totals"]["outside"]["cost_usd"] == 0.4 and data["totals"]["share_through_loom"]["by_cost"] == 0.0
+    assert data["totals"]["outside"]["cost_usd"] == 0.4 and data["totals"]["share_through_posterra"]["by_cost"] == 0.0
     r = await api.post(f"/api/usage/sources/{src['id']}/sync", json={}, headers=ADMIN)
     assert r.status_code == 400
     assert (await api.delete(f"/api/usage/sources/{src['id']}", headers=ADMIN)).status_code == 200
     data = (await api.get("/api/usage", headers=ADMIN)).json()
     assert data["sources"] == [] and data["totals"]["outside"]["cost_usd"] == 0
-    assert data["totals"]["share_through_loom"]["by_cost"] is None
+    assert data["totals"]["share_through_posterra"]["by_cost"] is None
 
 
 async def test_ingest_rejects_gzip_bomb(api):
@@ -355,7 +355,7 @@ async def test_ingest_rejects_gzip_bomb(api):
 async def test_disabled_overlap_source_does_not_reduce_unrelated_usage(api):
     overlap = await api.post(
         "/api/usage/sources",
-        json={"kind": "anthropic", "name": "Disabled shared org", "admin_key": "sk-ant-admin", "includes_loom": True},
+        json={"kind": "anthropic", "name": "Disabled shared org", "admin_key": "sk-ant-admin", "includes_posterra": True},
         headers=ADMIN,
     )
     assert overlap.status_code == 201
@@ -374,11 +374,11 @@ async def test_disabled_overlap_source_does_not_reduce_unrelated_usage(api):
         headers=ADMIN,
     )
     assert response.status_code == 200
-    await loom_calls("anthropic", 1.0, 100)
+    await posterra_calls("anthropic", 1.0, 100)
     report = await api.get("/api/usage?days=7", headers=ADMIN)
     assert report.status_code == 200
     data = report.json()
-    assert data["totals"]["loom"] == {"requests": 1, "tokens": 100, "cost_usd": 1.0}
+    assert data["totals"]["posterra"] == {"requests": 1, "tokens": 100, "cost_usd": 1.0}
     source = next(row for row in data["by_source"] if row["id"] == outside_id)
     assert (source["tokens"], source["cost_usd"]) == (500, 3.0)
 
@@ -392,7 +392,7 @@ async def test_overlap_is_bounded_by_source_and_day_and_applied_once(api):
     for name in ("Shared org A", "Shared org B"):
         response = await api.post(
             "/api/usage/sources",
-            json={"kind": "anthropic", "name": name, "admin_key": "sk-ant-admin", "includes_loom": True},
+            json={"kind": "anthropic", "name": name, "admin_key": "sk-ant-admin", "includes_posterra": True},
             headers=ADMIN,
         )
         assert response.status_code == 201
@@ -410,8 +410,8 @@ async def test_overlap_is_bounded_by_source_and_day_and_applied_once(api):
         headers=ADMIN,
     )
     assert imported.status_code == 200
-    await loom_calls("anthropic", 80, 5000, at=TODAY - timedelta(days=1))
-    await loom_calls("anthropic", 4, 250)
+    await posterra_calls("anthropic", 80, 5000, at=TODAY - timedelta(days=1))
+    await posterra_calls("anthropic", 4, 250)
 
     response = await api.get("/api/usage?days=7", headers=ADMIN)
     assert response.status_code == 200
@@ -419,8 +419,8 @@ async def test_overlap_is_bounded_by_source_and_day_and_applied_once(api):
     assert report["overlap_providers"] == ["anthropic"]
     sources = {source["id"]: source for source in report["by_source"]}
     first, second = (sources[source_id] for source_id in shared_ids)
-    assert first["loom_removed"] == {"tokens": 200, "cost_usd": 3.0}
-    assert second["loom_removed"] == {"tokens": 50, "cost_usd": 1.0}
+    assert first["posterra_removed"] == {"tokens": 200, "cost_usd": 3.0}
+    assert second["posterra_removed"] == {"tokens": 50, "cost_usd": 1.0}
     assert (sources[unrelated_id]["tokens"], sources[unrelated_id]["cost_usd"]) == (500, 3.0)
     assert report["totals"]["outside"]["tokens"] == 650
     assert report["totals"]["outside"]["cost_usd"] == 5.0
@@ -429,7 +429,7 @@ async def test_overlap_is_bounded_by_source_and_day_and_applied_once(api):
     daily = {row["day"]: row for row in report["daily"]}
     assert (daily[D0]["outside_tokens"], daily[D0]["outside_cost_usd"]) == (650, 5.0)
     assert (daily[D1]["outside_tokens"], daily[D1]["outside_cost_usd"]) == (0, 0.0)
-    assert (daily[D1]["loom_tokens"], daily[D1]["loom_cost_usd"]) == (5000, 80.0)
+    assert (daily[D1]["posterra_tokens"], daily[D1]["posterra_cost_usd"]) == (5000, 80.0)
 
 
 async def test_enabled_overlap_source_without_rows_does_not_reduce_unrelated_usage(api):
@@ -439,12 +439,12 @@ async def test_enabled_overlap_source_without_rows_does_not_reduce_unrelated_usa
             "kind": "anthropic",
             "name": "Shared org awaiting sync",
             "admin_key": "sk-ant-admin",
-            "includes_loom": True,
+            "includes_posterra": True,
         },
         headers=ADMIN,
     )
     assert response.status_code == 201
-    await loom_calls("anthropic", 1, 100)
+    await posterra_calls("anthropic", 1, 100)
     source = await api.post("/api/usage/sources", json={"kind": "csv", "name": "Independent export"}, headers=ADMIN)
     assert source.status_code == 201
     source_id = source.json()["id"]

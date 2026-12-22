@@ -1,0 +1,62 @@
+# promtool test rules (CI: scripts/validate_observability.sh renders the
+# thresholds from values.yaml first, into rules.yaml next to this file).
+rule_files: [rules.yaml]
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      # The collector exposes its own counters without the _total suffix
+      - series: 'otelcol_exporter_send_failed_spans{exporter="otlp_http/dest-splunk",job="otel-collector"}'
+        values: '0+5x40'
+      - series: 'otelcol_exporter_send_failed_metric_points_total{exporter="otlp_http/dest-splunk",job="otel-collector"}'
+        values: '0+2x40'
+      - series: 'traces_span_metrics_calls_total{service_name="posterra-studio",span_name="flow.execute",flow_id="f1",status_code="STATUS_CODE_UNSET"}'
+        values: '0+60x60'
+      - series: 'traces_span_metrics_calls_total{service_name="posterra-studio",span_name="flow.execute",flow_id="f1",status_code="STATUS_CODE_ERROR"}'
+        values: '0+30x60'
+      - series: 'posterra_gateway_key_spend_usd{posterra_key_alias="agent-hr"}'
+        values: '9x60'
+      - series: 'posterra_gateway_key_budget_usd{posterra_key_alias="agent-hr"}'
+        values: '10x60'
+      - series: 'posterra_gateway_key_spend_usd{posterra_key_alias="agent-ok"}'
+        values: '1x60'
+      - series: 'posterra_gateway_key_budget_usd{posterra_key_alias="agent-ok"}'
+        values: '10x60'
+      - series: 'up{job="otel-collector"}'
+        values: '1x10 0x30'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: PosterraAgentErrors
+        exp_alerts:
+          - exp_labels: { severity: warning, flow_id: f1 }
+            exp_annotations:
+              summary: Agent f1 fails 33.33% of its runs
+              description: Look at the agent's recent traces for the failing step (model, tool or knowledge).
+      - eval_time: 30m
+        alertname: PosterraBudgetNearlySpent
+        exp_alerts:
+          - exp_labels: { severity: warning, posterra_key_alias: agent-hr }
+            exp_annotations:
+              summary: Gateway key agent-hr has used 90% of its budget
+              description: The key stops working when the budget is used up. Raise it on the console's Keys page if this is expected.
+      - eval_time: 30m
+        alertname: PosterraCollectorDown
+        exp_alerts:
+          - exp_labels: { severity: critical, job: otel-collector }
+            exp_annotations:
+              summary: The OpenTelemetry Collector is down
+              description: No traces, metrics or logs are reaching Grafana or the AIOps destinations.
+      - eval_time: 30m
+        alertname: PosterraAgentSLOFastBurn
+        exp_alerts:
+          - exp_labels: { severity: critical, slo: agent-availability }
+            exp_annotations:
+              summary: Agent runs are burning their error budget fast
+              description: 33.33% of agent runs failed in the last hour (SLO 0.995).
+      - eval_time: 30m
+        alertname: PosterraTelemetryExportFailing
+        exp_alerts:
+          - exp_labels: { severity: warning, exporter: otlp_http/dest-splunk }
+            exp_annotations:
+              summary: Telemetry export to otlp_http/dest-splunk is failing
+              description: Check the destination on the console's Observability page (Test destination) and the collector's logs.

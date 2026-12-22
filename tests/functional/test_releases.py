@@ -40,7 +40,7 @@ def test_releases_matches_deployed_build_and_is_visible_to_both_roles():
             return page
 
         admin = sign_in(
-            os.environ.get("POSTERRA_TEST_USER", "loom-admin"),
+            os.environ.get("POSTERRA_TEST_USER", "posterra-admin"),
             os.environ["POSTERRA_TEST_PASSWORD"],
         )
         builder = sign_in(

@@ -80,7 +80,7 @@ Do this from the console only.
 ## If something goes wrong
 
 - **Health** shows which component is down and why a pod isn't ready.
-- `kubectl -n loom logs deploy/loom-platform-api` shows the Platform API's view, including gateway sync and the Studio catalog.
+- `kubectl -n posterra logs deploy/posterra-platform-api` shows the Platform API's view, including gateway sync and the Studio catalog.
 - **Agent says "outdated components must be updated":** a Posterra component changed after the agent was built. Open the agent in Studio and accept the update prompt on the component, then save.
 - The native admin screens remain available for break-glass troubleshooting:
   - LiteLLM at `http://gateway.<base domain>/ui`, platform admins only.

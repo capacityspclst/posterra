@@ -5,8 +5,8 @@ Posterra apps trust only Keycloak. Entra ID is added as an identity provider *in
 ## 1. Register an app in Entra ID
 
 1. Entra admin center → **App registrations** → **New registration**. Name: `Posterra`. Single tenant.
-2. Redirect URI (Web): `https://auth.<baseDomain>/realms/loom/broker/entra/endpoint`
-   (local test: `http://auth.loom.localtest.me/realms/loom/broker/entra/endpoint`).
+2. Redirect URI (Web): `https://auth.<baseDomain>/realms/posterra/broker/entra/endpoint`
+   (local test: `http://auth.posterra.localtest.me/realms/posterra/broker/entra/endpoint`).
 3. **Certificates & secrets** → new client secret. Copy the value.
 4. **Token configuration** → **Add groups claim** → Security groups, emitted as **Group ID** in the ID token.
    For users in more than 200 groups, assign groups to the app and use "Groups assigned to the application".
@@ -19,18 +19,18 @@ Create (or reuse) Entra security groups and map their object IDs:
 
 | Posterra group | Roles |
 |---|---|
-| `loom-viewers` | viewer |
-| `loom-builders` | viewer, builder |
-| `loom-workspace-owners` | viewer, builder, workspace owner |
-| `loom-reviewers` | viewer, reviewer |
-| `loom-platform-admins` | all roles |
+| `posterra-viewers` | viewer |
+| `posterra-builders` | viewer, builder |
+| `posterra-workspace-owners` | viewer, builder, workspace owner |
+| `posterra-reviewers` | viewer, reviewer |
+| `posterra-platform-admins` | all roles |
 
 ## 3. Configure Posterra
 
 Store the client secret in the `entra-client-secret` key of the Posterra secret:
 
 ```bash
-kubectl -n loom patch secret loom-secrets --type merge \
+kubectl -n posterra patch secret posterra-secrets --type merge \
   -p "{\"data\":{\"entra-client-secret\":\"$(printf '%s' "$SECRET" | base64 -w0)\"}}"
 ```
 
@@ -45,8 +45,8 @@ keycloak:
     tenantId: <tenant id>
     clientId: <application id>
     groupMappings:
-      - { entraGroupId: <object id>, loomGroup: loom-builders }
-      - { entraGroupId: <object id>, loomGroup: loom-platform-admins }
+      - { entraGroupId: <object id>, posterraGroup: posterra-builders }
+      - { entraGroupId: <object id>, posterraGroup: posterra-platform-admins }
 ```
 
 Then `helm upgrade` (or re-run `bootstrap.sh` with `EXTRA_VALUES=my-entra.yaml`).
@@ -56,7 +56,7 @@ Then `helm upgrade` (or re-run `bootstrap.sh` with `EXTRA_VALUES=my-entra.yaml`)
 Keycloak imports the realm only if it does not exist yet.
 
 - **New install:** the Entra provider and group mappers are created automatically.
-- **Existing install:** either add the provider in the Keycloak admin console (`/admin` → realm `loom` → Identity providers → OpenID Connect v1.0, using the values in the rendered realm JSON: `helm template ... --show-only templates/keycloak.yaml`), or, for a disposable local install, delete the realm in the admin console and restart the Keycloak pod to re-import it.
+- **Existing install:** either add the provider in the Keycloak admin console (`/admin` → realm `posterra` → Identity providers → OpenID Connect v1.0, using the values in the rendered realm JSON: `helm template ... --show-only templates/keycloak.yaml`), or, for a disposable local install, delete the realm in the admin console and restart the Keycloak pod to re-import it.
 
 A declarative realm sync (keycloak-config-cli) is planned so that values changes always apply.
 

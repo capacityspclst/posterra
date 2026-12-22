@@ -7,25 +7,25 @@ import httpx
 import jwt
 import pytest
 
-from loom_platform import config, db
-from loom_platform.ledger import compute as ledger
+from posterra_platform import config, db
+from posterra_platform.ledger import compute as ledger
 
 ADMIN = {
     "Authorization": "Bearer "
-    + jwt.encode({"sub": "u1", "preferred_username": "admin", "realm_access": {"roles": ["loom-platform-admin"]}}, "x")
+    + jwt.encode({"sub": "u1", "preferred_username": "admin", "realm_access": {"roles": ["posterra-platform-admin"]}}, "x")
 }
 NOW = datetime(2026, 6, 15, 12, tzinfo=UTC)
 
 
 @pytest.fixture
 async def api(tmp_path):
-    os.environ.update(LOOM_AUTH_INSECURE_DEV="true", LOOM_ENCRYPTION_KEY="k")
+    os.environ.update(POSTERRA_AUTH_INSECURE_DEV="true", POSTERRA_ENCRYPTION_KEY="k")
     config.get_settings.cache_clear()
     db.init_engine(f"sqlite+aiosqlite:///{tmp_path}/d.db")
     await db.create_schema()
-    from loom_platform.main import create_app
+    from posterra_platform.main import create_app
 
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app()), base_url="http://loom") as client:
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app()), base_url="http://posterra") as client:
         yield client
     config.get_settings.cache_clear()
 
@@ -78,8 +78,8 @@ async def test_alerts_for_thresholds_forecast_and_unusual_days(api):
         headers=ADMIN,
     )
     assert r.status_code == 201
-    from loom_platform.finops import compute
-    from loom_platform.routers import finops
+    from posterra_platform.finops import compute
+    from posterra_platform.routers import finops
 
     async with db.sessions()() as s:
         month = ledger.parse_month("2026-06")

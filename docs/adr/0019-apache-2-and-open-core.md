@@ -20,4 +20,4 @@ Rationale, the full licence inventory and the rules are in [licensing.md](../lic
 - Enterprises can adopt the core without an AGPL review, and the patent grant protects users.
 - Others may host the open core. Posterra competes on `ee/` features, support and speed.
 - Every feature in the repository when LICENSE merges, including all of 0.4.0, is permanently Apache-2.0. Anything meant to be paid must move to `ee/` first.
-- The product was renamed from Loom to Posterra before any marketing, because Atlassian's Loom is a registered software trademark (ADR-0021). Posterra still needs a trademark clearance search before it is sold.
+- The product was renamed from Posterra to Posterra before any marketing, because Atlassian's Posterra is a registered software trademark (ADR-0021). Posterra still needs a trademark clearance search before it is sold.

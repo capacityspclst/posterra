@@ -11,7 +11,7 @@ def test_ai_estate_discovery():
         browser = playwright.chromium.launch(executable_path=os.environ.get("POSTERRA_TEST_CHROME"))
         page = browser.new_page(base_url=os.environ["POSTERRA_TEST_URL"])
         page.goto("/estate")
-        page.locator("#username").fill(os.environ.get("POSTERRA_TEST_USER", "loom-admin"))
+        page.locator("#username").fill(os.environ.get("POSTERRA_TEST_USER", "posterra-admin"))
         page.locator("#password").fill(os.environ["POSTERRA_TEST_PASSWORD"])
         page.locator("#kc-login").click()
         expect(page.get_by_role("heading", name="AI estate", exact=True)).to_be_visible()

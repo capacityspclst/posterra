@@ -197,7 +197,7 @@ sequenceDiagram
 ### 4.1 Builder: Posterra Studio (Langflow, themed)
 
 - **MVP approach (ADR-0006):** the stock Langflow image, pinned to a tested 1.x release, with Posterra added through Langflow's own extension points instead of a source fork: single sign-in through a trusted-identity resolver, the Posterra theme as a frontend overlay, Posterra components from a mounted folder, and the approved catalog written into Langflow's catalog policy by the Platform API. Upgrades take upstream security fixes without merging code.
-- **Custom component bundle (`loom-components`)** installed into Langflow:
+- **Custom component bundle (`posterra-components`)** installed into Langflow:
   - `Posterra Model`: the only LLM / embedding component exposed to citizen users. It always points at the LiteLLM gateway, shows only the model aliases the user is allowed to use, and injects the agent's virtual key at runtime. Direct provider components (OpenAI, Anthropic, etc.) are hidden.
   - `Posterra Connector`: gives an agent the approved actions of a connection (Entra ID, ServiceNow, Workday, Salesforce, REST, MCP) as tools, through the Connector Hub.
   - `Posterra Knowledge`: retrieval over the agent's documents. Phase 1 indexes the connected files per agent with the gateway's `embed-default` alias (keyword search if no embedding model is available); governed shared collections in pgvector follow in Phase 2.
@@ -245,7 +245,7 @@ The LangGraph runtime is a small Python service we own (FastAPI + LangGraph libr
 
 See [ADR-0008](adr/0008-connector-hub.md), which replaces the Activepieces proposal in ADR-0003. Setup guides are in [docs/connectors](connectors/README.md).
 
-- **The Hub.** A small service built from the Platform API image (`loom-platform connectors`). It is the only Posterra service that should reach business systems.
+- **The Hub.** A small service built from the Platform API image (`posterra-platform connectors`). It is the only Posterra service that should reach business systems.
 - **Connectors in the first batch:**
   - Microsoft Entra ID (Microsoft Graph)
   - ServiceNow
@@ -358,7 +358,7 @@ flowchart LR
 
 1. **The console is the front door, not a fork.** Adapters call each component's public API, so components can be upgraded without changing the console, and adapters are versioned with the component versions we pin.
 2. **Desired state, then apply.** The console never just "clicks buttons" in a component. It records intent, applies it and checks the result, so the setup can be rebuilt from the Platform API (or Git) after a reinstall.
-3. **Least privilege for adapters.** Each adapter has its own scoped credential (a LiteLLM admin key, a Keycloak service account limited to the Posterra realm, a Kubernetes service account limited to the `loom-models` namespace for model deployments).
+3. **Least privilege for adapters.** Each adapter has its own scoped credential (a LiteLLM admin key, a Keycloak service account limited to the Posterra realm, a Kubernetes service account limited to the `posterra-models` namespace for model deployments).
 4. **Same console on a DGX Spark and on AKS.** Cluster-level tasks that differ (node pools, managed databases) are read-only in the console and handled by infrastructure as code.
 5. **Open source APIs only.** Where a component keeps an admin feature in a paid edition (some LiteLLM admin features), the console relies on the open source API and our own Platform API instead.
 
@@ -440,7 +440,7 @@ flowchart LR
 
 ## 7. Deployment
 
-Kubernetes is the only deployment target, from a laptop to AKS. The same Helm umbrella chart (`deploy/helm/loom`) is installed everywhere. What changes between an individual and an enterprise is a **profile** (a values file), not the architecture. See [ADR-0004](adr/0004-portable-kubernetes-deployment.md).
+Kubernetes is the only deployment target, from a laptop to AKS. The same Helm umbrella chart (`deploy/helm/posterra`) is installed everywhere. What changes between an individual and an enterprise is a **profile** (a values file), not the architecture. See [ADR-0004](adr/0004-portable-kubernetes-deployment.md).
 
 ### 7.1 Profiles
 
@@ -496,15 +496,15 @@ To keep "runs on my laptop" and "runs on AKS" the same product:
 
 | Namespace | Workloads |
 |---|---|
-| `loom-edge` | Ingress controller, oauth2-proxy, cert-manager |
-| `loom-identity` | Keycloak |
-| `loom-app` | Portal, Platform API, Langflow frontend and backend (backend scales horizontally, with separate pods for building vs. serving published agents) |
-| `loom-runtime` | LangGraph runtime, code sandbox pods |
-| `loom-gateway` | LiteLLM Proxy (2+ replicas in enterprise), guardrail services |
-| `loom-integrations` | Connector Hub (and the mock SaaS systems in personal) |
-| `loom-models` | vLLM on GPU nodes, in-cluster Ollama (optional) |
-| `loom-data` | PostgreSQL, Redis, MinIO (or managed swap-ins), OpenBao (enterprise, optional) |
-| `loom-observability` | Langfuse, OTel collector, Prometheus, Grafana (optional in personal) |
+| `posterra-edge` | Ingress controller, oauth2-proxy, cert-manager |
+| `posterra-identity` | Keycloak |
+| `posterra-app` | Portal, Platform API, Langflow frontend and backend (backend scales horizontally, with separate pods for building vs. serving published agents) |
+| `posterra-runtime` | LangGraph runtime, code sandbox pods |
+| `posterra-gateway` | LiteLLM Proxy (2+ replicas in enterprise), guardrail services |
+| `posterra-integrations` | Connector Hub (and the mock SaaS systems in personal) |
+| `posterra-models` | vLLM on GPU nodes, in-cluster Ollama (optional) |
+| `posterra-data` | PostgreSQL, Redis, MinIO (or managed swap-ins), OpenBao (enterprise, optional) |
+| `posterra-observability` | Langfuse, OTel collector, Prometheus, Grafana (optional in personal) |
 
 - Backups: PostgreSQL backups (CloudNativePG to object storage, or managed point-in-time recovery), flow definitions also exported to Git on publish.
 
@@ -515,14 +515,14 @@ To keep "runs on my laptop" and "runs on AKS" the same product:
 ├── README.md
 ├── docs/                    # architecture, plan, ADRs, runbooks
 ├── deploy/
-│   ├── helm/loom/           # umbrella chart
+│   ├── helm/posterra/           # umbrella chart
 │   │   ├── values-personal.yaml
 │   │   └── values-enterprise.yaml
 │   ├── local/               # k3s (DGX Spark) and k3d (laptop) setup + one-command bootstrap script
 │   └── infra/azure/         # Terraform/Bicep for the AKS reference deployment
 ├── gateway/                 # LiteLLM config, model aliases, guardrail hooks
 ├── langflow/                # fork as a git submodule or patch set + theme
-├── components/              # loom-components Python package for Langflow
+├── components/              # posterra-components Python package for Langflow
 ├── platform-api/            # control plane service
 ├── runtime/                 # LangGraph runtime service (Phase 5)
 ├── portal/                  # React shell (Phase 4)

@@ -4,13 +4,13 @@
 apiVersion: k3d.io/v1alpha5
 kind: Simple
 metadata:
-  name: loom
+  name: posterra
 servers: 1
 agents: 0
 # Multi-arch image: works on amd64 laptops and arm64 machines (DGX Spark, Apple Silicon).
 image: docker.io/rancher/k3s:v1.33.13-k3s1
 ports:
-  # Traefik (bundled with k3s) serves every *.loom.localtest.me hostname.
+  # Traefik (bundled with k3s) serves every *.posterra.localtest.me hostname.
   - port: 80:80
     nodeFilters: [loadbalancer]
   - port: 443:443

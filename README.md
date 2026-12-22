@@ -167,16 +167,16 @@ Most organisations already use AI in dozens of places: sanctioned chatbots, shad
 ```mermaid
 flowchart LR
     classDef people fill:#F6F7FC,stroke:#2A3A8C,color:#141A3A
-    classDef loom fill:#2A3A8C,stroke:#2A3A8C,color:#ffffff
+    classDef posterra fill:#2A3A8C,stroke:#2A3A8C,color:#ffffff
     classDef gov fill:#D4931C,stroke:#D4931C,color:#141A3A
     classDef ext fill:#ffffff,stroke:#9AA3C7,color:#141A3A,stroke-dasharray: 4 3
 
-    U([Builders, admins<br/>and everyone]):::people --> SSO[Keycloak sign-in]:::loom
+    U([Builders, admins<br/>and everyone]):::people --> SSO[Keycloak sign-in]:::posterra
     DEV([Developers in VS Code<br/>Posterra Code · Cline · Claude Code]):::people -- one Posterra key --> GW
-    SSO --> ST[Posterra Studio<br/>Langflow]:::loom
-    SSO --> CON[Admin console<br/>Platform API]:::loom
-    ST --> GW[AI gateway<br/>LiteLLM]:::loom
-    ST --> HUB[Connector Hub<br/>tools · MCP]:::loom
+    SSO --> ST[Posterra Studio<br/>Langflow]:::posterra
+    SSO --> CON[Admin console<br/>Platform API]:::posterra
+    ST --> GW[AI gateway<br/>LiteLLM]:::posterra
+    ST --> HUB[Connector Hub<br/>tools · MCP]:::posterra
     GW --> LM[Local models<br/>Ollama · vLLM]:::ext
     GW --> FM[Frontier models<br/>12 providers]:::ext
     HUB --> SYS[Business systems<br/>Entra · ServiceNow · Workday · Salesforce]:::ext
@@ -187,7 +187,7 @@ flowchart LR
     DEV -. setup and action checks .-> CON
     CON --- OPA
     CON --- REC[(Prompt record<br/>ledger · inventory<br/>audit)]:::gov
-    GW -. traces .-> OBS[OpenTelemetry<br/>Grafana · Langfuse]:::loom
+    GW -. traces .-> OBS[OpenTelemetry<br/>Grafana · Langfuse]:::posterra
 ```
 
 Studio can only reach Posterra's own services (a NetworkPolicy), and only the gateway can reach the models. Everything above is one Helm chart. The same chart runs on a laptop (k3d), an NVIDIA DGX Spark, or AKS and any other cluster. More in [docs/architecture.md](docs/architecture.md).
@@ -216,7 +216,7 @@ make up      # creates the k3d cluster, installs Posterra, prints URLs and crede
 make test    # sign-in, builder, gateway and a real model call
 ```
 
-Then open **http://console.loom.localtest.me** and sign in as `loom-admin`. (Internal names such as `loom-admin`, the `loom` chart and `*.loom.localtest.me` date from before the rename to Posterra and are kept so existing installs upgrade cleanly.) Open **Docs → Getting started** in the console or follow the [Getting started guide](docs/install/first-steps.md).
+Then open **http://console.posterra.localtest.me** and sign in as `posterra-admin`. (Internal names such as `posterra-admin`, the `posterra` chart and `*.posterra.localtest.me` date from before the rename to Posterra and are kept so existing installs upgrade cleanly.) Open **Docs → Getting started** in the console or follow the [Getting started guide](docs/install/first-steps.md).
 
 | Profile | For |
 |---|---|
@@ -225,7 +225,7 @@ Then open **http://console.loom.localtest.me** and sign in as `loom-admin`. (Int
 | `dgx-spark-shared` | A DGX Spark that already runs vLLM: Posterra shares it |
 | `enterprise` | AKS or any cluster: TLS, Entra ID, managed data, GPU nodes |
 
-The profile is detected automatically, or set with `PROFILE=…`. Data lives in `~/.loom/storage` and survives `make down`.
+The profile is detected automatically, or set with `PROFILE=…`. Data lives in `~/.posterra/storage` and survives `make down`.
 
 **New to Posterra?** The [step-by-step installation guide](docs/install/README.md) walks through each path (laptop, DGX Spark, AKS or any cluster) from an empty machine to a published agent, with upgrades, backups and troubleshooting.
 
@@ -258,7 +258,7 @@ Posterra's own code and libraries use permissive licences only (MIT, BSD, Apache
 | [0.7.1](https://github.com/capacityspclst/posterra/releases/tag/v0.7.1) | Safer Studio, installs tested before release | Studio reaches only Posterra's own services, every release installed and signed in to in CI, your own certificate authority, published sizing, installer fixes for Helm 4 and newer Ubuntu kernels, My workspace split into My agents, Access & requests and My usage & privacy |
 | [0.7.0](https://github.com/capacityspclst/posterra/releases/tag/v0.7.0) | Coding agents, Posterra Code and skills | Coding agents API, Posterra Code for VS Code, skills with guidance levels, policies on agent actions, Admin console and My workspace views, key requests on Approvals |
 | 0.6.0 | What AI costs, what it buys, and how it runs | Public demo, agents from Bedrock, Vertex AI, Foundry, Copilot Studio, Agentforce and more, AI on cards and expenses, budgets and forecasts, key governance, AI operations, value |
-| 0.5.0 | Approvals, coding tools and an executive view | Loom becomes Posterra, redesigned console, approval before publishing, coding-tools keys, executive report, signed releases, demo mode |
+| 0.5.0 | Approvals, coding tools and an executive view | Posterra becomes Posterra, redesigned console, approval before publishing, coding-tools keys, executive report, signed releases, demo mode |
 | [0.4.0](https://github.com/capacityspclst/posterra/releases/tag/v0.4.0) | Control plane for all AI use | AI estate and usage, AI ledger, policies on OPA, agent inventory, savings, compliance packs, Ask Posterra, My AI |
 | 0.3.0 | Observability and operations | OpenTelemetry tracing, Grafana and AIOps destinations, Health page |
 | 0.2.0 | Cloud models, legal discovery, Connector Hub | 12 cloud providers behind the same aliases, tamper-evident prompt record, governed connections |

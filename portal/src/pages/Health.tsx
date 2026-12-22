@@ -46,7 +46,7 @@ export default function Health() {
         actions={
           <>
             {data?.links.grafana && (
-              <a className="btn btn-secondary" href={`${data.links.grafana.replace(/\/$/, "")}/d/loom-overview`} target="_blank" rel="noreferrer">
+              <a className="btn btn-secondary" href={`${data.links.grafana.replace(/\/$/, "")}/d/posterra-overview`} target="_blank" rel="noreferrer">
                 Open dashboards
               </a>
             )}

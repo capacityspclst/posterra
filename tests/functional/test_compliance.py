@@ -38,7 +38,7 @@ def test_signed_evidence_pack():
             page.locator("#kc-login").click()
             return page
 
-        admin_name = os.environ.get("POSTERRA_TEST_USER", "loom-admin")
+        admin_name = os.environ.get("POSTERRA_TEST_USER", "posterra-admin")
         administrator = sign_in(
             "/compliance", admin_name, os.environ["POSTERRA_TEST_PASSWORD"]
         )
@@ -66,7 +66,7 @@ def test_signed_evidence_pack():
                     "email": f"{officer_name}@example.invalid",
                     "first_name": "Functional",
                     "last_name": "Assessor",
-                    "roles": ["loom-compliance-officers"],
+                    "roles": ["posterra-compliance-officers"],
                 },
             )
         )

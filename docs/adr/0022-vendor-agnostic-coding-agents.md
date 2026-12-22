@@ -1,6 +1,6 @@
 # ADR-0022: Coding agents use one Posterra key, whatever the model provider
 
-**Status:** Accepted · **Date:** 2026-12-11 · Updates [ADR-0020](0020-loom-code-extension-from-cline.md)
+**Status:** Accepted · **Date:** 2026-12-11 · Updates [ADR-0020](0020-posterra-code-extension-from-cline.md)
 
 ## Context
 

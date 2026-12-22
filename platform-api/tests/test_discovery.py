@@ -11,13 +11,13 @@ import jwt
 import pytest
 from sqlalchemy import delete, select, update
 
-from loom_platform import db
-from loom_platform import records as R
-from loom_platform.config import Settings, get_settings
-from loom_platform.deps import set_adapters
-from loom_platform.export import build_export, sign
-from loom_platform.main import create_app
-from loom_platform.routers import discovery
+from posterra_platform import db
+from posterra_platform import records as R
+from posterra_platform.config import Settings, get_settings
+from posterra_platform.deps import set_adapters
+from posterra_platform.export import build_export, sign
+from posterra_platform.main import create_app
+from posterra_platform.routers import discovery
 
 
 def ev(**kw):
@@ -27,7 +27,7 @@ def ev(**kw):
         "user": "alice",
         "key_alias": "alice-key",
         "key_hash": "hash-alice",
-        "loom_key_id": "k1",
+        "posterra_key_id": "k1",
         "workspace": "finance",
         "model_alias": "agent-default",
         "model": "gpt-oss-120b",
@@ -40,9 +40,9 @@ def ev(**kw):
     return base
 
 
-# Set LOOM_TEST_DATABASE_URL (postgresql+asyncpg://...) to run these against
+# Set POSTERRA_TEST_DATABASE_URL (postgresql+asyncpg://...) to run these against
 # PostgreSQL, with pgvector if the database has it. Its tables are dropped.
-PG_URL = os.environ.get("LOOM_TEST_DATABASE_URL", "")
+PG_URL = os.environ.get("POSTERRA_TEST_DATABASE_URL", "")
 
 
 async def fresh_db(url: str) -> None:
@@ -95,7 +95,7 @@ async def test_search_filters_and_keywords(session):
         session,
         [
             ev(),
-            ev(user="Bob", key_alias="bob-key", loom_key_id="k2", workspace="legal", prompt="Draft the merger NDA"),
+            ev(user="Bob", key_alias="bob-key", posterra_key_id="k2", workspace="legal", prompt="Draft the merger NDA"),
             ev(agent_id="flowX", prompt="merger timeline please", user="carol"),
         ],
     )
@@ -235,9 +235,9 @@ def as_(username, roles):
     return {"X-Forwarded-Access-Token": token(username, roles)}
 
 
-OFFICER = as_("olivia", ["loom-compliance"])
-ADMIN = as_("adam", ["loom-platform-admin"])
-BUILDER = as_("bea", ["loom-builder"])
+OFFICER = as_("olivia", ["posterra-compliance"])
+ADMIN = as_("adam", ["posterra-platform-admin"])
+BUILDER = as_("bea", ["posterra-builder"])
 
 
 async def audit_actions():
@@ -252,7 +252,7 @@ async def test_only_compliance_role_can_use_discovery(client):
     assert (await client.post("/api/discovery/search", json={"matter": "M-1"})).status_code == 401
     assert ("adam", "discovery.denied", "failed") in await audit_actions()
     # Never through Studio's host prefix, whoever you are
-    assert (await client.post("/loom-api/discovery/search", json={"matter": "M-1"}, headers=OFFICER)).status_code == 404
+    assert (await client.post("/posterra-api/discovery/search", json={"matter": "M-1"}, headers=OFFICER)).status_code == 404
     assert (await client.get("/api/me", headers=OFFICER)).json()["is_compliance"] is True
     assert (await client.get("/api/me", headers=ADMIN)).json()["is_compliance"] is False
 
@@ -260,12 +260,12 @@ async def test_only_compliance_role_can_use_discovery(client):
 async def test_ingest_needs_the_internal_token(client):
     body = {"records": [ev()]}
     assert (await client.post("/internal/prompt-records", json=body)).status_code == 401
-    r = await client.post("/internal/prompt-records", json=body, headers={"X-Loom-Internal-Token": "internal"})
+    r = await client.post("/internal/prompt-records", json=body, headers={"X-Posterra-Internal-Token": "internal"})
     assert r.status_code == 200 and r.json()["stored"] == 1
 
 
 async def test_search_view_hold_export_flow_is_audited(client):
-    hdr = {"X-Loom-Internal-Token": "internal"}
+    hdr = {"X-Posterra-Internal-Token": "internal"}
     await client.post(
         "/internal/prompt-records",
         json={"records": [ev(prompt="merger talks with Acme"), ev(user="bob", prompt="weather")]},
@@ -299,7 +299,7 @@ async def test_search_view_hold_export_flow_is_audited(client):
 
     r = await client.post("/api/discovery/export", json={"matter": "M-7", "hold_id": hold_id}, headers=OFFICER)
     assert r.status_code == 200 and r.headers["content-type"] == "application/zip"
-    assert r.headers["x-loom-archive-sha256"] == hashlib.sha256(r.content).hexdigest()
+    assert r.headers["x-posterra-archive-sha256"] == hashlib.sha256(r.content).hexdigest()
     z = zipfile.ZipFile(io.BytesIO(r.content))
     custody = json.loads(z.read("custody.json"))
     assert [c["action"] for c in custody][-1] == "discovery.export"
@@ -345,8 +345,8 @@ def load_callback():
     import importlib.util
     from pathlib import Path
 
-    path = Path(__file__).parents[2] / "deploy/helm/loom/litellm/loom_prompt_record.py"
-    spec = importlib.util.spec_from_file_location("loom_prompt_record", path)
+    path = Path(__file__).parents[2] / "deploy/helm/posterra/litellm/posterra_prompt_record.py"
+    spec = importlib.util.spec_from_file_location("posterra_prompt_record", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -373,14 +373,14 @@ def test_callback_maps_litellm_payload():
                 "user_api_key_alias": "flow-key",
                 "user_api_key_team_id": "ws-finance",
                 "user_api_key_user_id": "default_user_id",
-                "requester_metadata": {"loom_flow_id": "flow1", "session_id": "s1"},
+                "requester_metadata": {"posterra_flow_id": "flow1", "session_id": "s1"},
             },
         },
-        "litellm_params": {"metadata": {"user_api_key_metadata": {"loom_key_id": "k9", "loom_agent_id": "flow1"}}},
+        "litellm_params": {"metadata": {"user_api_key_metadata": {"posterra_key_id": "k9", "posterra_agent_id": "flow1"}}},
     }
     out = cb.normalize(kwargs, None, None, None, failed=False)
     assert out["response"] == "hello" and out["workspace"] == "finance" and out["user"] == ""
-    assert out["agent_id"] == "flow1" and out["loom_key_id"] == "k9" and out["key_owner_type"] == "agent"
+    assert out["agent_id"] == "flow1" and out["posterra_key_id"] == "k9" and out["key_owner_type"] == "agent"
     assert out["started_at"].startswith("2025-11-29")
     # A tool-calling turn keeps the calls as JSON
     call = {"id": "c1", "type": "function", "function": {"name": "kb_search", "arguments": '{"query": "vpn"}'}}
@@ -389,7 +389,7 @@ def test_callback_maps_litellm_payload():
     assert json.loads(cb.normalize(kwargs, None, None, None, failed=False)["response"]) == [call]
     slo["response"] = {"choices": [{"message": {"content": "hello"}}]}
     # Posterra's own shadow-test calls aren't usage
-    kwargs["standard_logging_object"]["request_tags"] = ["loom-shadow", "loom-shadow-candidate"]
+    kwargs["standard_logging_object"]["request_tags"] = ["posterra-shadow", "posterra-shadow-candidate"]
     assert cb.normalize(kwargs, None, None, None, failed=False) is None
     kwargs["standard_logging_object"]["request_tags"] = []
     # Embedding calls are skipped by default

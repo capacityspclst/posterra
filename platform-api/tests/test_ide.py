@@ -12,8 +12,8 @@ import jwt
 import pytest
 from sqlalchemy import select
 
-from loom_platform import coding_keys, config, db, deps, ide
-from loom_platform.policy import engine, service
+from posterra_platform import coding_keys, config, db, deps, ide
+from posterra_platform.policy import engine, service
 
 
 def headers(username, *roles):
@@ -21,13 +21,13 @@ def headers(username, *roles):
     return {"Authorization": "Bearer " + jwt.encode(claims, "x" * 32, algorithm="HS256")}
 
 
-ADMIN = headers("admin", "loom-platform-admin")
-DEV = headers("dana", "loom-builder")
+ADMIN = headers("admin", "posterra-platform-admin")
+DEV = headers("dana", "posterra-builder")
 KEY = "sk-dana-coding-key-0123456789"
 HOOK = {"Authorization": f"Bearer {KEY}", "X-Posterra-Client": "claude-code-hook/0.1.0"}
 VSCODE = {"Authorization": f"Bearer {KEY}", "X-Posterra-Client": "posterra-vscode/0.1.0"}
 # Like the policy tests: rego-cpp always, and a real OPA server when CI starts one.
-ENGINES = ["rego-cpp"] + (["opa"] if os.environ.get("LOOM_TEST_OPA_URL") else [])
+ENGINES = ["rego-cpp"] + (["opa"] if os.environ.get("POSTERRA_TEST_OPA_URL") else [])
 
 
 def token(key):
@@ -43,7 +43,7 @@ class FakeGateway:
                 "model_name": "agent-default",
                 "litellm_params": {"input_cost_per_token": 3e-6, "output_cost_per_token": 15e-6},
                 "model_info": {
-                    "loom_model_id": "m-cloud",
+                    "posterra_model_id": "m-cloud",
                     "max_input_tokens": 200000,
                     "max_output_tokens": 64000,
                     "supports_function_calling": True,
@@ -54,9 +54,9 @@ class FakeGateway:
             {
                 "model_name": "agent-default",
                 "litellm_params": {"input_cost_per_token": 1e-6, "output_cost_per_token": 1e-6},
-                "model_info": {"loom_model_id": "m-local"},
+                "model_info": {"posterra_model_id": "m-local"},
             },
-            {"model_name": "agent-fast", "litellm_params": {}, "model_info": {"loom_model_id": "m-local"}},
+            {"model_name": "agent-fast", "litellm_params": {}, "model_info": {"posterra_model_id": "m-local"}},
         ]
 
     async def list_deployments(self):
@@ -79,11 +79,11 @@ class FakeGateway:
 
 @pytest.fixture(params=ENGINES)
 async def api(request, tmp_path, monkeypatch):
-    monkeypatch.setenv("LOOM_AUTH_INSECURE_DEV", "true")
-    monkeypatch.setenv("LOOM_ENCRYPTION_KEY", "k")
-    monkeypatch.setenv("LOOM_CONNECTOR_HUB_URL", "")
-    monkeypatch.setenv("LOOM_GATEWAY_PUBLIC_URL", "https://gateway.example.com")
-    monkeypatch.setenv("LOOM_CONNECTORS_PUBLIC_URL", "https://connectors.example.com")
+    monkeypatch.setenv("POSTERRA_AUTH_INSECURE_DEV", "true")
+    monkeypatch.setenv("POSTERRA_ENCRYPTION_KEY", "k")
+    monkeypatch.setenv("POSTERRA_CONNECTOR_HUB_URL", "")
+    monkeypatch.setenv("POSTERRA_GATEWAY_PUBLIC_URL", "https://gateway.example.com")
+    monkeypatch.setenv("POSTERRA_CONNECTORS_PUBLIC_URL", "https://connectors.example.com")
     config.get_settings.cache_clear()
     db.init_engine(f"sqlite+aiosqlite:///{tmp_path}/ide.db")
     await db.create_schema()
@@ -124,11 +124,11 @@ async def api(request, tmp_path, monkeypatch):
     gw = FakeGateway()
     deps.set_adapters(deps.Adapters(gateway=gw, identity=None, kube=None, builder=None))  # type: ignore[arg-type]
     ide.reset_cache()
-    e = engine.Opa(os.environ["LOOM_TEST_OPA_URL"]) if request.param == "opa" else engine.RegoCpp()
+    e = engine.Opa(os.environ["POSTERRA_TEST_OPA_URL"]) if request.param == "opa" else engine.RegoCpp()
     service.set_engine(e)
-    from loom_platform.main import create_app
+    from posterra_platform.main import create_app
 
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app()), base_url="http://loom") as client:
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app()), base_url="http://posterra") as client:
         client.gw = gw
         yield client
     await e.close()

@@ -33,7 +33,7 @@ export default function Docs() {
             <li>From a Posterra release archive that includes the installer and has a matching published image, run <code>./deploy/install.sh</code>.</li>
             <li>Choose your deployment target. Enter the Posterra domain and the VM or shared ingress address.</li>
             <li>If DNS needs updating, add the record the installer shows, then press Enter to check again.</li>
-            <li>Set and confirm your admin password. When the service checks pass, open the printed console URL and sign in as <code>loom-admin</code>.</li>
+            <li>Set and confirm your admin password. When the service checks pass, open the printed console URL and sign in as <code>posterra-admin</code>.</li>
           </ol>
           <p><a href="#getting-started">Continue to Getting started</a></p>
         </Card>

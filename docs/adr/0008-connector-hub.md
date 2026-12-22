@@ -37,4 +37,4 @@ Build a small **Connector Hub** in the Platform API code base, running as its ow
 - We maintain the connectors ourselves. Each one is a small Python module against a stable public API. A **REST** connector (limited to allowed paths) and an **MCP** connector cover the long tail until a dedicated connector exists.
 - Calls run as a service identity (the app registration or integration user), so the system's own permissions for that identity still apply. Acting as the signed-in person (OAuth on-behalf-of or token exchange) is future work.
 - Activepieces can still be added later for citizen-built workflows behind the MCP connector, with no change for agents.
-- A mock of the four systems (`loom-platform mock-saas`) ships for tests, CI and demos before real tenants exist.
+- A mock of the four systems (`posterra-platform mock-saas`) ships for tests, CI and demos before real tenants exist.

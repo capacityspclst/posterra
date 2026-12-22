@@ -8,7 +8,7 @@ The founder's goal is for Posterra and Posterra Code to be easy to use and to se
 
 1. **Easy start first.** The releases are 0.8 Easy start, 0.9 Care and 0.10 Control and depth, with an enterprise track (X) alongside them. The [table below](#releases) is the current order.
 2. **Essentials by default.** A new install starts with sign-in, the console, the gateway and the database. Studio, traces and dashboards are add-ons from the same chart.
-3. **No trace of `loom`.** The rename (R7) covers every identifier, not only what people see. It ships first in 0.8, with a tested migration for existing installs.
+3. **No trace of `posterra`.** The rename (R7) covers every identifier, not only what people see. It ships first in 0.8, with a tested migration for existing installs.
 4. **Enterprise validation on real AKS** happens when the founder is ready to fund a test subscription.
 5. **The Marketplace waits for the trademark search,** and nothing else waits for it.
 
@@ -18,7 +18,7 @@ What a small team runs into today, and which item fixes it:
 |---|---|
 | About 20 pods and 18 GB of images, at least 16 GB of memory, even with no need for the agent builder, traces or dashboards | Essentials (R6), target 8 GB |
 | The VM install needs a public IP address, ports 80 and 443 open to the internet, a wildcard DNS record and an unpacked source archive | One-command install with an internal option (R5) |
-| `loom-admin`, `kubectl -n loom`, `loom-tls`, `LOOM_*` | No trace of `loom` (R7) |
+| `posterra-admin`, `kubectl -n posterra`, `posterra-tls`, `POSTERRA_*` | No trace of `posterra` (R7) |
 | Every governance choice left to the admin | Recommended setup (S1) |
 | Posterra Code takes six steps: request a key, wait, download, install, paste the address, paste the key | Open in VS Code and automatic approval (P1, P2) |
 | Upgrades and backups from a terminal | Care (0.9) |
@@ -89,11 +89,11 @@ Most self-hosted AI platforms hand the customer twenty components and a Helm cha
   - **Add-ons:** Studio (the agent builder), traces (Langfuse with ClickHouse and file storage) and dashboards (Prometheus, Grafana, Loki, Tempo). Each is turned on through the installer or a values setting, and from the console once the care service exists (0.9).
   - **Missing add-ons:** the console works without them. Pages that need one say what it adds and how to turn it on.
   - **Measured:** the install test measures Essentials and the full set.
-- **R7** **No trace of `loom`** (ADR-0025). Every identifier becomes Posterra:
+- **R7** **No trace of `posterra`** (ADR-0025). Every identifier becomes Posterra:
   - the chart, release and namespace;
-  - the Python package and `LOOM_*` settings;
+  - the Python package and `POSTERRA_*` settings;
   - the internal-token header;
-  - the Keycloak realm, groups and `loom-admin`;
+  - the Keycloak realm, groups and `posterra-admin`;
   - the local hostnames;
   - Secrets, ConfigMaps and labels;
   - database names and roles;
@@ -179,7 +179,7 @@ The complex end is supported only where there is evidence for it. Each item ends
 | **0.7.0** | Tag what is on `main` at `809dded` (R1). |
 | **0.7.1** | The open security fix held for this release, install-from-release in CI (R2), out-of-date Posterra Code text, published sizing (R4). |
 | **0.7.2** | An honest baseline: feature validation re-run on 0.7.1 and Beta labels updated to match; the install guide's sizing line and the My workspace guide brought up to date; the demo home page's overlapping owner and badge fixed. |
-| **0.8.0 · Easy start** | First, alone: **no trace of `loom`** (R7) with its migration, tested from 0.7.1 in CI (the first part of R3). Then **Essentials** with add-ons (R6); a **one-command install** that also works without public DNS (R5, first part); **recommended setup** (S1); **Open in VS Code** and **automatic approval** (P1, P2); the **emergency stop** (K1). |
+| **0.8.0 · Easy start** | First, alone: **no trace of `posterra`** (R7) with its migration, tested from 0.7.1 in CI (the first part of R3). Then **Essentials** with add-ons (R6); a **one-command install** that also works without public DNS (R5, first part); **recommended setup** (S1); **Open in VS Code** and **automatic approval** (P1, P2); the **emergency stop** (K1). |
 | **0.9.0 · Care** | Updates page and safe update with rollback (C1, C2), one-click add-ons from the console, proven backups (C3), daily checks (C4), component register, upstream watch and contract tests (M1 to M3), release manifest (M6), upgrade tests from the last two releases (R3), security fast path (M4, M5). |
 | **0.10.0 · Control and depth** | Automatic blocking rules in monitor and enforce (K2), the incident timeline and Posterra's own health targets (K3, first part), Simple / Advanced and help on every setting (S2 to S4), sending the executive report with its summary (E1, E2). |
 | **Alongside** | The enterprise track, X1 to X4, as the founder makes infrastructure available. |

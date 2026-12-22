@@ -1,0 +1,644 @@
+# Default values for Posterra.
+#
+# These defaults are the "personal" profile: everything on one machine, all
+# data services in the cluster, local sign-in, local models served by Ollama
+# on the host. Overlays:
+#   values-personal.yaml    explicit personal profile (same as defaults)
+#   values-dgx-spark.yaml   NVIDIA DGX Spark (arm64, 128 GB): bigger local models
+#   values-enterprise.yaml  AKS or any cluster: HA, external data, Entra ID, TLS
+#
+# Only standard Kubernetes APIs are used. Cloud services are optional swap-ins.
+
+global:
+  # Public hostnames are <service>.<baseDomain>. *.localtest.me resolves to
+  # 127.0.0.1 via public DNS, so no /etc/hosts edits are needed locally.
+  baseDomain: posterra.localtest.me
+  # Public port as seen by the browser. Leave empty for 80/443.
+  publicPort: ""
+  tls:
+    # Personal profile serves plain HTTP on the loopback-only *.localtest.me
+    # names. Turn on for any shared or enterprise install.
+    enabled: false
+    # Existing TLS secret (for example issued by cert-manager) used by every Ingress.
+    secretName: ""
+    # If your organisation's own certificate authority issued that certificate:
+    # a Secret in the namespace with the authority's certificate as ca.crt.
+    # The sign-in proxies and Langfuse call the sign-in address over HTTPS from
+    # inside the cluster, and trust this authority as well as the public ones.
+    caSecret: ""
+  imagePullSecrets: []
+  storageClass: ""   # empty = cluster default StorageClass
+
+ingress:
+  # k3d/k3s ship Traefik. On AKS use the application routing add-on
+  # ("webapprouting.kubernetes.azure.com") or any other controller.
+  className: traefik
+  annotations: {}
+
+# All generated credentials live in one Secret. They are created on first
+# install and kept on upgrade. For enterprise installs, point existingSecret at
+# a Secret managed by External Secrets Operator (same keys, see templates/secrets.yaml).
+secrets:
+  existingSecret: ""
+
+# Hostnames (prefix + baseDomain)
+hosts:
+  auth: auth       # Keycloak
+  studio: studio   # Langflow builder (behind oauth2-proxy)
+  gateway: gateway # LiteLLM gateway (admin UI behind oauth2-proxy, /v1 API by key)
+  traces: traces   # Langfuse (Keycloak SSO built in)
+  console: console # Posterra Admin Console (behind oauth2-proxy, platform admins)
+  connectors: connectors # Connector Hub MCP endpoint (Posterra access token required)
+  grafana: grafana # Grafana (observability; behind oauth2-proxy)
+
+# Look and feel, shared by Studio and the admin console. The tokens live in
+# deploy/helm/posterra/theme/posterra-theme.css (Indigo Thread). To rebrand without
+# editing the chart, create a ConfigMap with the same keys (posterra-theme.css,
+# studio.css, studio.js, posterra-mark.svg, posterra-mark-dark.svg) and name it here.
+theme:
+  productName: Posterra
+  studioName: Posterra Studio
+  consoleName: Posterra Admin
+  existingConfigMap: ""
+
+podSecurityContext:
+  seccompProfile:
+    type: RuntimeDefault
+
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: ["ALL"]
+
+# ---------------------------------------------------------------------------
+# Identity: Keycloak is the only identity broker. Apps trust Keycloak only.
+# ---------------------------------------------------------------------------
+keycloak:
+  enabled: true
+  image:
+    repository: docker.io/keycloak/keycloak
+    tag: "26.8.2"
+  replicas: 1
+  realm: posterra
+  # Local accounts created on first import. Passwords are generated and stored
+  # in the posterra-secrets Secret (keys posterra-admin-password, posterra-builder-password).
+  users:
+    admin:
+      # Optional Secret containing posterra-admin-password for the first realm import.
+      bootstrapPasswordSecret: ""
+      username: posterra-admin
+      email: admin@posterra.local
+      groups: [posterra-platform-admins]
+    builder:
+      username: builder
+      email: builder@posterra.local
+      groups: [posterra-builders]
+  # One sign-in for Keycloak's admin console: members of these groups open the
+  # Posterra realm's own admin console (auth host, /admin/<realm>/console/) with
+  # their Posterra sign-in, holding these realm-management roles: see and manage
+  # users and groups. Platform admins add people to these groups from the
+  # Posterra console, and Keycloak only lets Posterra hand out roles its own
+  # service account holds, so roles are limited to: manage-users, view-users,
+  # query-users, query-groups, view-realm, manage-identity-providers (the chart
+  # refuses others; realm-admin, the 0.4.0-0.7.1 default, is taken off on
+  # upgrade). kcadmin in the master realm stays the break-glass sign-in with
+  # full control (clients, realm settings). Roles are added on every upgrade;
+  # removing a group or an allowed role here does not revoke it.
+  adminConsole:
+    groups: [posterra-platform-admins]
+    roles: [view-realm, view-users, query-users, query-groups, manage-users]
+  # Microsoft Entra ID as an OIDC identity provider brokered by Keycloak.
+  # Disabled for the local POC. See docs/runbooks/entra-id.md.
+  entraId:
+    enabled: false
+    alias: entra
+    displayName: Microsoft Entra ID
+    tenantId: ""
+    clientId: ""
+    # Client secret is read from key entra-client-secret of the secrets Secret.
+    # Map Entra security group object IDs to Posterra groups.
+    groupMappings: []
+    #  - entraGroupId: 00000000-0000-0000-0000-000000000000
+    #    posterraGroup: posterra-builders
+  resources:
+    requests: { cpu: 250m, memory: 768Mi }
+    limits: { memory: 1536Mi }
+
+oauth2Proxy:
+  # Match the Platform API's deadline for invoking a published Studio flow.
+  studioUpstreamTimeout: 600s
+  # The console model test waits up to 180s for the gateway.
+  consoleUpstreamTimeout: 190s
+  # Override for gateways that serve long-running local model requests.
+  gatewayUpstreamTimeout: ""
+  image:
+    repository: quay.io/oauth2-proxy/oauth2-proxy
+    tag: v7.12.0
+  resources:
+    requests: { cpu: 20m, memory: 32Mi }
+    limits: { memory: 128Mi }
+
+# ---------------------------------------------------------------------------
+# Data services (in-cluster defaults; enterprise can swap in managed services)
+# ---------------------------------------------------------------------------
+postgres:
+  # Set enabled=false and fill external.* to use a managed PostgreSQL
+  # (for example Azure Database for PostgreSQL Flexible Server). The
+  # databases/users below must exist there, with the vector extension allowed.
+  enabled: true
+  image:
+    repository: docker.io/pgvector/pgvector
+    tag: 0.8.7-pg17
+  persistence:
+    size: 20Gi
+  external:
+    host: ""
+    port: 5432
+    sslmode: require
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 2Gi }
+
+valkey:
+  # Redis-compatible (BSD licensed). Used by Langfuse queues and LiteLLM.
+  enabled: true
+  image:
+    repository: docker.io/valkey/valkey
+    tag: 9.0.8
+  persistence:
+    size: 2Gi
+  external:
+    host: ""
+    port: 6379
+    tls: false
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 512Mi }
+
+# ---------------------------------------------------------------------------
+# AI gateway: LiteLLM, open source features only (no enterprise license key)
+# ---------------------------------------------------------------------------
+litellm:
+  enabled: true
+  image:
+    repository: docker.io/litellm/litellm
+    tag: v1.111.1
+  replicas: 1
+  # Keycloak groups allowed into the gateway admin UI.
+  adminGroups: [posterra-platform-admins]
+  # Retries and timeouts applied by the router.
+  router:
+    numRetries: 1
+    timeout: 300
+  resources:
+    requests: { cpu: 200m, memory: 512Mi }
+    limits: { memory: 2Gi }
+
+# ---------------------------------------------------------------------------
+# Local models. Agents only ever see the aliases below.
+# ---------------------------------------------------------------------------
+models:
+  # RuntimeClass for GPU pods. Leave empty when the NVIDIA runtime is the
+  # node's default (k3s-gpu.sh sets that up); "nvidia" otherwise.
+  gpuRuntimeClassName: ""
+  ollama:
+    # host:     Ollama runs on the machine itself (recommended: it gets the GPU).
+    # cluster:  Ollama runs as a pod (CPU, or GPU when the cluster has the
+    #           NVIDIA device plugin; set cluster.gpu=true).
+    # disabled: not used.
+    mode: host
+    # Address of the host from inside k3d. Docker Desktop: http://host.docker.internal:11434
+    hostUrl: http://host.k3d.internal:11434
+    cluster:
+      image:
+        repository: docker.io/ollama/ollama
+        tag: 0.40.19
+      gpu: false
+      # Models pulled when the pod starts.
+      pull: []
+      persistence:
+        size: 50Gi
+      resources:
+        requests: { cpu: 500m, memory: 2Gi }
+        limits: { memory: 16Gi }
+  vllm:
+    # host:     an OpenAI-compatible vLLM server already running on the host
+    #           (for example NVIDIA's vLLM container on a DGX Spark).
+    # cluster:  vLLM as a pod on a GPU node (enterprise, AKS GPU pool).
+    # disabled: not used.
+    mode: disabled
+    hostUrl: http://host.k3d.internal:8000/v1
+    cluster:
+      image:
+        repository: docker.io/vllm/vllm-openai
+        tag: v0.11.0
+      model: Qwen/Qwen2.5-7B-Instruct
+      extraArgs: ["--enable-auto-tool-choice", "--tool-call-parser", "hermes"]
+      gpus: 1
+      nodeSelector: {}
+      tolerations: []
+      persistence:
+        size: 100Gi
+      resources:
+        requests: { cpu: "2", memory: 16Gi }
+        limits: { memory: 64Gi }
+
+  # Model aliases served by the gateway. Each alias maps to one deployment.
+  #   provider: ollama | vllm
+  #   type:     chat | embedding
+  # Aliases whose provider is disabled are left out of the gateway config.
+  # Starter models are a default for a 16-32 GB laptop; see values-dgx-spark.yaml.
+  aliases:
+    - name: agent-default
+      provider: ollama
+      type: chat
+      model: qwen2.5:7b
+    - name: agent-fast
+      provider: ollama
+      type: chat
+      model: llama3.2:3b
+    - name: embed-default
+      provider: ollama
+      type: embedding
+      model: nomic-embed-text
+  # Fallback chains: when an alias fails, try the next ones in order.
+  fallbacks:
+    - alias: agent-default
+      to: [agent-fast]
+
+# ---------------------------------------------------------------------------
+# Builder: Langflow (pinned; the themed fork replaces this image in Phase 1)
+# ---------------------------------------------------------------------------
+langflow:
+  enabled: true
+  image:
+    repository: docker.io/langflowai/langflow
+    tag: "1.13.4"
+  replicas: 1
+  # Break-glass and automation account. People sign in with Keycloak.
+  superuser: admin
+  # Single sign-in: Studio trusts the Keycloak session from oauth2-proxy and
+  # creates each person's Langflow account on first visit (no second login).
+  sso:
+    enabled: true
+  # Posterra starter templates (deploy/helm/posterra/flows), shown when a builder
+  # creates a new agent. Built for this Langflow version by scripts/build_templates.py.
+  starterFlows: true
+  # Where this Langflow image keeps its starter templates (templates are added there).
+  starterProjectsPath: /app/.venv/lib/python3.14/site-packages/langflow/initial_setup/starter_projects
+  # Keycloak groups allowed into the builder.
+  allowedGroups: [posterra-builders, posterra-workspace-owners, posterra-reviewers, posterra-platform-admins]
+  persistence:
+    size: 5Gi
+  resources:
+    requests: { cpu: 250m, memory: 1Gi }
+    limits: { memory: 4Gi }
+
+# ---------------------------------------------------------------------------
+# Platform API and Posterra Admin Console (console.<baseDomain>, platform admins only)
+# ---------------------------------------------------------------------------
+# Only the gateway (plus the Platform API and the metrics pipeline) can call
+# the in-cluster model servers, so no app or agent can skip Posterra's
+# policies, budgets and prompt record. Needs a CNI that enforces
+# NetworkPolicy. Add other allowed callers as NetworkPolicy `from` entries.
+networkPolicy:
+  enabled: true
+  extraModelClients: []
+  #  - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: batch-jobs}}
+  # Studio (Langflow) pods may only reach Posterra's own services, DNS and
+  # the database. Flows read text written by others, so a flow steered by it
+  # can't reach other services in the cluster, the cloud metadata address or
+  # outside sites. Connect SaaS systems through the Connector Hub instead.
+  studio:
+    enabled: true
+    # true: Studio may also open public web sites (ports 80 and 443, IPv4).
+    # Needed only if you approve a component that fetches web pages.
+    internet: false
+    # With an external PostgreSQL (postgres.enabled=false), Studio may reach
+    # any address on the database port; set the server's address range here
+    # (for example 10.20.0.4/32) to allow only that.
+    databaseCidr: ""
+    # More NetworkPolicy egress rules, for example an internal API:
+    extraEgress: []
+    #  - to: [{ipBlock: {cidr: 10.30.0.0/24}}]
+    #    ports: [{protocol: TCP, port: 443}]
+
+platform:
+  enabled: true
+  # Published for every release (amd64 and arm64, signed) by
+  # .github/workflows/release.yml. deploy/local/bootstrap.sh builds it from
+  # the checkout instead and loads it into the cluster under the same name.
+  image:
+    repository: ghcr.io/capacityspclst/posterra/platform-api
+    tag: "0.7.2"
+    pullPolicy: IfNotPresent
+    # Set by bootstrap.sh to the ID of the image it just built. A rebuild keeps
+    # the tag, so this pod annotation is what makes helm roll the pods onto it.
+    buildId: ""
+  # Keycloak groups allowed into the console.
+  adminGroups: [posterra-platform-admins]
+  # Offer "deploy a model on vLLM in this cluster" in the console. Needs a GPU
+  # node with the NVIDIA device plugin (values-dgx-spark.yaml turns it on).
+  managedVllm: false
+  modelCacheSize: 100Gi
+  # Read nodes and node metrics for the Health page (a small read-only ClusterRole).
+  nodeAccess: true
+  # Health page service actions: platform admins can restart a service (a
+  # rolling restart of its Deployment or StatefulSet). Every restart, and every
+  # refused one, is in the audit log. List components (app.kubernetes.io/component,
+  # e.g. postgres) under `protected` to keep them out of reach of the console.
+  serviceActions:
+    enabled: true
+    protected: []
+  # Defaults for a newly published agent's gateway key. 0 = no limit.
+  # Budgets are in US dollars per budgetDuration. Local models are priced at a
+  # set rate per million tokens (default $1, changed on the console's Gateway
+  # page); cloud models use the gateway's real price list.
+  agentDefaults:
+    models: [agent-default, agent-fast, agent-reasoning, embed-default]
+    budgetUsd: 0
+    # Deprecated: token budget at the old nominal $1 per million tokens.
+    tokenBudget: 0
+    budgetDuration: 30d
+    tpm: 0
+    rpm: 0
+  # Groups that can open the console's My workspace (their agents, their use,
+  # limits and keys, requesting a key for their coding tools, and Skills). Every
+  # other console page stays admin-only.
+  selfServiceGroups: [posterra-builders]
+  # Coding-tools keys (docs/coding-tools.md). Developers request a key in My
+  # workspace (Access & requests); only a platform admin approves it, on
+  # Approvals, and can change its models and budget later (Gateway, Keys)
+  # without a new key. These are what a request offers
+  # and what approving starts from: the aliases (those that exist), a budget in
+  # US dollars per budgetDuration (0 = none), the key's lifetime in days, and
+  # the days the developer has to collect an approved key.
+  codingTools:
+    models: [agent-default, agent-fast, agent-reasoning, agent-frontier, embed-default]
+    budgetUsd: 0
+    budgetDuration: 30d
+    days: 90
+    collectDays: 7
+    # ITSM hand-off: a ServiceNow connection (id or name). With catalogItem
+    # (the sys_id of a catalog item such as "Posterra AI key") each request
+    # orders it, and Posterra waits for that item's approval in ServiceNow
+    # before an admin can approve (waitForApproval). Without one, each request
+    # opens an incident. Empty = requests stay in Posterra. Starting values:
+    # admins change them on the Keys page.
+    itsm:
+      connection: ""
+      catalogItem: ""
+      waitForApproval: true
+  # Approval before publishing: when required, a builder's first Publish sends
+  # the agent to a reviewer instead, and it gets its key once approved.
+  # Platform admins publish without review. Members of `group` (realm role
+  # `role`) can open the console's Approvals page and nothing else. `required`
+  # is the starting point: admins turn it on or off on the Approvals page.
+  approvals:
+    required: false
+    role: posterra-reviewer
+    group: posterra-reviewers
+  # Approved Studio catalog. Empty = the built-in default (no raw model
+  # providers, no code execution, no file system access). Admins change it on
+  # the console's Studio page; this only sets the starting point. Example:
+  #   studioCatalog: {components: [ChatInput, ChatOutput, Agent], templates: [ask_your_documents]}
+  studioCatalog: {}
+  # Legal discovery: search, review, hold and export every prompt and response
+  # that went through the gateway. The gateway copies each call into the
+  # Platform API's own PostgreSQL database (append-only, hash-chained); Langfuse
+  # is not the record. Only members of `group` (realm role `role`) can use it.
+  # Platform admins do NOT get it automatically: add named people to the group.
+  discovery:
+    enabled: true
+    role: posterra-compliance
+    group: posterra-compliance-officers
+    # Days a record's content is kept. 0 = forever. Records under an active
+    # legal hold are never purged; purged records keep their hashes.
+    retentionDays: 365
+    retentionIntervalHours: 6
+    # Topic search embeds records with this gateway alias. embeddingDims must
+    # match the model (bge-m3 and Qwen3-Embedding-0.6B: 1024).
+    embeddingAlias: embed-default
+    embeddingDims: 1024
+    # Record embedding calls too (document chunks being indexed). Off: high
+    # volume, little discovery value.
+    recordEmbeddingCalls: false
+    exportMaxRecords: 5000
+  # Policies (Rego) checked by the gateway before every chat call and by the
+  # Connector Hub before every action: block, redact or just log.
+  # Written and replayed on the console's Policies page
+  # (docs/policies.md). They run on an Open Policy Agent sidecar.
+  policy:
+    enabled: true
+    # If the Platform API doesn't answer within timeoutSeconds, let the model
+    # call or connector action through (true) or refuse it (false). Refusing
+    # is safer and stops all model calls and connector actions while the
+    # Platform API is down.
+    failOpen: true
+    timeoutSeconds: 3
+    opa:
+      image:
+        repository: openpolicyagent/opa
+        tag: "1.4.2-static"
+        pullPolicy: IfNotPresent
+      resources:
+        requests: { cpu: 10m, memory: 32Mi }
+        limits: { memory: 256Mi }
+  resources:
+    requests: { cpu: 50m, memory: 192Mi }
+    limits: { memory: 512Mi }
+
+# ---------------------------------------------------------------------------
+# Connector Hub: governed connections to business systems (Entra ID,
+# ServiceNow, Workday, Salesforce, REST APIs, MCP servers). Admins set them up
+# on the console's Connections page. See docs/connectors/.
+# ---------------------------------------------------------------------------
+connectors:
+  enabled: true
+  replicas: 1
+  # Secret with values that connections reference as ${secret:<key>} (for
+  # example a ServiceNow password synced from Key Vault). Mounted read-only.
+  existingSecret: ""
+  resources:
+    requests: { cpu: 20m, memory: 96Mi }
+    limits: { memory: 256Mi }
+  # Stand-ins for Entra ID / Graph, ServiceNow, Workday and Salesforce, for
+  # demos before real tenants exist. With seedConnections, the console starts
+  # with one connection to each (first install only).
+  mockSaas:
+    enabled: false
+    seedConnections: true
+
+# ---------------------------------------------------------------------------
+# Tracing: Langfuse v3 (web + worker, ClickHouse, Valkey, S3-compatible storage)
+# ---------------------------------------------------------------------------
+langfuse:
+  enabled: true
+  image:
+    repository: docker.io/langfuse/langfuse
+    tag: "3.227.1"
+  workerImage:
+    repository: docker.io/langfuse/langfuse-worker
+    tag: "3.227.1"
+  # Initial organization and project, created headlessly on first start.
+  org: { id: posterra, name: Posterra }
+  project: { id: posterra-agents, name: Posterra agents }
+  # Break-glass local Langfuse admin (password in posterra-secrets). Everyone else
+  # signs in with Keycloak and joins the org with this role.
+  initUserEmail: admin@posterra.local
+  defaultRole: VIEWER
+  resources:
+    requests: { cpu: 100m, memory: 512Mi }
+    limits: { memory: 2Gi }
+  worker:
+    resources:
+      requests: { cpu: 100m, memory: 512Mi }
+      limits: { memory: 2Gi }
+  clickhouse:
+    image:
+      repository: docker.io/clickhouse/clickhouse-server
+      tag: "25.8"
+    persistence:
+      size: 20Gi
+    resources:
+      requests: { cpu: 200m, memory: 1Gi }
+      limits: { memory: 4Gi }
+  # S3-compatible storage for event uploads. In-cluster SeaweedFS (Apache-2.0)
+  # by default; set enabled=false and fill external.* for Azure Blob (via an
+  # S3 gateway), S3 or GCS.
+  s3:
+    enabled: true
+    bucket: langfuse
+    region: us-east-1
+    image:
+      repository: docker.io/chrislusf/seaweedfs
+      tag: "4.55"
+    persistence:
+      size: 20Gi
+    external:
+      endpoint: ""
+      forcePathStyle: true
+    resources:
+      requests: { cpu: 50m, memory: 128Mi }
+      limits: { memory: 1Gi }
+
+# ---------------------------------------------------------------------------
+# Observability (docs/observability.md): OpenTelemetry end to end.
+# Every Posterra service sends traces, metrics and logs over OTLP to one
+# OpenTelemetry Collector. The collector strips prompt content and PII, then
+# sends the data to the built-in Grafana stack (by tier) and to the AIOps
+# destinations admins add on the console's Observability page (Azure Monitor,
+# Splunk, Datadog, Dynatrace, Grafana Cloud, any OTLP backend; ServiceNow,
+# PagerDuty and Teams for alerts). Prompts and responses only ever go to
+# Langfuse, inside the cluster.
+# ---------------------------------------------------------------------------
+observability:
+  enabled: true
+  # minimal:  collector, Prometheus, Alertmanager, Grafana (~1.3 GB of limits)
+  #           metrics, SLOs and alerts in Grafana; traces stay in Langfuse
+  # standard: + Loki (logs) and Tempo (traces)            (~2.6 GB of limits)
+  # off:      collector only, sending to AIOps destinations (~0.4 GB)
+  tier: minimal
+  # deployment.environment.name on every signal (for example dev, test, prod)
+  environment: personal
+  # Destinations created once on first start (admins manage them on the
+  # console afterwards). Same shape as POST /api/observability/destinations.
+  # Secret settings can be ${env:NAME}, resolved in the collector from
+  # collector.extraEnvFrom (for example a Secret synced from Key Vault):
+  #   - id: splunk-soc
+  #     name: Splunk (SOC)
+  #     type: splunk-hec
+  #     signals: [traces, metrics, logs]
+  #     settings: {endpoint: "https://splunk.example.com:8088/services/collector", token: "${env:SPLUNK_HEC_TOKEN}"}
+  destinations: []
+  # Also send traces through the collector to Langfuse's OTLP endpoint, with
+  # content (Langfuse is inside the cluster). Off: Langfuse keeps receiving
+  # LLM traces from the gateway's own Langfuse callback, as before.
+  langfuseOtlp: false
+  collector:
+    image:
+      repository: docker.io/otel/opentelemetry-collector-contrib
+      tag: "0.165.0"
+    replicas: 1
+    # Keep unsent data across collector restarts (emptyDir; a PVC needs one replica)
+    persistentQueue: true
+    # envFrom entries for ${env:...} references in destinations
+    extraEnvFrom: []
+    resources:
+      requests: { cpu: 50m, memory: 128Mi }
+      limits: { memory: 384Mi }
+  prometheus:
+    image:
+      repository: docker.io/prom/prometheus
+      tag: v3.15.1
+    retention: 7d
+    persistence:
+      size: 10Gi
+    resources:
+      requests: { cpu: 50m, memory: 192Mi }
+      limits: { memory: 768Mi }
+  alertmanager:
+    image:
+      repository: docker.io/prom/alertmanager
+      tag: v0.34.2
+    resources:
+      requests: { cpu: 10m, memory: 32Mi }
+      limits: { memory: 96Mi }
+  grafana:
+    image:
+      repository: docker.io/grafana/grafana
+      tag: 13.0.13
+    # Keycloak groups allowed in (through the sign-in proxy). Platform admins
+    # are Grafana admins; everyone else allowed in is a viewer.
+    allowedGroups: [posterra-platform-admins]
+    resources:
+      requests: { cpu: 20m, memory: 64Mi }
+      limits: { memory: 256Mi }
+  loki:
+    image:
+      repository: docker.io/grafana/loki
+      tag: 3.7.10
+    retention: 168h
+    persistence:
+      size: 10Gi
+    resources:
+      requests: { cpu: 50m, memory: 128Mi }
+      limits: { memory: 512Mi }
+  tempo:
+    image:
+      repository: docker.io/grafana/tempo
+      tag: 2.10.10
+    retention: 72h
+    persistence:
+      size: 10Gi
+    resources:
+      requests: { cpu: 50m, memory: 128Mi }
+      limits: { memory: 640Mi }
+  # Alert rules shipped with the chart (rules/posterra-alerts.yaml). Thresholds:
+  alerts:
+    enabled: true
+    # SLO targets (fraction of good events over 28 days)
+    gatewayAvailability: 0.999
+    agentAvailability: 0.995
+    # p95 model call latency (ms) per alias before a warning
+    gatewayLatencyMs: 30000
+    # Share of failed runs per agent, and failed calls per connection
+    agentErrorRatio: 0.10
+    connectorErrorRatio: 0.20
+    # Share of a key's budget spent before a warning
+    budgetWarnRatio: 0.80
+
+# Image used by setup Jobs and helm test hooks.
+tools:
+  curlImage:
+    repository: docker.io/curlimages/curl
+    tag: "8.17.0"
+  awsCliImage:
+    repository: docker.io/amazon/aws-cli
+    tag: "2.42.6"
+
+# helm test settings
+smokeTest:
+  chatCompletion: true
+  # Alias used for the end-to-end completion check.
+  model: agent-fast

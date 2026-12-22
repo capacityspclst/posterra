@@ -25,7 +25,7 @@ def test_approval_workflows():
     key_requests = "/api/key-requests"
     coding = "/api/my-ai/coding-tools"
     flow_template = (
-        Path(__file__).resolve().parents[2] / "deploy/helm/loom/flows/email-triage.json"
+        Path(__file__).resolve().parents[2] / "deploy/helm/posterra/flows/email-triage.json"
     )
 
     with sync_playwright() as playwright, ExitStack() as cleanup:
@@ -43,7 +43,7 @@ def test_approval_workflows():
 
         administrator = sign_in(
             "/approvals",
-            os.environ.get("POSTERRA_TEST_USER", "loom-admin"),
+            os.environ.get("POSTERRA_TEST_USER", "posterra-admin"),
             os.environ["POSTERRA_TEST_PASSWORD"],
         )
         expect(
@@ -98,8 +98,8 @@ def test_approval_workflows():
             ).to_be_visible()
             return username, page
 
-        owner_name, owner = create_actor("builder", ["loom-builders", "loom-reviewers"])
-        reviewer_name, reviewer = create_actor("reviewer", ["loom-reviewers"])
+        owner_name, owner = create_actor("builder", ["posterra-builders", "posterra-reviewers"])
+        reviewer_name, reviewer = create_actor("reviewer", ["posterra-reviewers"])
         change_gate = "/api/agents/approval"
         checked(reviewer.request.put(change_gate, data={"required": True}), 403)
         expect(

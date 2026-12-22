@@ -619,7 +619,7 @@ export default function App() {
   }, [page]);
 
   const tools = me?.tools ?? [];
-  const brandMark = <img src={dark ? "/theme/loom-mark-dark.svg" : "/theme/loom-mark.svg"} alt="" />;
+  const brandMark = <img src={dark ? "/theme/posterra-mark-dark.svg" : "/theme/posterra-mark.svg"} alt="" />;
   const switcher = me && staff && <ViewSwitch me={me} view={view} count={waiting} onChange={switchView} />;
 
   const workspace = me && (!staff || view === "workspace") && (

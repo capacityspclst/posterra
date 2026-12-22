@@ -2,7 +2,7 @@
 publishing, and the gateway's pre-call check.
 
 The API tests run on the in-process evaluator (rego-cpp), and also on a real
-OPA server when LOOM_TEST_OPA_URL points at one (CI starts one)."""
+OPA server when POSTERRA_TEST_OPA_URL points at one (CI starts one)."""
 
 import importlib.util
 import json
@@ -14,37 +14,37 @@ import httpx
 import jwt
 import pytest
 
-from loom_platform import config, db
-from loom_platform.policy import detect, engine, service
+from posterra_platform import config, db
+from posterra_platform.policy import detect, engine, service
 
 ADMIN = {
     "Authorization": "Bearer "
-    + jwt.encode({"sub": "u1", "preferred_username": "admin", "realm_access": {"roles": ["loom-platform-admin"]}}, "x")
+    + jwt.encode({"sub": "u1", "preferred_username": "admin", "realm_access": {"roles": ["posterra-platform-admin"]}}, "x")
 }
 BUILDER = {
     "Authorization": "Bearer "
-    + jwt.encode({"sub": "u2", "preferred_username": "bo", "realm_access": {"roles": ["loom-builder"]}}, "x")
+    + jwt.encode({"sub": "u2", "preferred_username": "bo", "realm_access": {"roles": ["posterra-builder"]}}, "x")
 }
-INTERNAL = {"X-Loom-Internal-Token": "internal-secret"}
+INTERNAL = {"X-Posterra-Internal-Token": "internal-secret"}
 AWS = "AKIAIOSFODNN7EXAMPLE"
-ENGINES = ["rego-cpp"] + (["opa"] if os.environ.get("LOOM_TEST_OPA_URL") else [])
+ENGINES = ["rego-cpp"] + (["opa"] if os.environ.get("POSTERRA_TEST_OPA_URL") else [])
 
 
 @pytest.fixture(params=ENGINES)
 async def api(request, tmp_path):
-    os.environ.update(LOOM_AUTH_INSECURE_DEV="true", LOOM_ENCRYPTION_KEY="k", LOOM_INTERNAL_TOKEN="internal-secret")
+    os.environ.update(POSTERRA_AUTH_INSECURE_DEV="true", POSTERRA_ENCRYPTION_KEY="k", POSTERRA_INTERNAL_TOKEN="internal-secret")
     config.get_settings.cache_clear()
     db.init_engine(f"sqlite+aiosqlite:///{tmp_path}/p.db")
     await db.create_schema()
-    e = engine.Opa(os.environ["LOOM_TEST_OPA_URL"]) if request.param == "opa" else engine.RegoCpp()
+    e = engine.Opa(os.environ["POSTERRA_TEST_OPA_URL"]) if request.param == "opa" else engine.RegoCpp()
     service.set_engine(e)
-    from loom_platform.main import create_app
+    from posterra_platform.main import create_app
 
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app()), base_url="http://loom") as client:
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app()), base_url="http://posterra") as client:
         yield client
     await e.close()
     service.set_engine(None)
-    os.environ.pop("LOOM_INTERNAL_TOKEN", None)
+    os.environ.pop("POSTERRA_INTERNAL_TOKEN", None)
     config.get_settings.cache_clear()
 
 
@@ -251,7 +251,7 @@ async def test_validation_and_access(api):
         headers=ADMIN,
     )
     assert r.status_code == 200
-    assert engine.module(p["id"], r.json()["draft"]).startswith("package loom.policies.jailbreaks\n")
+    assert engine.module(p["id"], r.json()["draft"]).startswith("package posterra.policies.jailbreaks\n")
     assert (await api.delete(f"/api/policies/{p['id']}", headers=ADMIN)).status_code == 200
     assert (await api.get("/api/policies", headers=ADMIN)).json()["policies"] == []
 
@@ -259,7 +259,7 @@ async def test_validation_and_access(api):
 # ------------------------------------------------------------------ OPA protocol
 async def test_opa_client_protocol():
     """How Posterra drives an OPA server: push modules, prune old ones, reload after a restart."""
-    state: dict[str, str] = {"loom/policies/gone": "package loom.policies.gone", "other/thing": "package other"}
+    state: dict[str, str] = {"posterra/policies/gone": "package posterra.policies.gone", "other/thing": "package other"}
     calls = []
 
     def handler(req: httpx.Request) -> httpx.Response:
@@ -283,27 +283,27 @@ async def test_opa_client_protocol():
                 return httpx.Response(200, json={})
             state.pop(pid, None)
             return httpx.Response(200, json={})
-        if path == "/v1/data/loom/main/result":
-            if "loom/main" not in state:
+        if path == "/v1/data/posterra/main/result":
+            if "posterra/main" not in state:
                 return httpx.Response(200, json={})  # undefined: nothing loaded
             return httpx.Response(200, json={"result": {"p1": {"deny": ["no"], "redact": []}}})
-        if path.startswith("/v1/data/loom/replay/"):
+        if path.startswith("/v1/data/posterra/replay/"):
             recs = json.loads(req.content)["input"]["records"]
             return httpx.Response(200, json={"result": [{"deny": [], "redact": ["EMAIL_ADDRESS"]} for _ in recs]})
         return httpx.Response(404)
 
     opa = engine.Opa("http://opa:8181", transport=httpx.MockTransport(handler))
     await opa.load({"p1": 'deny contains "no" if true'})
-    assert "loom/policies/gone" not in state and "other/thing" in state  # only Posterra's own are pruned
-    assert state["loom/policies/p1"].startswith("package loom.policies.p1\n\nimport rego.v1\n")
+    assert "posterra/policies/gone" not in state and "other/thing" in state  # only Posterra's own are pruned
+    assert state["posterra/policies/p1"].startswith("package posterra.policies.p1\n\nimport rego.v1\n")
     assert await opa.check("p1", "deny contains msg if { input.a == }") == "line 5: unexpected } token"
-    assert not any(k.startswith("loom/check/") for k in state)
+    assert not any(k.startswith("posterra/check/") for k in state)
     assert (await opa.evaluate({}))["p1"]["deny"] == ["no"]
 
     res = await opa.try_draft("p1", 'redact contains "EMAIL_ADDRESS" if true', [{}] * 1200)
     assert len(res) == 1200 and res[0]["redact"] == ["EMAIL_ADDRESS"]
-    assert sum(1 for m, p in calls if p.startswith("/v1/data/loom/replay/")) == 3  # batches of 500
-    assert not any(k.startswith(("loom/drafts/", "loom/replay/")) for k in state)
+    assert sum(1 for m, p in calls if p.startswith("/v1/data/posterra/replay/")) == 3  # batches of 500
+    assert not any(k.startswith(("posterra/drafts/", "posterra/replay/")) for k in state)
 
     state.clear()  # OPA restarted
     with pytest.raises(engine.NotLoaded):
@@ -313,8 +313,8 @@ async def test_opa_client_protocol():
 
 # ------------------------------------------------------------------ gateway hook
 def _hook():
-    path = Path(__file__).parents[2] / "deploy/helm/loom/litellm/loom_policy.py"
-    spec = importlib.util.spec_from_file_location("loom_policy", path)
+    path = Path(__file__).parents[2] / "deploy/helm/posterra/litellm/posterra_policy.py"
+    spec = importlib.util.spec_from_file_location("posterra_policy", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -371,7 +371,7 @@ async def test_gateway_hook_handles_policy_service_failure(monkeypatch, fail_ope
 
     data = {"model": "agent-default", "messages": msgs("synthetic prompt")}
     async with httpx.AsyncClient(transport=httpx.MockTransport(fail)) as client:
-        callback = hook.LoomPolicy()
+        callback = hook.PosterraPolicy()
         callback.client = client
         if fail_open:
             result = await callback.async_pre_call_hook({}, None, data, "acompletion")
@@ -380,4 +380,4 @@ async def test_gateway_hook_handles_policy_service_failure(monkeypatch, fail_ope
             with pytest.raises(hook.HTTPException) as exc:
                 await callback.async_pre_call_hook({}, None, data, "acompletion")
             assert exc.value.status_code == 503
-            assert exc.value.detail["type"] == "loom_policy"
+            assert exc.value.detail["type"] == "posterra_policy"

@@ -22,11 +22,11 @@ Write the line for an admin, not a developer: what they can now do, and where. E
 1. **Pick the version.** Below 1.0: a new minor (0.4.0) for features or anything that needs an upgrade step, a patch (0.3.1) for fixes only.
 2. **Rename the section.** Turn `## Unreleased` into `## 0.4.0 - YYYY-MM-DD · Short title`, add a one or two sentence summary under it, and start a new empty `## Unreleased` above.
 3. **Bump the version everywhere** to the same number:
-   - `platform-api/loom_platform/__init__.py` (`__version__`)
+   - `platform-api/posterra_platform/__init__.py` (`__version__`)
    - `platform-api/pyproject.toml`
    - `portal/package.json` and `portal/package-lock.json` (`npm version 0.4.0 --no-git-tag-version` in `portal/`)
-   - `deploy/helm/loom/Chart.yaml` (`version` and `appVersion`)
-   - `deploy/helm/loom/values.yaml` (`platform.image.tag`)
+   - `deploy/helm/posterra/Chart.yaml` (`version` and `appVersion`)
+   - `deploy/helm/posterra/values.yaml` (`platform.image.tag`)
    - the example in `platform-api/Dockerfile`
 
    `platform-api/tests/test_releases.py` fails in CI if any of these differ from the newest release in the changelog, or if the changelog is out of order.
@@ -43,13 +43,13 @@ Write the line for an admin, not a developer: what they can now do, and where. E
 6. **Check the publish.** The tag starts the **release** workflow (`.github/workflows/release.yml`). It checks that the tagged commit is in main and that the tag matches the chart version, then publishes:
 
    - the image `ghcr.io/capacityspclst/posterra/platform-api:<version>` for amd64 and arm64, with an SBOM and build provenance, signed with Sigstore;
-   - the chart `oci://ghcr.io/capacityspclst/posterra/charts/loom`, also signed, and attached to the GitHub release.
+   - the chart `oci://ghcr.io/capacityspclst/posterra/charts/posterra`, also signed, and attached to the GitHub release.
 
-   If the GitHub release didn't exist yet when the workflow ran, attach `loom-<version>.tgz` from the run's summary by hand, or re-run the workflow.
+   If the GitHub release didn't exist yet when the workflow ran, attach `posterra-<version>.tgz` from the run's summary by hand, or re-run the workflow.
 
    The first time, open the two packages under the repository's **Packages** and check that their visibility is **Public**, so customers can pull them without signing in.
 
-7. **Check that it installs.** When the release workflow succeeds, the **install test** workflow (`.github/workflows/install-test.yml`) installs the tag on a fresh Linux VM: k3s, then `deploy/install.sh` from the release's source archive with the published image, the installer's service checks, a sign-in as `loom-admin` that checks the console runs this version, and the measured size of the install in the run's summary. **Don't announce a release, or update the website or the public demo, until it passes.** To run it again: **Actions → install test → Run workflow** with the tag. Without a tag, it rehearses with the branch's installer and an image built in the run; pull requests that change the installer run that rehearsal too.
+7. **Check that it installs.** When the release workflow succeeds, the **install test** workflow (`.github/workflows/install-test.yml`) installs the tag on a fresh Linux VM: k3s, then `deploy/install.sh` from the release's source archive with the published image, the installer's service checks, a sign-in as `posterra-admin` that checks the console runs this version, and the measured size of the install in the run's summary. **Don't announce a release, or update the website or the public demo, until it passes.** To run it again: **Actions → install test → Run workflow** with the tag. Without a tag, it rehearses with the branch's installer and an image built in the run; pull requests that change the installer run that rehearsal too.
 
    To rehearse the multi-architecture build and Helm packaging, use **Actions → release preview → Run workflow** from the candidate branch. The preview uses a read-only token and has no package publishing or signing grant. The API image syncs runtime dependencies from the checked-in Python lockfile.
 

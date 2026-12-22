@@ -16,7 +16,7 @@ npm ci
 npm run build:demo     # writes portal/dist-demo/
 ```
 
-`build:demo` builds the console with `VITE_DEMO_ONLY=1` (`portal/.env.demo`), copies the theme from `deploy/helm/loom/theme/`, and adds a `_headers` file for Cloudflare Pages (security headers, long caching for hashed assets). The release notes on its Releases page come from `CHANGELOG.md` at build time. A normal `npm run build` contains none of this.
+`build:demo` builds the console with `VITE_DEMO_ONLY=1` (`portal/.env.demo`), copies the theme from `deploy/helm/posterra/theme/`, and adds a `_headers` file for Cloudflare Pages (security headers, long caching for hashed assets). The release notes on its Releases page come from `CHANGELOG.md` at build time. A normal `npm run build` contains none of this.
 
 CI builds it on every pull request, so it can't silently break.
 

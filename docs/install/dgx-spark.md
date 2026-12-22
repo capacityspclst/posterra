@@ -19,7 +19,7 @@ Both start the same way.
    sudo snap install helm --classic
    ```
 
-3. **Decide how people will reach Posterra.** On the Spark itself, the default `loom.localtest.me` URLs work. To use Posterra from other machines, use the Spark's IP address with [sslip.io](https://sslip.io), a public DNS name that maps `100-64-0-10.sslip.io` to `100.64.0.10`. A Tailscale address keeps Posterra off your office network. Find it with `tailscale ip -4` (or `ip -br addr` for the LAN address).
+3. **Decide how people will reach Posterra.** On the Spark itself, the default `posterra.localtest.me` URLs work. To use Posterra from other machines, use the Spark's IP address with [sslip.io](https://sslip.io), a public DNS name that maps `100-64-0-10.sslip.io` to `100.64.0.10`. A Tailscale address keeps Posterra off your office network. Find it with `tailscale ip -4` (or `ip -br addr` for the LAN address).
 
    In the commands below, replace `100.64.0.10` and `100-64-0-10` with your address.
 
@@ -36,7 +36,7 @@ Both start the same way.
 Check that the GPU is free: `nvidia-smi` should list no large processes.
 
 ```bash
-LOOM_BASE_DOMAIN=100-64-0-10.sslip.io ./deploy/local/bootstrap.sh
+POSTERRA_BASE_DOMAIN=100-64-0-10.sslip.io ./deploy/local/bootstrap.sh
 ```
 
 The script detects the Spark and picks `dgx-spark`. It then:
@@ -46,8 +46,8 @@ The script detects the Spark and picks `dgx-spark`. It then:
 3. Installs Posterra. The first install downloads about 80 GB of models, so allow **one to two hours**. Follow progress in a second terminal:
 
    ```bash
-   export KUBECONFIG=~/.kube/loom-k3s.yaml
-   kubectl -n loom logs -f deploy/loom-vllm
+   export KUBECONFIG=~/.kube/posterra-k3s.yaml
+   kubectl -n posterra logs -f deploy/posterra-vllm
    ```
 
 The models it serves:
@@ -59,7 +59,7 @@ The models it serves:
 | `agent-fast` | qwen3:8b | Ollama pod on the GPU |
 | `embed-default` | bge-m3 | Ollama pod on the GPU |
 
-From now on, every `kubectl` and `make` command on this Spark needs `export KUBECONFIG=~/.kube/loom-k3s.yaml` first (add it to `~/.bashrc`).
+From now on, every `kubectl` and `make` command on this Spark needs `export KUBECONFIG=~/.kube/posterra-k3s.yaml` first (add it to `~/.bashrc`).
 
 Continue at [Check it works](#check-it-works).
 
@@ -111,7 +111,7 @@ If it shows less, stop other containers you don't need before installing.
 PROFILE=dgx-spark-shared \
 K3D_NETWORK=<vllm docker network> \
 K3D_HTTP_BIND=100.64.0.10 K3D_HTTPS=0 \
-LOOM_BASE_DOMAIN=100-64-0-10.sslip.io \
+POSTERRA_BASE_DOMAIN=100-64-0-10.sslip.io \
 PULL_MODELS=0 \
 EXTRA_VALUES=~/posterra-spark.yaml \
   ./deploy/local/bootstrap.sh
@@ -125,7 +125,7 @@ What each setting does:
 | `K3D_NETWORK` | Joins the cluster to the vLLM container's network, so the gateway can call it by name. **Only read when the cluster is created**, so get it right on the first install |
 | `K3D_HTTP_BIND` | Publishes port 80 on that address only, so only people who can reach it (for example over Tailscale) see Posterra |
 | `K3D_HTTPS=0` | Doesn't publish port 443 |
-| `LOOM_BASE_DOMAIN` | Makes the URLs work from other machines |
+| `POSTERRA_BASE_DOMAIN` | Makes the URLs work from other machines |
 | `PULL_MODELS=0` | Ollama runs inside the cluster in this profile, so nothing is pulled on the host |
 | `EXTRA_VALUES` | Your values file from step 2. Leave it out if you didn't need one |
 
@@ -134,17 +134,17 @@ The install takes 20 to 40 minutes the first time. It needs no sudo.
 ## Check it works
 
 ```bash
-kubectl -n loom get pods    # about 21 pods Running and READY
-helm test loom -n loom --logs
+kubectl -n posterra get pods    # about 21 pods Running and READY
+helm test posterra -n posterra --logs
 ```
 
 Bootstrap prints the URLs and credential retrieval commands. To retrieve the admin password privately:
 
 ```bash
-kubectl -n loom get secret loom-secrets -o jsonpath='{.data.loom-admin-password}' | base64 -d; echo
+kubectl -n posterra get secret posterra-secrets -o jsonpath='{.data.posterra-admin-password}' | base64 -d; echo
 ```
 
-Open `http://console.100-64-0-10.sslip.io` from any machine that can reach the address, and sign in as `loom-admin`.
+Open `http://console.100-64-0-10.sslip.io` from any machine that can reach the address, and sign in as `posterra-admin`.
 
 Continue with [First steps](first-steps.md).
 
@@ -154,7 +154,7 @@ Pull the new code and run the same command again:
 
 ```bash
 git pull
-PROFILE=dgx-spark-shared LOOM_BASE_DOMAIN=100-64-0-10.sslip.io PULL_MODELS=0 ./deploy/local/bootstrap.sh
+PROFILE=dgx-spark-shared POSTERRA_BASE_DOMAIN=100-64-0-10.sslip.io PULL_MODELS=0 ./deploy/local/bootstrap.sh
 ```
 
 An upgrade takes 1 to 3 minutes. `K3D_NETWORK` and `K3D_HTTP_BIND` are not needed again, because the cluster already exists. The base domain is kept automatically, but passing it is harmless. Check `free -g` before upgrading a shared Spark. More in [Upgrade, back up and remove](upgrade-and-remove.md).

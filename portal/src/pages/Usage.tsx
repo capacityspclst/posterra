@@ -45,14 +45,14 @@ export default function Usage() {
   const [busy, setBusy] = useState("");
 
   const d = data.data;
-  const share = d ? (by === "cost" ? d.totals.share_through_loom.by_cost : d.totals.share_through_loom.by_tokens) : null;
+  const share = d ? (by === "cost" ? d.totals.share_through_posterra.by_cost : d.totals.share_through_posterra.by_tokens) : null;
   const fmt = (n: number) => (by === "cost" ? usd(n) : tokens(n));
 
   const providerRows = d?.by_provider ?? [];
   const hostingTotals = HOSTING.map((group) => ({
     ...group,
     value: providerRows.filter((row) => hosting(row.provider) === group.id).reduce(
-      (total, row) => total + (by === "cost" ? row.loom_cost_usd + row.outside_cost_usd : row.loom_tokens + row.outside_tokens), 0,
+      (total, row) => total + (by === "cost" ? row.posterra_cost_usd + row.outside_cost_usd : row.posterra_tokens + row.outside_tokens), 0,
     ),
   }));
   const providerFilter = providerRows.filter((row) => !hostingFilter || hosting(row.provider) === hostingFilter);
@@ -110,7 +110,7 @@ export default function Usage() {
           </Card>
           <Card className="kpi">
             <div className="kpi-label">Posterra gateway</div>
-            <div className="kpi-value num">{by === "cost" ? usd(d.totals.loom.cost_usd) : tokens(d.totals.loom.tokens)}</div>
+            <div className="kpi-value num">{by === "cost" ? usd(d.totals.posterra.cost_usd) : tokens(d.totals.posterra.tokens)}</div>
           </Card>
           <Card className="kpi">
             <div className="kpi-label">Outside Posterra</div>
@@ -165,7 +165,7 @@ export default function Usage() {
                 height={240}
                 series={[
                   {
-                    key: by === "cost" ? "loom_cost_usd" : "loom_tokens",
+                    key: by === "cost" ? "posterra_cost_usd" : "posterra_tokens",
                     label: "Through Posterra",
                   },
                   {
@@ -189,7 +189,7 @@ export default function Usage() {
                 items={[
                   {
                     label: "Through Posterra",
-                    value: by === "cost" ? d.totals.loom.cost_usd : d.totals.loom.tokens,
+                    value: by === "cost" ? d.totals.posterra.cost_usd : d.totals.posterra.tokens,
                     color: SERIES[0],
                   },
                   {
@@ -256,14 +256,14 @@ export default function Usage() {
                   </thead>
                   <tbody>
                     {providerFilter.map((p) => {
-                      const loom = by === "cost" ? p.loom_cost_usd : p.loom_tokens;
+                      const posterra = by === "cost" ? p.posterra_cost_usd : p.posterra_tokens;
                       const out = by === "cost" ? p.outside_cost_usd : p.outside_tokens;
                       return (
                         <tr key={p.provider}>
                           <td>{p.provider}</td>
-                          <td className="num">{fmt(loom)}</td>
+                          <td className="num">{fmt(posterra)}</td>
                           <td className="num">{fmt(out)}</td>
-                          <td className="num">{pct(loom + out > 0 ? loom / (loom + out) : null)}</td>
+                          <td className="num">{pct(posterra + out > 0 ? posterra / (posterra + out) : null)}</td>
                         </tr>
                       );
                     })}
@@ -331,7 +331,7 @@ export default function Usage() {
                         <strong>{s.name}</strong> {!s.enabled && <Badge>off</Badge>}
                         <div className="muted small">
                           {s.kind_name}
-                          {s.includes_loom && (s.kind === "otlp" ? " · runs only" : " · holds Posterra's key")}
+                          {s.includes_posterra && (s.kind === "otlp" ? " · runs only" : " · holds Posterra's key")}
                         </div>
                       </td>
                       {s.category === "expenses" ? (
@@ -403,7 +403,7 @@ export default function Usage() {
 }
 
 function Daily({ daily, by }: { daily: UsageOverview["daily"]; by: "cost" | "tokens" }) {
-  const vals = daily.map((x) => (by === "cost" ? [x.loom_cost_usd, x.outside_cost_usd] : [x.loom_tokens, x.outside_tokens]));
+  const vals = daily.map((x) => (by === "cost" ? [x.posterra_cost_usd, x.outside_cost_usd] : [x.posterra_tokens, x.outside_tokens]));
   const max = Math.max(...vals.map(([a, b]) => a + b), 0) || 1;
   const h = 140;
   const w = 100 / daily.length;
@@ -417,10 +417,10 @@ function Daily({ daily, by }: { daily: UsageOverview["daily"]; by: "cost" | "tok
         aria-label="Daily usage, Posterra and outside Posterra"
       >
         {daily.map((x, i) => {
-          const [loom, out] = vals[i];
-          const hl = (loom / max) * (h - 4);
+          const [posterra, out] = vals[i];
+          const hl = (posterra / max) * (h - 4);
           const ho = (out / max) * (h - 4);
-          const label = `${x.day}: Posterra ${by === "cost" ? usd(loom) : tokens(loom)}, outside ${by === "cost" ? usd(out) : tokens(out)}`;
+          const label = `${x.day}: Posterra ${by === "cost" ? usd(posterra) : tokens(posterra)}, outside ${by === "cost" ? usd(out) : tokens(out)}`;
           return (
             <g key={x.day}>
               <title>{label}</title>
@@ -628,7 +628,7 @@ function AddSource({ kinds, onClose, onDone }: { kinds: Record<UsageKind, string
   const [name, setName] = useState("");
   const [key, setKey] = useState("");
   const [provider, setProvider] = useState("");
-  const [includesLoom, setIncludesLoom] = useState(false);
+  const [includesPosterra, setIncludesPosterra] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [creds, setCreds] = useState<Record<string, string>>({});
@@ -646,7 +646,7 @@ function AddSource({ kinds, onClose, onDone }: { kinds: Record<UsageKind, string
         name: name || kinds[kind],
         admin_key: pulls ? key : (creds.admin_key ?? ""),
         provider: pulls || expense ? "" : provider,
-        includes_loom: (pulls || kind === "otlp") && includesLoom,
+        includes_posterra: (pulls || kind === "otlp") && includesPosterra,
         client_id: creds.client_id ?? "",
         client_secret: creds.client_secret ?? "",
         refresh_token: creds.refresh_token ?? "",
@@ -690,7 +690,7 @@ function AddSource({ kinds, onClose, onDone }: { kinds: Record<UsageKind, string
             <input type="password" value={key} onChange={(e) => setKey(e.target.value)} autoComplete="off" />
           </Field>
           <label className="checks small" style={{ flexWrap: "nowrap", alignItems: "center" }}>
-            <input type="checkbox" checked={includesLoom} onChange={(e) => setIncludesLoom(e.target.checked)} />
+            <input type="checkbox" checked={includesPosterra} onChange={(e) => setIncludesPosterra(e.target.checked)} />
             This organisation also holds the key Posterra's gateway uses (Posterra takes its own traffic back out, so nothing is counted twice)
           </label>
         </>
@@ -722,7 +722,7 @@ function AddSource({ kinds, onClose, onDone }: { kinds: Record<UsageKind, string
       )}
       {kind === "otlp" && (
         <label className="checks small" style={{ flexWrap: "nowrap", alignItems: "center" }}>
-          <input type="checkbox" checked={includesLoom} onChange={(e) => setIncludesLoom(e.target.checked)} />
+          <input type="checkbox" checked={includesPosterra} onChange={(e) => setIncludesPosterra(e.target.checked)} />
           These agents call models through Posterra (keep only their runs for AI operations, so their spend isn&apos;t counted twice)
         </label>
       )}
@@ -744,7 +744,7 @@ function EditSource({
   const [name, setName] = useState(source.name);
   const [enabled, setEnabled] = useState(source.enabled);
   const [key, setKey] = useState("");
-  const [includesLoom, setIncludesLoom] = useState(source.includes_loom);
+  const [includesPosterra, setIncludesPosterra] = useState(source.includes_posterra);
   const [content, setContent] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -768,7 +768,7 @@ function EditSource({
       await api.patch(`/api/usage/sources/${source.id}`, {
         name,
         enabled,
-        includes_loom: includesLoom,
+        includes_posterra: includesPosterra,
         ...(key ? { admin_key: key } : {}),
         ...Object.fromEntries(Object.entries(creds).filter(([, v]) => v)),
       });
@@ -843,7 +843,7 @@ function EditSource({
             <input type="password" value={key} onChange={(e) => setKey(e.target.value)} autoComplete="off" />
           </Field>
           <label className="checks small" style={{ flexWrap: "nowrap", alignItems: "center" }}>
-            <input type="checkbox" checked={includesLoom} onChange={(e) => setIncludesLoom(e.target.checked)} />
+            <input type="checkbox" checked={includesPosterra} onChange={(e) => setIncludesPosterra(e.target.checked)} />
             This organisation also holds the key Posterra's gateway uses
           </label>
         </>
@@ -851,7 +851,7 @@ function EditSource({
       {source.kind === "otlp" && (
         <>
           <label className="checks small" style={{ flexWrap: "nowrap", alignItems: "center" }}>
-            <input type="checkbox" checked={includesLoom} onChange={(e) => setIncludesLoom(e.target.checked)} />
+            <input type="checkbox" checked={includesPosterra} onChange={(e) => setIncludesPosterra(e.target.checked)} />
             These agents call models through Posterra (keep only their runs)
           </label>
           <Setup source={source} />

@@ -15,7 +15,7 @@ We still use only LiteLLM's open source features ([ADR-0001](0001-builder-and-ru
 
 **Providers**
 
-- A **provider catalog** in the Platform API (`loom_platform/providers.py`) describes each provider: the form fields, which are secret, how they map to LiteLLM `litellm_params`, and how to list its models. Adding a provider is one catalog entry, with no console change.
+- A **provider catalog** in the Platform API (`posterra_platform/providers.py`) describes each provider: the form fields, which are secret, how they map to LiteLLM `litellm_params`, and how to list its models. Adding a provider is one catalog entry, with no console change.
 - A connected provider account is a `ModelServer` of kind `cloud` plus a `ProviderConfig`. Its models are ordinary `Model` rows, so aliases, fallbacks, keys and the reconcile loop treat local and cloud models the same way. An alias can mix them, for example Claude first with a local model as fallback.
 - **Credentials are write-only.** They are encrypted at rest with the Platform API's Fernet key and passed to LiteLLM when deployments are created (LiteLLM stores them encrypted with its salt key, `store_model_in_db`). The API returns only "set" and the last four characters. Changing a credential bumps a revision, and the reconcile loop then replaces the affected deployments (it adds the new one before deleting the old one, so there is no gap).
 - **Test connection** runs in two steps. It checks the sign-in against the provider's model list where there is one. Then it makes one real call through LiteLLM's `/health/test_connection`, so request signing for Bedrock and service-account sign-in for Vertex use LiteLLM's code, not ours.
@@ -32,7 +32,7 @@ We still use only LiteLLM's open source features ([ADR-0001](0001-builder-and-ru
 - New `ApiKey` records for **people, workspaces and services**. Agent keys stay on `Agent` but appear in the same list and take the same actions, except revoke (retiring the agent does that).
 - Every key is scoped to **aliases**, never to raw model names. An empty list would mean "all models" in LiteLLM, so it is refused.
 - A user key sets LiteLLM `user_id` to the Keycloak username. Workspace keys, and user or service keys tied to a workspace, are placed in the workspace's LiteLLM **team** (`ws-<slug>`). The team carries the **workspace budget**, its limits and its allowed aliases.
-- LiteLLM metadata on every key: `loom_owner_type`, `loom_owner`, `loom_workspace`, and `loom_key_id`, which stays the same across rotations. Logging and discovery features can filter on these.
+- LiteLLM metadata on every key: `posterra_owner_type`, `posterra_owner`, `posterra_workspace`, and `posterra_key_id`, which stays the same across rotations. Logging and discovery features can filter on these.
 - The key is **shown once** and never stored. Only LiteLLM's hashed token id and a short hint are kept.
 - **Rotation** is built in the Platform API, because LiteLLM's `/key/regenerate` is an enterprise feature. Posterra issues a new key with the same scope and limits, marks the old one `retiring`, and a background sweep deletes it when the grace period ends (0 minutes to 7 days). Agents fetch their key at run time, so rotating an agent key needs no change in Studio.
 - **Audit:** issue, change, block, unblock, rotate, revoke, team and pricing changes are all written to the Posterra audit log, with no secrets. Each key's Activity view shows its history across rotations and its recent calls.

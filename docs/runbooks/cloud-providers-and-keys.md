@@ -49,8 +49,8 @@ Every action above is in **Activity**, with who did it. No secret is ever writte
 Keys work with any OpenAI-compatible client, pointed at the gateway:
 
 ```bash
-curl http://gateway.loom.localtest.me/v1/chat/completions \
-  -H "Authorization: Bearer $LOOM_KEY" \
+curl http://gateway.posterra.localtest.me/v1/chat/completions \
+  -H "Authorization: Bearer $POSTERRA_KEY" \
   -H "Content-Type: application/json" \
   -d '{"model": "agent-default", "messages": [{"role": "user", "content": "Hello"}]}'
 ```

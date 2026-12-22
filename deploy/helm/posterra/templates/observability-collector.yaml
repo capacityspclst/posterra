@@ -1,0 +1,181 @@
+{{- /*
+OpenTelemetry Collector: the one hub for traces, metrics and logs
+(docs/observability.md §5). Two inputs:
+  - base.yaml (this chart): receivers, processors, the built-in backends for
+    the tier, and the ops pipelines, each ending in a forward/<signal> connector;
+  - destinations.yaml (owned by the Platform API): one pipeline per AIOps
+    destination, reading from those connectors. Admins change it from the
+    console; the chart only creates it empty and never overwrites it.
+*/ -}}
+{{- if .Values.observability.enabled }}
+{{- $o := .Values.observability }}
+{{- $name := include "posterra.otelCollector" . }}
+{{- $langfuse := and $o.langfuseOtlp .Values.langfuse.enabled }}
+{{- $config := include "posterra.otelCollectorConfig" . }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "posterra.labels" (dict "root" . "component" "otel-collector") | nindent 4 }}
+data:
+  base.yaml: |
+    {{- $config | nindent 4 }}
+---
+{{- /* Destinations overlay: created empty once, then owned by the Platform API. */}}
+{{- $dest := printf "%s-destinations" $name }}
+{{- $existing := lookup "v1" "ConfigMap" .Release.Namespace $dest }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $dest }}
+  labels:
+    {{- include "posterra.labels" (dict "root" . "component" "otel-collector") | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+data:
+  {{- if and $existing $existing.data }}
+  {{- toYaml $existing.data | nindent 2 }}
+  {{- else }}
+  destinations.yaml: "{}"
+  {{- end }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "posterra.labels" (dict "root" . "component" "otel-collector") | nindent 4 }}
+---
+# Pod metadata for k8sattributes and pod discovery for scraping, this namespace only.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "posterra.labels" (dict "root" . "component" "otel-collector") | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "endpoints", "services"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["replicasets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["discovery.k8s.io"]
+    resources: ["endpointslices"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "posterra.labels" (dict "root" . "component" "otel-collector") | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "posterra.labels" (dict "root" . "component" "otel-collector") | nindent 4 }}
+spec:
+  selector:
+    {{- include "posterra.selectorLabels" (dict "root" . "component" "otel-collector") | nindent 4 }}
+  ports:
+    - { name: otlp-grpc, port: 4317, targetPort: otlp-grpc }
+    - { name: otlp-http, port: 4318, targetPort: otlp-http }
+    - { name: health, port: 13133, targetPort: health }
+    - { name: metrics, port: 8888, targetPort: metrics }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "posterra.labels" (dict "root" . "component" "otel-collector") | nindent 4 }}
+spec:
+  replicas: {{ $o.collector.replicas }}
+  selector:
+    matchLabels:
+      {{- include "posterra.selectorLabels" (dict "root" . "component" "otel-collector") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "posterra.selectorLabels" (dict "root" . "component" "otel-collector") | nindent 8 }}
+      annotations:
+        checksum/config: {{ $config | sha256sum | trunc 16 }}
+    spec:
+      {{- include "posterra.podSecurity" . | nindent 6 }}
+      serviceAccountName: {{ $name }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+      containers:
+        - name: collector
+          image: {{ include "posterra.image" $o.collector.image }}
+          args:
+            - --config=/etc/otelcol/base.yaml
+            - --config=/etc/otelcol/destinations/destinations.yaml
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+            readOnlyRootFilesystem: true
+          env:
+            # Go GC aims to stay under the container limit (memory_limiter acts at 80%)
+            - name: GOMEMLIMIT
+              valueFrom:
+                resourceFieldRef: { resource: limits.memory }
+            {{- if $langfuse }}
+            {{- include "posterra.secretEnv" (dict "root" . "name" "LANGFUSE_PUBLIC_KEY" "key" "langfuse-public-key") | nindent 12 }}
+            {{- include "posterra.secretEnv" (dict "root" . "name" "LANGFUSE_SECRET_KEY" "key" "langfuse-secret-key") | nindent 12 }}
+            {{- end }}
+          envFrom:
+            # Credentials of console-managed destinations (written by the Platform API)
+            - secretRef:
+                name: {{ include "posterra.name" (dict "root" . "component" "otel-destinations") }}
+                optional: true
+            {{- with $o.collector.extraEnvFrom }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          ports:
+            - { name: otlp-grpc, containerPort: 4317 }
+            - { name: otlp-http, containerPort: 4318 }
+            - { name: health, containerPort: 13133 }
+            - { name: metrics, containerPort: 8888 }
+          readinessProbe:
+            httpGet: { path: /, port: health }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /, port: health }
+            periodSeconds: 20
+            failureThreshold: 6
+          resources:
+            {{- toYaml $o.collector.resources | nindent 12 }}
+          volumeMounts:
+            - { name: config, mountPath: /etc/otelcol/base.yaml, subPath: base.yaml }
+            - { name: destinations, mountPath: /etc/otelcol/destinations }
+            {{- if $o.collector.persistentQueue }}
+            - { name: queue, mountPath: /var/lib/otelcol/queue }
+            {{- end }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $name }}
+        - name: destinations
+          configMap:
+            name: {{ $dest }}
+        {{- if $o.collector.persistentQueue }}
+        - name: queue
+          emptyDir:
+            sizeLimit: 1Gi
+        {{- end }}
+{{- end }}

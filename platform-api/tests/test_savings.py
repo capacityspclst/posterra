@@ -9,13 +9,13 @@ import httpx
 import jwt
 import pytest
 
-from loom_platform import config, db, deps
-from loom_platform.policy import service as policy
-from loom_platform.routing import shadow
+from posterra_platform import config, db, deps
+from posterra_platform.policy import service as policy
+from posterra_platform.routing import shadow
 
 ADMIN = {
     "Authorization": "Bearer "
-    + jwt.encode({"sub": "u1", "preferred_username": "admin", "realm_access": {"roles": ["loom-platform-admin"]}}, "x")
+    + jwt.encode({"sub": "u1", "preferred_username": "admin", "realm_access": {"roles": ["posterra-platform-admin"]}}, "x")
 }
 
 
@@ -40,7 +40,7 @@ class FakeGateway:
 
     async def chat(self, body, timeout=120):
         self.calls.append(body)
-        assert body["metadata"]["loom_shadow"] and "loom-shadow" in body["metadata"]["tags"]
+        assert body["metadata"]["posterra_shadow"] and "posterra-shadow" in body["metadata"]["tags"]
         if body["model"] == "agent-local":
             text = body["messages"][-1]["content"]
             return {"choices": [{"message": {"content": f"local: {text}"}}], "usage": {"total_tokens": 100}}, {}
@@ -58,16 +58,16 @@ class FakeGateway:
 
 @pytest.fixture
 async def api(tmp_path):
-    os.environ.update(LOOM_AUTH_INSECURE_DEV="true", LOOM_ENCRYPTION_KEY="k")
+    os.environ.update(POSTERRA_AUTH_INSECURE_DEV="true", POSTERRA_ENCRYPTION_KEY="k")
     config.get_settings.cache_clear()
     db.init_engine(f"sqlite+aiosqlite:///{tmp_path}/s.db")
     await db.create_schema()
     policy.set_engine(None)
     gw = FakeGateway()
     deps.set_adapters(deps.Adapters(gateway=gw, identity=None, kube=None, builder=None))
-    from loom_platform.main import create_app
+    from posterra_platform.main import create_app
 
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app()), base_url="http://loom") as client:
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app()), base_url="http://posterra") as client:
         client.gw = gw
         yield client
 

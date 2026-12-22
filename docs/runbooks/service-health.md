@@ -10,7 +10,7 @@ One row per Deployment or StatefulSet of this Posterra release (plus health targ
 |---|---|
 | Status | **Down** (no ready pods), **Degraded** (fewer ready pods than wanted, or pods ready but the service's health endpoint isn't answering), **Restarting** (a restart or upgrade is replacing pods), **Stopped** (scaled to zero), **Healthy** |
 | Ready | Ready pods / wanted pods |
-| Response | Latency of the service's own health endpoint (`LOOM_HEALTH_TARGETS`) |
+| Response | Latency of the service's own health endpoint (`POSTERRA_HEALTH_TARGETS`) |
 | Version, Memory, Restarts | Image tag, pod memory from metrics-server, container restart count |
 | Last restart | When it was last restarted from the console (or `kubectl rollout restart`) |
 
@@ -24,7 +24,7 @@ The page refreshes every 15 seconds, and every 3 seconds while a service is rest
 
 Safeguards:
 
-- **Admins only.** The API requires the `loom-platform-admin` role.
+- **Admins only.** The API requires the `posterra-platform-admin` role.
 - **A reason is required** and is written to the audit log with the admin's name, the service and the outcome. Refused and failed restarts are audited too (`service.restart`, outcome `denied` or `failed`). The **Recent admin actions** card shows the latest ones, with the trace id of each request.
 - **Only this release's workloads**, in Posterra's own namespace. Nothing else in the namespace or cluster can be restarted.
 - **No double restarts.** A service that is already restarting, or was restarted less than a minute ago, is refused.
@@ -38,7 +38,7 @@ Safeguards:
       protected: [postgres]  # app.kubernetes.io/component values
   ```
 
-Each restart is also an OpenTelemetry span (`loom.service.restart`) and an audit log record, so with observability on it reaches Loki, Tempo and any SIEM destination.
+Each restart is also an OpenTelemetry span (`posterra.service.restart`) and an audit log record, so with observability on it reaches Loki, Tempo and any SIEM destination.
 
 ## API
 

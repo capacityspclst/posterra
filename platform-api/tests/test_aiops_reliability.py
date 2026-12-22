@@ -8,26 +8,26 @@ import httpx
 import jwt
 import pytest
 
-from loom_platform import config, db
-from loom_platform.policy import service as policy
-from loom_platform.routers import aiops
+from posterra_platform import config, db
+from posterra_platform.policy import service as policy
+from posterra_platform.routers import aiops
 
 ADMIN = {
     "Authorization": "Bearer "
-    + jwt.encode({"sub": "u1", "preferred_username": "admin", "realm_access": {"roles": ["loom-platform-admin"]}}, "x")
+    + jwt.encode({"sub": "u1", "preferred_username": "admin", "realm_access": {"roles": ["posterra-platform-admin"]}}, "x")
 }
 
 
 @pytest.fixture
 async def api(tmp_path):
-    os.environ.update(LOOM_AUTH_INSECURE_DEV="true", LOOM_ENCRYPTION_KEY="k")
+    os.environ.update(POSTERRA_AUTH_INSECURE_DEV="true", POSTERRA_ENCRYPTION_KEY="k")
     config.get_settings.cache_clear()
     db.init_engine(f"sqlite+aiosqlite:///{tmp_path}/o.db")
     await db.create_schema()
     policy.set_engine(None)
-    from loom_platform.main import create_app
+    from posterra_platform.main import create_app
 
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app()), base_url="http://loom") as client:
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app()), base_url="http://posterra") as client:
         yield client
     config.get_settings.cache_clear()
 
@@ -68,10 +68,10 @@ def export(spans, service="claims-bot-svc"):
     }
 
 
-async def otlp_source(api, includes_loom=False):
+async def otlp_source(api, includes_posterra=False):
     r = await api.post(
         "/api/usage/sources",
-        json={"kind": "otlp", "name": "Agents", "provider": "openai", "includes_loom": includes_loom},
+        json={"kind": "otlp", "name": "Agents", "provider": "openai", "includes_posterra": includes_posterra},
         headers=ADMIN,
     )
     assert r.status_code == 201, r.text
@@ -131,7 +131,7 @@ async def test_agent_runs_from_traces(api):
 
 
 async def test_runs_only_when_calls_went_through_posterra(api):
-    sid, auth = await otlp_source(api, includes_loom=True)
+    sid, auth = await otlp_source(api, includes_posterra=True)
     chat = {"gen_ai.request.model": "gpt-4o", "gen_ai.usage.input_tokens": 10, "gen_ai.agent.name": "Helper"}
     await api.post(f"/ingest/usage/{sid}/v1/traces", json=export([span(T1, "c1", "", 0, 1, chat)]), headers=auth)
     async with db.sessions()() as s:

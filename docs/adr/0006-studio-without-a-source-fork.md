@@ -17,8 +17,8 @@ Langflow 1.13 already has the extension points we need:
 
 Run the **stock, pinned Langflow image** and add Posterra on top of it, with no change to Langflow's code:
 
-1. **One sign-in.** oauth2-proxy forwards the Keycloak access token in `X-Forwarded-Access-Token`. `studio/loom_auth.py` checks it against Keycloak's keys (issuer, audience, expiry, an allowed group) and Langflow creates the person's account on first visit. The Langflow superuser stays for break-glass and for the Platform API.
-2. **Theme.** An init container copies Langflow's built frontend and adds the Posterra theme (`theme/loom-theme.css`, `studio.css`, `studio.js`, the mark). Colors live only in `loom-theme.css`, which is mounted from a ConfigMap, so a rebrand is a values change (`theme.existingConfigMap`).
+1. **One sign-in.** oauth2-proxy forwards the Keycloak access token in `X-Forwarded-Access-Token`. `studio/posterra_auth.py` checks it against Keycloak's keys (issuer, audience, expiry, an allowed group) and Langflow creates the person's account on first visit. The Langflow superuser stays for break-glass and for the Platform API.
+2. **Theme.** An init container copies Langflow's built frontend and adds the Posterra theme (`theme/posterra-theme.css`, `studio.css`, `studio.js`, the mark). Colors live only in `posterra-theme.css`, which is mounted from a ConfigMap, so a rebrand is a values change (`theme.existingConfigMap`).
 3. **Components.** `studio/components/*.py` (Posterra Model, Posterra Knowledge, Posterra Agent Call) are mounted from a ConfigMap. They never hold a key: at run time they ask the Platform API which gateway key the running flow uses (its own once published, the shared builder key while a draft).
 4. **Catalog.** The Platform API keeps the approved list (desired state) and writes it into Langflow's catalog policy at startup and whenever an admin changes it on the console's Studio page. Only the gateway (OpenAI-compatible provider) is approved as a model provider.
 5. **Templates.** Posterra starter templates are mounted into Langflow's starter-project folder; Langflow's own templates are blocked by the catalog policy.

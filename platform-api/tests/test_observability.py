@@ -9,10 +9,10 @@ import jwt
 import pytest
 
 os.environ.update(
-    LOOM_AUTH_INSECURE_DEV="true",
-    LOOM_ENCRYPTION_KEY="test-encryption-key",
-    LOOM_INTERNAL_TOKEN="test-internal",
-    LOOM_CONNECTOR_HUB_URL="",
+    POSTERRA_AUTH_INSECURE_DEV="true",
+    POSTERRA_ENCRYPTION_KEY="test-encryption-key",
+    POSTERRA_INTERNAL_TOKEN="test-internal",
+    POSTERRA_CONNECTOR_HUB_URL="",
 )
 
 from opentelemetry import trace  # noqa: E402
@@ -20,9 +20,9 @@ from opentelemetry.sdk.trace import TracerProvider  # noqa: E402
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor  # noqa: E402
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter  # noqa: E402
 
-from loom_platform import audit, config, db, deps, telemetry  # noqa: E402
-from loom_platform import observability as O  # noqa: E402
-from loom_platform.adapters.kube import Kube  # noqa: E402
+from posterra_platform import audit, config, db, deps, telemetry  # noqa: E402
+from posterra_platform import observability as O  # noqa: E402
+from posterra_platform.adapters.kube import Kube  # noqa: E402
 
 ADMIN = {
     "Authorization": "Bearer "
@@ -30,7 +30,7 @@ ADMIN = {
         {
             "sub": "sub-admin",
             "preferred_username": "admin",
-            "realm_access": {"roles": ["loom-platform-admin"]},
+            "realm_access": {"roles": ["posterra-platform-admin"]},
             "exp": 4102444800,
             "iss": "test",
         },
@@ -57,7 +57,7 @@ ALL = [
     ),
     dest("grafana-cloud", endpoint="https://otlp-gateway.grafana.net/otlp", instance_id="42", token="glc_x"),
     dest("azure-monitor", connection_string="InstrumentationKey=abc;IngestionEndpoint=https://in.example.com/"),
-    dest("splunk-hec", endpoint="https://splunk:8088/services/collector", token="t", index="loom"),
+    dest("splunk-hec", endpoint="https://splunk:8088/services/collector", token="t", index="posterra"),
     dest("splunk-observability", realm="us1", token="sf"),
     dest("datadog", api_key="dd"),
     dest("dynatrace", environment_url="https://abc.live.dynatrace.com", token="dt0c01.x"),
@@ -84,12 +84,12 @@ def test_render_every_telemetry_destination():
     text = json.dumps(overlay)
     for secret in ("k1", "glc_x", "abc;", '"t"', '"sf"', '"dd"', "dt0c01.x"):
         assert secret not in text
-    assert overlay["exporters"]["otlp_http/otlp-1"]["headers"]["api-key"] == "${env:LOOM_DEST_OTLP_1_HEADER_0}"
-    assert env["LOOM_DEST_OTLP_1_HEADER_0"] == "k1"
-    basic = env["LOOM_DEST_GRAFANA_CLOUD_1_AUTH"]
+    assert overlay["exporters"]["otlp_http/otlp-1"]["headers"]["api-key"] == "${env:POSTERRA_DEST_OTLP_1_HEADER_0}"
+    assert env["POSTERRA_DEST_OTLP_1_HEADER_0"] == "k1"
+    basic = env["POSTERRA_DEST_GRAFANA_CLOUD_1_AUTH"]
     assert base64.b64decode(basic.removeprefix("Basic ")).decode() == "42:glc_x"
-    assert env["LOOM_DEST_DYNATRACE_1_TOKEN"] == "Api-Token dt0c01.x"
-    assert overlay["exporters"]["splunk_hec/splunk-hec-1"]["index"] == "loom"
+    assert env["POSTERRA_DEST_DYNATRACE_1_TOKEN"] == "Api-Token dt0c01.x"
+    assert overlay["exporters"]["splunk_hec/splunk-hec-1"]["index"] == "posterra"
 
 
 def test_render_skips_disabled_and_keeps_env_refs():
@@ -181,7 +181,7 @@ async def test_probe_refuses_env_refs():
 # ------------------------------------------------------------------ alerts
 AM_ALERT = {
     "status": "firing",
-    "labels": {"alertname": "LoomAgentErrors", "severity": "critical", "loom_agent": "hr-bot", "loom_workspace": "hr"},
+    "labels": {"alertname": "PosterraAgentErrors", "severity": "critical", "posterra_agent": "hr-bot", "posterra_workspace": "hr"},
     "annotations": {"summary": "hr-bot fails 20% of runs", "description": "Over 10 minutes"},
     "fingerprint": "abc123",
     "startsAt": "2026-11-30T03:00:00Z",
@@ -194,7 +194,7 @@ async def test_alert_to_servicenow_and_pagerduty(mock):
     results = await O.deliver_alert(dests, a)
     assert set(results) == {"servicenow-1", "pagerduty-1"}
     sn = json.loads(next(r for r in mock.requests if "service-now" in str(r.url)).content)["records"][0]
-    assert sn["severity"] == "1" and sn["message_key"] == "loom:abc123" and sn["resource"] == "hr-bot"
+    assert sn["severity"] == "1" and sn["message_key"] == "posterra:abc123" and sn["resource"] == "hr-bot"
     a.status = "resolved"
     await O.deliver_alert(dests, a)
     sn = json.loads([r for r in mock.requests if "service-now" in str(r.url)][-1].content)["records"][0]
@@ -231,17 +231,17 @@ def test_spend_points_pseudonymise_people():
                 "key_alias": "agent-hr",
                 "spend": 1.5,
                 "max_budget": 10,
-                "metadata": {"loom_owner_type": "agent", "loom_owner": "f1", "loom_workspace": "hr"},
+                "metadata": {"posterra_owner_type": "agent", "posterra_owner": "f1", "posterra_workspace": "hr"},
             },
-            {"key_alias": "me", "spend": 0.2, "metadata": {"loom_owner_type": "user", "loom_owner": "ann@example.com"}},
+            {"key_alias": "me", "spend": 0.2, "metadata": {"posterra_owner_type": "user", "posterra_owner": "ann@example.com"}},
         ]
     )
     assert pts[0] == (
         1.5,
         10.0,
-        {"loom.key.kind": "agent", "loom.key.alias": "agent-hr", "loom.workspace.id": "hr", "loom.agent.id": "f1"},
+        {"posterra.key.kind": "agent", "posterra.key.alias": "agent-hr", "posterra.workspace.id": "hr", "posterra.agent.id": "f1"},
     )
-    assert "ann" not in json.dumps(pts[1]) and len(pts[1][2]["loom.user.pseudo_id"]) == 16
+    assert "ann" not in json.dumps(pts[1]) and len(pts[1][2]["posterra.user.pseudo_id"]) == 16
 
 
 # ----------------------------------------------------------------- telemetry
@@ -260,7 +260,7 @@ def test_baggage_is_read_but_never_sent_on():
     telemetry.setup("test")  # installs the propagators; no OTLP endpoint, so no export
     incoming = {
         "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
-        "baggage": "loom.agent.id=f1,loom.workspace.id=hr,secret=x",
+        "baggage": "posterra.agent.id=f1,posterra.workspace.id=hr,secret=x",
     }
     ctx = propagate.extract(incoming)
     SPANS.clear()
@@ -270,18 +270,18 @@ def test_baggage_is_read_but_never_sent_on():
     assert out["traceparent"].split("-")[1] == "4bf92f3577b34da6a3ce929d0e0e4736"
     assert "baggage" not in out
     span = SPANS.get_finished_spans()[0]
-    assert span.attributes["loom.agent.id"] == "f1" and span.attributes["loom.workspace.id"] == "hr"
+    assert span.attributes["posterra.agent.id"] == "f1" and span.attributes["posterra.workspace.id"] == "hr"
     assert "secret" not in span.attributes
 
 
 def test_json_log_lines_carry_trace_ids():
     import logging
 
-    rec = logging.LogRecord("loom", logging.INFO, __file__, 1, "hello %s", ("x",), None)
-    setattr(rec, "loom.audit.action", "a.b")
+    rec = logging.LogRecord("posterra", logging.INFO, __file__, 1, "hello %s", ("x",), None)
+    setattr(rec, "posterra.audit.action", "a.b")
     with trace.get_tracer("t").start_as_current_span("s"):
         line = json.loads(telemetry.JsonFormatter().format(rec))
-    assert line["message"] == "hello x" and len(line["trace_id"]) == 32 and line["loom.audit.action"] == "a.b"
+    assert line["message"] == "hello x" and len(line["trace_id"]) == 32 and line["posterra.audit.action"] == "a.b"
 
 
 # ------------------------------------------------------------------ API
@@ -296,7 +296,7 @@ class FakeKube:
                 (
                     request.url.path.rsplit("/", 1)[-1],
                     json.loads(request.content)["spec"]["template"]["metadata"]["annotations"][
-                        "loom.dev/restart-reason"
+                        "posterra.dev/restart-reason"
                     ],
                 )
             )
@@ -307,28 +307,28 @@ class FakeKube:
 
 @pytest.fixture
 async def api(tmp_path, mock):
-    os.environ["LOOM_OBSERVABILITY_ENABLED"] = "true"
-    os.environ["LOOM_OBSERVABILITY_SEED"] = json.dumps(
+    os.environ["POSTERRA_OBSERVABILITY_ENABLED"] = "true"
+    os.environ["POSTERRA_OBSERVABILITY_SEED"] = json.dumps(
         [{"id": "oncall", "name": "On-call", "type": "pagerduty", "settings": {"routing_key": "rk"}}]
     )
     config.get_settings.cache_clear()
     db.init_engine(f"sqlite+aiosqlite:///{tmp_path}/o.db")
     await db.create_schema()
     kube_calls = FakeKube()
-    kube = Kube("http://kube", "loom", transport=httpx.MockTransport(kube_calls))
+    kube = Kube("http://kube", "posterra", transport=httpx.MockTransport(kube_calls))
     deps.set_adapters(deps.Adapters(gateway=None, identity=None, kube=kube, builder=None))
-    from loom_platform.main import create_app
+    from posterra_platform.main import create_app
 
     app = create_app()
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://loom") as client:
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://posterra") as client:
         client.kube = kube_calls
         yield client
-    os.environ["LOOM_OBSERVABILITY_ENABLED"] = "false"
+    os.environ["POSTERRA_OBSERVABILITY_ENABLED"] = "false"
     config.get_settings.cache_clear()
 
 
 async def test_destination_lifecycle(api):
-    from loom_platform.routers import observability as R
+    from posterra_platform.routers import observability as R
 
     async with db.sessions()() as s:
         assert await R.seed(s, config.get_settings()) == 1
@@ -348,10 +348,10 @@ async def test_destination_lifecycle(api):
     assert "hec-1" not in r.text and body["apply"]["applied"] is True
     secret = next(o for o in api.kube.objects if o["kind"] == "Secret")
     cm = next(o for o in api.kube.objects if o["kind"] == "ConfigMap")
-    assert base64.b64decode(secret["data"]["LOOM_DEST_SPLUNK_SOC_TOKEN"]).decode() == "hec-1"
+    assert base64.b64decode(secret["data"]["POSTERRA_DEST_SPLUNK_SOC_TOKEN"]).decode() == "hec-1"
     overlay = json.loads(cm["data"]["destinations.yaml"])
     assert "splunk_hec/splunk-soc" in overlay["exporters"]
-    assert api.kube.restarts[-1][0] == "loom-otel-collector"
+    assert api.kube.restarts[-1][0] == "posterra-otel-collector"
 
     # Unchanged config: no restart. Turning it off: overlay without it.
     n = len(api.kube.restarts)
@@ -382,7 +382,7 @@ async def test_destination_lifecycle(api):
 
 
 async def test_alert_webhook(api):
-    from loom_platform.routers import observability as R
+    from posterra_platform.routers import observability as R
 
     async with db.sessions()() as s:
         await R.seed(s, config.get_settings())
@@ -393,7 +393,7 @@ async def test_alert_webhook(api):
     )
     assert r.json()["alerts"][0]["delivered"]["oncall"].startswith("ok")
     alerts = (await api.get("/api/observability/alerts", headers=ADMIN)).json()
-    assert alerts[0]["name"] == "LoomAgentErrors" and alerts[0]["severity"] == "critical"
+    assert alerts[0]["name"] == "PosterraAgentErrors" and alerts[0]["severity"] == "critical"
 
 
 async def test_firing_alerts_counts_only_alerts_still_firing(api):
@@ -403,20 +403,20 @@ async def test_firing_alerts_counts_only_alerts_still_firing(api):
 
     from sqlalchemy import select
 
-    from loom_platform.routers import observability as R
+    from posterra_platform.routers import observability as R
 
     async with db.sessions()() as s:
         await R.seed(s, config.get_settings())
     auth = {"Authorization": "Bearer test-internal"}
 
-    def alert(fp: str, status: str, name: str = "LoomModelSlow") -> dict:
+    def alert(fp: str, status: str, name: str = "PosterraModelSlow") -> dict:
         return {**AM_ALERT, "status": status, "fingerprint": fp, "labels": {**AM_ALERT["labels"], "alertname": name}}
 
     # fp-a fires then resolves; fp-b fires twice (a re-send) and stays firing.
     for a in [alert("fp-a", "firing"), alert("fp-b", "firing"), alert("fp-a", "resolved"), alert("fp-b", "firing")]:
         await api.post("/internal/alerts", headers=auth, json={"alerts": [a]})
     # fp-c fired long ago and its resolve never arrived.
-    lost = alert("fp-c", "firing", "LoomGatewaySLOFastBurn")
+    lost = alert("fp-c", "firing", "PosterraGatewaySLOFastBurn")
     await api.post("/internal/alerts", headers=auth, json={"alerts": [lost]})
     async with db.sessions()() as s:
         old = (await s.scalars(select(db.AlertEvent).where(db.AlertEvent.fingerprint == "fp-c"))).one()
@@ -426,7 +426,7 @@ async def test_firing_alerts_counts_only_alerts_still_firing(api):
     history = (await api.get("/api/observability/alerts", headers=ADMIN)).json()
     assert sum(a["status"] == "firing" for a in history) == 4
     firing = (await api.get("/api/observability/alerts/firing", headers=ADMIN)).json()
-    assert [a["name"] for a in firing] == ["LoomModelSlow"] and len(firing) == 1
+    assert [a["name"] for a in firing] == ["PosterraModelSlow"] and len(firing) == 1
     builder = jwt.encode(
         {"sub": "sub-b", "preferred_username": "bea", "realm_access": {"roles": []}, "exp": 4102444800, "iss": "test"},
         "x" * 32,

@@ -15,7 +15,7 @@ def checked(response, status=200):
 
 def test_activity_filters_actor_outcomes_and_redaction():
     marker = f"functional-activity-{uuid4().hex[:10]}"
-    admin_name = os.environ.get("POSTERRA_TEST_USER", "loom-admin")
+    admin_name = os.environ.get("POSTERRA_TEST_USER", "posterra-admin")
     builder_name = os.environ.get("POSTERRA_TEST_BUILDER_USER", "builder")
 
     with sync_playwright() as playwright, ExitStack() as cleanup:
@@ -52,11 +52,11 @@ def test_activity_filters_actor_outcomes_and_redaction():
         )
         user = checked(response)
         cleanup.callback(lambda: checked(api.delete(f"/api/users/{user['id']}")))
-        trace_id = response.headers["x-loom-trace-id"]
+        trace_id = response.headers["x-posterra-trace-id"]
         denied_target = f"/api/discovery/records/{uuid4()}"
         rejected = builder.request.get(denied_target)
         assert rejected.status == 403
-        denied_trace = rejected.headers["x-loom-trace-id"]
+        denied_trace = rejected.headers["x-posterra-trace-id"]
 
         items = checked(api.get("/api/audit?action=users.create"))
         event = next(e for e in items if e["target"] == marker)

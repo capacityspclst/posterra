@@ -40,7 +40,7 @@ interface Hit {
   status: string;
   user: string;
   key_alias: string;
-  loom_key_id: string;
+  posterra_key_id: string;
   agent_id: string;
   agent_name: string;
   workspace: string;
@@ -174,7 +174,7 @@ async function download(path: string, body: unknown): Promise<{ name: string; sh
     throw new ApiError(res.status, message);
   }
   const blob = await res.blob();
-  const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "")?.[1] ?? "loom-discovery.zip";
+  const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "")?.[1] ?? "posterra-discovery.zip";
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -183,7 +183,7 @@ async function download(path: string, body: unknown): Promise<{ name: string; sh
   a.click();
   a.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 5000);
-  return { name, sha: res.headers.get("X-Loom-Archive-Sha256") || "" };
+  return { name, sha: res.headers.get("X-Posterra-Archive-Sha256") || "" };
 }
 
 type Tab = "search" | "holds" | "exports" | "audit" | "integrity";
@@ -191,14 +191,14 @@ type Tab = "search" | "holds" | "exports" | "audit" | "integrity";
 function useMatter(): [string, (v: string) => void] {
   const [matter, setMatter] = useState(() => {
     try {
-      return sessionStorage.getItem("loom.discovery.matter") || "";
+      return sessionStorage.getItem("posterra.discovery.matter") || "";
     } catch {
       return "";
     }
   });
   useEffect(() => {
     try {
-      sessionStorage.setItem("loom.discovery.matter", matter);
+      sessionStorage.setItem("posterra.discovery.matter", matter);
     } catch {
       /* private mode */
     }
@@ -545,7 +545,7 @@ function RecordModal({ id, matter, onClose, onChange }: { id: string; matter: st
                 [
                   ["When", new Date(r.received_at).toLocaleString()],
                   ["Person", r.user || "unknown"],
-                  ["Key", `${r.key_alias}${r.loom_key_id ? ` (Posterra key ${r.loom_key_id})` : ""}${r.key_owner_type ? `, ${r.key_owner_type} key` : ""}`],
+                  ["Key", `${r.key_alias}${r.posterra_key_id ? ` (Posterra key ${r.posterra_key_id})` : ""}${r.key_owner_type ? `, ${r.key_owner_type} key` : ""}`],
                   ["Agent", r.agent_name ? `${r.agent_name} (${r.agent_id})` : r.agent_id || "none"],
                   ["Workspace", r.workspace || "none"],
                   ["Model", `${r.model_alias} → ${r.model}${r.provider ? ` (${r.provider})` : ""}`],

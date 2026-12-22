@@ -19,7 +19,7 @@ Adding an OpenTelemetry source shows its ingest URL and a token, once. Set them 
 
 ```bash
 OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=https://<console>/ingest/usage/<source>/v1/traces
-OTEL_EXPORTER_OTLP_TRACES_HEADERS=Authorization=Bearer loom_ingest_...
+OTEL_EXPORTER_OTLP_TRACES_HEADERS=Authorization=Bearer posterra_ingest_...
 ```
 
 Or from an OpenTelemetry Collector, add an `otlphttp` exporter with that endpoint and header to the pipeline that carries the GenAI spans. Protobuf and JSON bodies are accepted, gzipped or not, up to 10 MB per batch.
@@ -32,7 +32,7 @@ Posterra reads these span attributes and drops everything else, including prompt
 | Model | `gen_ai.response.model`, `gen_ai.request.model` |
 | Tokens | `gen_ai.usage.input_tokens` / `output_tokens` (or the older `prompt_tokens` / `completion_tokens`) |
 | Cost, if the gateway reports it | `gen_ai.usage.cost`, `gen_ai.usage.cost_usd`, `llm.usage.cost` |
-| Who | `enduser.id`, `user.id`, `gen_ai.user.id`, `loom.principal`, then the resource's `service.name` |
+| Who | `enduser.id`, `user.id`, `gen_ai.user.id`, `posterra.principal`, then the resource's `service.name` |
 
 Spans without a model or token count (health checks, HTTP spans) are ignored. The ingest endpoint is the only Posterra URL that doesn't sign in through Keycloak: the per-source token, stored as a hash, is checked on every request. **New ingest token** on the source replaces it at once.
 
@@ -61,7 +61,7 @@ People often pay for ChatGPT Plus, Claude Pro, Cursor or API credits themselves,
 | **Brex** | Primary card account transactions (`GET /v2/transactions/card/primary?posted_at_start=…`; amounts are in cents), and each card's owner through `GET /v2/cards/{id}` and `GET /v2/users/{id}`. | A user token that can read card transactions, cards and users |
 | **Card or expense export (CSV)** | Upload a card statement or expense export from any system: Expensify, Navan, Emburse, Amex, your bank, or a Concur, Ramp or Brex report. | A CSV with date, merchant (or description) and amount columns |
 
-**What's kept.** Each line's merchant (and, for Concur, its expense type and description) is matched against the AI vendors in `platform-api/loom_platform/expenses/vendors.py`: OpenAI, ChatGPT, Anthropic, Claude, Cursor, GitHub Copilot, Microsoft Copilot Pro, Perplexity, Midjourney, Otter.ai, ElevenLabs and about 25 more. Only matching lines are stored, with the date, merchant, amount, currency, who paid, whether it was a card or an expense claim, and the report name. Every other line in the export (flights, hotels, meals) is dropped as it is read. Patterns avoid common words, so a cafe called Runway or the Gemini crypto exchange isn't counted. Add a rule to recognise another vendor.
+**What's kept.** Each line's merchant (and, for Concur, its expense type and description) is matched against the AI vendors in `platform-api/posterra_platform/expenses/vendors.py`: OpenAI, ChatGPT, Anthropic, Claude, Cursor, GitHub Copilot, Microsoft Copilot Pro, Perplexity, Midjourney, Otter.ai, ElevenLabs and about 25 more. Only matching lines are stored, with the date, merchant, amount, currency, who paid, whether it was a card or an expense claim, and the report name. Every other line in the export (flights, hotels, meals) is dropped as it is read. Patterns avoid common words, so a cafe called Runway or the Gemini crypto exchange isn't counted. Add a rule to recognise another vendor.
 
 **Where it shows.**
 - **AI usage**: an *On cards and expenses* total, its share in the donut, *Who pays for AI on cards and expense reports* (with whether each person has used Posterra in the period), the vendors by spend, and the recent charges.

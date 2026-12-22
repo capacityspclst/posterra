@@ -1,0 +1,34 @@
+# Personal profile: one person or a small team on one machine.
+# The chart defaults already are the personal profile; this file exists so the
+# profile is explicit and so local tweaks have an obvious home.
+#
+#   helm upgrade --install posterra deploy/helm/posterra -n posterra --create-namespace \
+#     -f deploy/helm/posterra/values-personal.yaml
+#
+# Minimum about 16 GB RAM with langfuse.enabled=false and a 3B model,
+# 32 GB recommended for the full stack plus a 7-8B model.
+
+global:
+  baseDomain: posterra.localtest.me
+
+ingress:
+  className: traefik
+
+models:
+  ollama:
+    mode: host
+    hostUrl: http://host.k3d.internal:11434
+
+# Mock Entra ID, ServiceNow, Workday and Salesforce with starter connections,
+# so the Connections page and the IT help desk template work out of the box.
+connectors:
+  mockSaas:
+    enabled: true
+
+# Key requests (My workspace, Access & requests) order the mock ServiceNow's "Posterra AI key"
+# catalog item; the mock approves it after 30 seconds.
+platform:
+  codingTools:
+    itsm:
+      connection: ServiceNow (demo)
+      catalogItem: posterra-ai-key

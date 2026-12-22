@@ -12,7 +12,7 @@ import json
 import httpx
 import pytest
 
-from loom_platform import cli
+from posterra_platform import cli
 
 ALL_RM = [
     "realm-admin",
@@ -38,7 +38,7 @@ class FakeAdmin:
         path, method = request.url.path, request.method
         if path.endswith("/openid-connect/token"):
             return httpx.Response(200, json={"access_token": "t"})
-        p = path.removeprefix("/admin/realms/loom")
+        p = path.removeprefix("/admin/realms/posterra")
         body = json.loads(request.content) if request.content else None
         if p == "/clients" and method == "GET":
             cid = request.url.params.get("clientId")
@@ -56,8 +56,8 @@ class FakeAdmin:
             names = {r["name"] for r in body}
             self.group_roles[g] = self.group_roles[g] - names if method == "DELETE" else self.group_roles[g] | names
             return httpx.Response(204)
-        if p == "/roles/loom-compliance":
-            return httpx.Response(200, json={"name": "loom-compliance"})
+        if p == "/roles/posterra-compliance":
+            return httpx.Response(200, json={"name": "posterra-compliance"})
         if method == "GET":
             return httpx.Response(200, json=[] if p.endswith("s") or "role-mappings" in p else {})
         return httpx.Response(204)
@@ -78,7 +78,7 @@ def run(monkeypatch):
             "KC_ADMIN_PASSWORD": "p",
             "PLATFORM_CLIENT_SECRET": "s",
             "CONSOLE_URL": "http://console.test",
-            "KC_ADMIN_CONSOLE_GROUPS": "loom-platform-admins",
+            "KC_ADMIN_CONSOLE_GROUPS": "posterra-platform-admins",
             "KC_ADMIN_CONSOLE_ROLES": roles,
         }.items():
             monkeypatch.setenv(k, v)
@@ -89,15 +89,15 @@ def run(monkeypatch):
 
 def groups_071():
     g = {name: set() for name in cli.POSTERRA_GROUPS}
-    g["loom-platform-admins"] = {"realm-admin"}
-    g["loom-reviewers"] = {"view-users", "manage-realm"}  # an admin's hand edit in Keycloak
+    g["posterra-platform-admins"] = {"realm-admin"}
+    g["posterra-reviewers"] = {"view-users", "manage-realm"}  # an admin's hand edit in Keycloak
     return g
 
 
 def test_upgrade_takes_realm_admin_off(run, capsys):
     fake = FakeAdmin(groups_071())
     run(fake)
-    assert fake.group_roles["loom-platform-admins"] == {
+    assert fake.group_roles["posterra-platform-admins"] == {
         "view-realm",
         "view-users",
         "query-users",
@@ -105,8 +105,8 @@ def test_upgrade_takes_realm_admin_off(run, capsys):
         "manage-users",
     }
     # only roles Posterra can't hand out are taken off; the rest of a hand edit stays
-    assert fake.group_roles["loom-reviewers"] == {"view-users"}
-    assert "took realm-admin off the loom-platform-admins group" in capsys.readouterr().out
+    assert fake.group_roles["posterra-reviewers"] == {"view-users"}
+    assert "took realm-admin off the posterra-platform-admins group" in capsys.readouterr().out
 
 
 def test_every_posterra_group_stays_grantable(run):
@@ -119,7 +119,7 @@ def test_every_posterra_group_stays_grantable(run):
 def test_refuses_roles_the_service_account_lacks(run, capsys):
     fake = FakeAdmin(groups_071())
     run(fake, roles="realm-admin,view-users")
-    assert fake.group_roles["loom-platform-admins"] == {"view-users"}
+    assert fake.group_roles["posterra-platform-admins"] == {"view-users"}
     assert "not giving realm-admin" in capsys.readouterr().out
 
 
@@ -131,4 +131,4 @@ def test_second_run_changes_nothing(run, capsys):
     run(fake)
     assert fake.group_roles == before
     out = capsys.readouterr().out
-    assert "took" not in out and "gave the loom-platform-admins" not in out
+    assert "took" not in out and "gave the posterra-platform-admins" not in out

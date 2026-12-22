@@ -24,7 +24,7 @@ function served(md = MD, yaml = YAML, extra: Record<string, string> = {}): { ref
 }
 
 test("the folder hash is the Platform API's (skills.digest)", () => {
-  // Worked out by loom_platform.skills.digest for the same two files.
+  // Worked out by posterra_platform.skills.digest for the same two files.
   const files = new Map([
     ["SKILL.md", Buffer.from("---\nname: a\n---\nx")],
     ["scripts/run.py", Buffer.from("print(1)\n")],

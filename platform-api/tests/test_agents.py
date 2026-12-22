@@ -4,7 +4,7 @@ import httpx
 import jwt
 import pytest
 
-from loom_platform import config, db, deps
+from posterra_platform import config, db, deps
 
 FLOW = "0f8e2b9c-1d2a-4c3b-9e8f-7a6b5c4d3e2f"
 
@@ -14,11 +14,11 @@ def headers(username, *roles, sub=None):
     return {"Authorization": "Bearer " + jwt.encode(claims, "x" * 32, algorithm="HS256")}
 
 
-ADMIN = headers("admin", "loom-platform-admin")
-BUILDER = headers("bo", "loom-builder")
-OTHER_BUILDER = headers("cy", "loom-builder")
-REVIEWER = headers("rae", "loom-reviewer")
-INTERNAL = {"X-Loom-Internal-Token": "internal-secret"}
+ADMIN = headers("admin", "posterra-platform-admin")
+BUILDER = headers("bo", "posterra-builder")
+OTHER_BUILDER = headers("cy", "posterra-builder")
+REVIEWER = headers("rae", "posterra-reviewer")
+INTERNAL = {"X-Posterra-Internal-Token": "internal-secret"}
 
 
 class FakeGateway:
@@ -55,7 +55,7 @@ class FakeStudio:
                         "type": "genericNode",
                         "data": {"type": "ChatInput", "node": {"display_name": "Chat Input"}},
                     },
-                    {"type": "genericNode", "data": {"type": "LoomModel", "node": {"display_name": "Posterra Model"}}},
+                    {"type": "genericNode", "data": {"type": "PosterraModel", "node": {"display_name": "Posterra Model"}}},
                     {"type": "noteNode", "data": {"node": {"description": "a sticky note"}}},
                 ]
             },
@@ -70,9 +70,9 @@ class FakeStudio:
 
 @pytest.fixture
 async def api(tmp_path, monkeypatch):
-    monkeypatch.setenv("LOOM_AUTH_INSECURE_DEV", "true")
-    monkeypatch.setenv("LOOM_ENCRYPTION_KEY", "k")
-    monkeypatch.setenv("LOOM_INTERNAL_TOKEN", "internal-secret")
+    monkeypatch.setenv("POSTERRA_AUTH_INSECURE_DEV", "true")
+    monkeypatch.setenv("POSTERRA_ENCRYPTION_KEY", "k")
+    monkeypatch.setenv("POSTERRA_INTERNAL_TOKEN", "internal-secret")
     config.get_settings.cache_clear()
     db.init_engine(f"sqlite+aiosqlite:///{tmp_path}/a.db")
     await db.create_schema()
@@ -81,9 +81,9 @@ async def api(tmp_path, monkeypatch):
         await s.commit()
     gw = FakeGateway()
     deps.set_adapters(deps.Adapters(gateway=gw, identity=None, kube=None, builder=FakeStudio()))  # type: ignore[arg-type]
-    from loom_platform.main import create_app
+    from posterra_platform.main import create_app
 
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app()), base_url="http://loom") as client:
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app()), base_url="http://posterra") as client:
         client.gw = gw
         yield client
     monkeypatch.undo()
@@ -150,7 +150,7 @@ async def test_review_before_first_publish(api):
     assert p["description"].startswith("Answers questions") and p["would_get"]["models"] == ["agent-default"]
 
     # Not your own; a rejection needs a reason
-    own = headers("bo", "loom-builder", "loom-reviewer")
+    own = headers("bo", "posterra-builder", "posterra-reviewer")
     assert (await api.post(f"/api/agents/{FLOW}/approve", json={}, headers=own)).status_code == 403
     assert (await api.post(f"/api/agents/{FLOW}/reject", json={"note": " "}, headers=REVIEWER)).status_code == 400
 

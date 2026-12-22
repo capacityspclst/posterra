@@ -71,7 +71,7 @@ export default function Users({ me }: { me: Me | null }) {
                       </td>
                       <td>
                         <span className="row">
-                          {u.roles.length ? u.roles.map((r) => <Badge key={r} tone={r === "loom-platform-admins" ? "info" : "muted"}>{label(r)}</Badge>) : <span className="muted">No access</span>}
+                          {u.roles.length ? u.roles.map((r) => <Badge key={r} tone={r === "posterra-platform-admins" ? "info" : "muted"}>{label(r)}</Badge>) : <span className="muted">No access</span>}
                         </span>
                       </td>
                       <td className="small">{u.workspaces.join(", ") || <span className="muted">None</span>}</td>
@@ -193,7 +193,7 @@ function EditUser({
   const [email, setEmail] = useState(user?.email ?? "");
   const [first, setFirst] = useState(user?.first_name ?? "");
   const [last, setLast] = useState(user?.last_name ?? "");
-  const [roles, setRoles] = useState<string[]>(user?.roles ?? ["loom-builders"]);
+  const [roles, setRoles] = useState<string[]>(user?.roles ?? ["posterra-builders"]);
   const [workspaces, setWorkspaces] = useState<string[]>(user?.workspaces ?? []);
   const [error, setError] = useState("");
 
@@ -250,7 +250,7 @@ function EditUser({
                   <input
                     type="checkbox"
                     checked={roles.includes(r.group)}
-                    disabled={isSelf && r.group === "loom-platform-admins"}
+                    disabled={isSelf && r.group === "posterra-platform-admins"}
                     onChange={(e) => toggle(roles, setRoles, r.group, e.target.checked)}
                   />
                   {r.label}

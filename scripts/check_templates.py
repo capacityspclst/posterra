@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Check the starter templates (deploy/helm/loom/flows/*.json):
+"""Check the starter templates (deploy/helm/posterra/flows/*.json):
 
 - every template only uses components in the default approved Studio catalog
-  (platform-api/loom_platform/routers/studio.py), except the opt-in templates
+  (platform-api/posterra_platform/routers/studio.py), except the opt-in templates
   below, which admins approve together with the components they name,
-- Posterra components carry the current code from deploy/helm/loom/studio/components,
+- Posterra components carry the current code from deploy/helm/posterra/studio/components,
   so Studio doesn't flag them as outdated (run scripts/build_templates.py),
 - links survive loading in Studio: a link from a node whose outputs share one
   handle must come from the node's selected output, or Studio drops it.
@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-studio = ast.parse((ROOT / "platform-api/loom_platform/routers/studio.py").read_text())
+studio = ast.parse((ROOT / "platform-api/posterra_platform/routers/studio.py").read_text())
 catalog = next(
     ast.literal_eval(node.value)
     for node in ast.walk(studio)
@@ -29,12 +29,12 @@ allowed = set(catalog["components"])
 # fetch web addresses, so an admin approves both on the Studio page after
 # allowing Studio to reach the internet (networkPolicy.studio.internet).
 OPT_IN = {"summarize_a_web_page": {"URLComponent"}}
-COMPONENTS = ROOT / "deploy/helm/loom/studio/components"
-LOOM_FILES = {
-    "ext:loom:LoomModelComponent@extra": "loom_model.py",
-    "ext:loom:LoomKnowledgeComponent@extra": "loom_knowledge.py",
-    "ext:loom:LoomAgentCallComponent@extra": "loom_agent_call.py",
-    "ext:loom:LoomConnectorComponent@extra": "loom_connector.py",
+COMPONENTS = ROOT / "deploy/helm/posterra/studio/components"
+POSTERRA_FILES = {
+    "ext:posterra:PosterraModelComponent@extra": "posterra_model.py",
+    "ext:posterra:PosterraKnowledgeComponent@extra": "posterra_knowledge.py",
+    "ext:posterra:PosterraAgentCallComponent@extra": "posterra_agent_call.py",
+    "ext:posterra:PosterraConnectorComponent@extra": "posterra_connector.py",
 }
 
 
@@ -46,7 +46,7 @@ def problems(flow: dict) -> list[str]:
     out = []
     nodes = {n["id"]: n for n in flow["data"]["nodes"]}
     for n in nodes.values():
-        name = LOOM_FILES.get(n["data"].get("type", ""))
+        name = POSTERRA_FILES.get(n["data"].get("type", ""))
         if name and n["data"]["node"]["template"]["code"]["value"] != (COMPONENTS / name).read_text():
             out.append(f"{n['id']} has outdated code for {name}")
     for e in flow["data"]["edges"]:
@@ -61,10 +61,10 @@ def problems(flow: dict) -> list[str]:
 
 
 failed = False
-for path in sorted((ROOT / "deploy/helm/loom/flows").glob("*.json")):
+for path in sorted((ROOT / "deploy/helm/posterra/flows").glob("*.json")):
     flow = json.loads(path.read_text())
     used = {n["data"]["type"] for n in flow["data"]["nodes"] if n.get("type") == "genericNode"}
-    bad = sorted(t for t in used if t not in allowed and not t.startswith("ext:loom:"))
+    bad = sorted(t for t in used if t not in allowed and not t.startswith("ext:posterra:"))
     key = flow["name"].lower().replace(" ", "_")
     if key in OPT_IN:
         if key in catalog["templates"] or OPT_IN[key] & allowed:

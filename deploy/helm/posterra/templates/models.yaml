@@ -1,0 +1,203 @@
+{{- /*
+In-cluster model servers. The default is Ollama on the host (mode: host), in
+which case nothing is deployed here and the gateway calls models.ollama.hostUrl.
+Only the gateway calls these Services (templates/networkpolicy.yaml).
+*/ -}}
+{{- $o := .Values.models.ollama }}
+{{- if eq $o.mode "cluster" }}
+{{- $name := include "posterra.name" (dict "root" . "component" "ollama") }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "posterra.labels" (dict "root" . "component" "ollama") | nindent 4 }}
+spec:
+  selector:
+    {{- include "posterra.selectorLabels" (dict "root" . "component" "ollama") | nindent 4 }}
+  ports:
+    - { name: http, port: 11434, targetPort: http }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "posterra.labels" (dict "root" . "component" "ollama") | nindent 4 }}
+spec:
+  serviceName: {{ $name }}
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "posterra.selectorLabels" (dict "root" . "component" "ollama") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "posterra.selectorLabels" (dict "root" . "component" "ollama") | nindent 8 }}
+    spec:
+      {{- include "posterra.podSecurity" . | nindent 6 }}
+      {{- if and $o.cluster.gpu .Values.models.gpuRuntimeClassName }}
+      runtimeClassName: {{ .Values.models.gpuRuntimeClassName }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: ollama
+          image: {{ include "posterra.image" $o.cluster.image }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          env:
+            - name: OLLAMA_HOST
+              value: 0.0.0.0:11434
+            - name: OLLAMA_KEEP_ALIVE
+              value: 30m
+          ports:
+            - { name: http, containerPort: 11434 }
+          {{- if $o.cluster.pull }}
+          # Pull the configured models once the server is up (no-op if present).
+          lifecycle:
+            postStart:
+              exec:
+                command:
+                  - sh
+                  - -c
+                  - |
+                    (until ollama list >/dev/null 2>&1; do sleep 2; done
+                    {{- range $o.cluster.pull }}
+                    ollama pull {{ . }}
+                    {{- end }}
+                    ) >/proc/1/fd/1 2>&1 &
+          {{- end }}
+          readinessProbe:
+            httpGet: { path: /api/version, port: http }
+            periodSeconds: 10
+          resources:
+            {{- $res := deepCopy $o.cluster.resources }}
+            {{- if $o.cluster.gpu }}
+            {{- $_ := set $res "limits" (merge (dict "nvidia.com/gpu" 1) ($res.limits | default dict)) }}
+            {{- end }}
+            {{- toYaml $res | nindent 12 }}
+          volumeMounts:
+            - { name: models, mountPath: /root/.ollama }
+  volumeClaimTemplates:
+    - metadata:
+        name: models
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- include "posterra.storageClass" . | nindent 8 }}
+        resources:
+          requests:
+            storage: {{ $o.cluster.persistence.size }}
+{{- end }}
+{{- $v := .Values.models.vllm }}
+{{- if eq $v.mode "cluster" }}
+{{- $name := include "posterra.name" (dict "root" . "component" "vllm") }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $name }}-cache
+  labels:
+    {{- include "posterra.labels" (dict "root" . "component" "vllm") | nindent 4 }}
+spec:
+  accessModes: ["ReadWriteOnce"]
+  {{- include "posterra.storageClass" . | nindent 2 }}
+  resources:
+    requests:
+      storage: {{ $v.cluster.persistence.size }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "posterra.labels" (dict "root" . "component" "vllm") | nindent 4 }}
+spec:
+  selector:
+    {{- include "posterra.selectorLabels" (dict "root" . "component" "vllm") | nindent 4 }}
+  ports:
+    - { name: http, port: 8000, targetPort: http }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "posterra.labels" (dict "root" . "component" "vllm") | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "posterra.selectorLabels" (dict "root" . "component" "vllm") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "posterra.selectorLabels" (dict "root" . "component" "vllm") | nindent 8 }}
+      annotations:
+        # vLLM's own metrics (queue depth, KV cache, time to first token),
+        # scraped by the OpenTelemetry Collector.
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: /metrics
+    spec:
+      {{- include "posterra.podSecurity" . | nindent 6 }}
+      {{- with .Values.models.gpuRuntimeClassName }}
+      runtimeClassName: {{ . }}
+      {{- end }}
+      {{- with $v.cluster.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $v.cluster.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: vllm
+          image: {{ include "posterra.image" $v.cluster.image }}
+          args:
+            - --model={{ $v.cluster.model }}
+            - --served-model-name={{ $v.cluster.model }}
+            - --host=0.0.0.0
+            - --port=8000
+            {{- range $v.cluster.extraArgs }}
+            - {{ . | quote }}
+            {{- end }}
+          env:
+            - name: HF_HOME
+              value: /cache/huggingface
+            - name: HF_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "posterra.secretName" . }}
+                  key: hf-token
+                  optional: true
+          ports:
+            - { name: http, containerPort: 8000 }
+          startupProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+            failureThreshold: 180
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+          resources:
+            requests:
+              {{- toYaml $v.cluster.resources.requests | nindent 14 }}
+            limits:
+              {{- toYaml $v.cluster.resources.limits | nindent 14 }}
+              nvidia.com/gpu: {{ $v.cluster.gpus }}
+          volumeMounts:
+            - { name: cache, mountPath: /cache }
+            - { name: shm, mountPath: /dev/shm }
+      volumes:
+        - name: cache
+          persistentVolumeClaim:
+            claimName: {{ $name }}-cache
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 8Gi
+{{- end }}

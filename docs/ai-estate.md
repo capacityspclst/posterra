@@ -18,7 +18,7 @@ The scan uses an existing **Microsoft Entra ID** connection and runs in the Conn
 
 Log imports accept CSV (any delimiter, with a header row), JSON Lines, a JSON array, or Squid's native access log, up to 20 MB. Columns are matched by name: the person (`user`, `username`, `src_user`, `upn`, ...), where they went (`host`, `url`, `dest_host`, `sni`, ...), and optionally `bytes_out` and `timestamp`.
 
-The catalog of about 40 AI apps (model APIs, coding assistants, chat assistants, meeting notes, writing, media and translation tools) is in `platform-api/loom_platform/estate/catalog.py`. Add an entry to recognise a new app.
+The catalog of about 40 AI apps (model APIs, coding assistants, chat assistants, meeting notes, writing, media and translation tools) is in `platform-api/posterra_platform/estate/catalog.py`. Add an entry to recognise a new app.
 
 ## Risk
 
@@ -49,7 +49,7 @@ People's sign-in names are shown only to platform admins on this page. The opera
 
 ## Try it with the mock tenant
 
-`loom-platform mock-saas` includes a fictional tenant with ChatGPT, Otter.ai, Cursor, Grammarly and an unknown "Acme Notetaker AI" (admin consent to mail and files), plus a week of sign-ins. Add an Entra ID connection pointing at the mock ([demo connections](runbooks/demo-connections.md)), then choose **Scan Entra ID** on the AI estate page.
+`posterra-platform mock-saas` includes a fictional tenant with ChatGPT, Otter.ai, Cursor, Grammarly and an unknown "Acme Notetaker AI" (admin consent to mail and files), plus a week of sign-ins. Add an Entra ID connection pointing at the mock ([demo connections](runbooks/demo-connections.md)), then choose **Scan Entra ID** on the AI estate page.
 
 ## Not yet
 

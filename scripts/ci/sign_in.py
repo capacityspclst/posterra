@@ -3,7 +3,7 @@
 Opens the console, follows the redirect to the Keycloak login page, submits the
 username and password, follows the redirects back, then reads /api/me.
 
-    python3 scripts/ci/sign_in.py https://console.posterra.example loom-admin PASSWORD_FILE [VERSION]
+    python3 scripts/ci/sign_in.py https://console.posterra.example posterra-admin PASSWORD_FILE [VERSION]
 
 Exits non-zero with a reason when any step fails. Uses only the standard
 library, and the system's trusted certificate authorities.

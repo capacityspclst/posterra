@@ -7,21 +7,21 @@ import jwt
 import pytest
 
 os.environ.update(
-    LOOM_AUTH_INSECURE_DEV="true",
-    LOOM_ENCRYPTION_KEY="test-encryption-key",
-    LOOM_INTERNAL_TOKEN="test-internal",
-    LOOM_CONNECTOR_HUB_URL="",
+    POSTERRA_AUTH_INSECURE_DEV="true",
+    POSTERRA_ENCRYPTION_KEY="test-encryption-key",
+    POSTERRA_INTERNAL_TOKEN="test-internal",
+    POSTERRA_CONNECTOR_HUB_URL="",
 )
 
-from loom_platform import config, db, deps, mock_saas  # noqa: E402
-from loom_platform.adapters.keycloak import Keycloak  # noqa: E402
-from loom_platform.connectors import hub  # noqa: E402
+from posterra_platform import config, db, deps, mock_saas  # noqa: E402
+from posterra_platform.adapters.keycloak import Keycloak  # noqa: E402
+from posterra_platform.connectors import hub  # noqa: E402
 
 M = "http://mock"
 TRACEPARENT = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
 
 
-def token(username="admin", roles=("loom-platform-admin",), groups=()):
+def token(username="admin", roles=("posterra-platform-admin",), groups=()):
     claims = {
         "sub": f"sub-{username}",
         "preferred_username": username,
@@ -34,7 +34,7 @@ def token(username="admin", roles=("loom-platform-admin",), groups=()):
 
 
 ADMIN = {"Authorization": f"Bearer {token()}"}
-INTERNAL = {"X-Loom-Internal-Token": "test-internal"}
+INTERNAL = {"X-Posterra-Internal-Token": "test-internal"}
 
 
 class FakeKeycloak:
@@ -47,7 +47,7 @@ class FakeKeycloak:
         path, m = request.url.path, request.method
         if path.endswith("/protocol/openid-connect/token"):
             return httpx.Response(200, json={"access_token": "kc", "expires_in": 300})
-        base = "/admin/realms/loom/identity-provider/instances"
+        base = "/admin/realms/posterra/identity-provider/instances"
         rest = path[len(base) :].strip("/").split("/") if path.startswith(base) else None
         if rest is None:
             return httpx.Response(404)
@@ -84,21 +84,21 @@ class FakeKeycloak:
 
 @pytest.fixture
 async def api(tmp_path):
-    os.environ["LOOM_CONNECTOR_SECRET_DIR"] = str(tmp_path / "secrets")
+    os.environ["POSTERRA_CONNECTOR_SECRET_DIR"] = str(tmp_path / "secrets")
     (tmp_path / "secrets").mkdir()
     config.get_settings.cache_clear()
     db.init_engine(f"sqlite+aiosqlite:///{tmp_path}/c.db")
     await db.create_schema()
     fake_kc = FakeKeycloak()
-    kc = Keycloak("http://kc", "loom", "loom-platform-api", "s", transport=httpx.MockTransport(fake_kc))
+    kc = Keycloak("http://kc", "posterra", "posterra-platform-api", "s", transport=httpx.MockTransport(fake_kc))
     deps.set_adapters(deps.Adapters(gateway=None, identity=kc, kube=None, builder=None))
     hub.set_transport(httpx.ASGITransport(app=mock_saas.app))
     hub._windows.clear()
     await mock_saas.reset()
-    from loom_platform.main import create_app
+    from posterra_platform.main import create_app
 
     app = create_app()
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://loom") as client:
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://posterra") as client:
         client.fake_kc = fake_kc
         client.secret_dir = tmp_path / "secrets"
         yield client
@@ -121,8 +121,8 @@ async def try_(api, conn_id, action, **args):
 
 GRAPH = {
     "tenant_id": "acme-tenant",
-    "client_id": "loom-demo",
-    "client_secret": "loom-demo-secret",
+    "client_id": "posterra-demo",
+    "client_secret": "posterra-demo-secret",
     "graph_url": f"{M}/graph",
     "login_url": f"{M}/entra",
 }
@@ -132,7 +132,7 @@ async def test_catalog(api):
     r = await api.get("/api/connectors", headers=ADMIN)
     types = {c["type"] for c in r.json()}
     assert types == {"microsoft-graph", "servicenow", "workday", "salesforce", "rest", "mcp"}
-    r = await api.get("/api/connectors", headers={"Authorization": f"Bearer {token('bob', ('loom-builder',))}"})
+    r = await api.get("/api/connectors", headers={"Authorization": f"Bearer {token('bob', ('posterra-builder',))}"})
     assert r.status_code == 403
 
 
@@ -140,7 +140,7 @@ async def test_entra_graph_reads_writes_and_audit(api):
     conn = await make(api, type="microsoft-graph", name="Entra ID", settings=GRAPH)
     assert conn["id"] == "entra-id"
     assert conn["secrets"] == {"client_secret": "set"}
-    assert "loom-demo-secret" not in str(conn)
+    assert "posterra-demo-secret" not in str(conn)
     # Reads on, writes off by default
     assert "find_users" in conn["enabled_actions"] and "add_group_member" not in conn["enabled_actions"]
 
@@ -175,7 +175,7 @@ async def test_entra_graph_reads_writes_and_audit(api):
     assert calls[1]["write"] and calls[1]["via"] == "console"
     audit = (await api.get("/api/audit?action=connection", headers=ADMIN)).json()
     assert {a["action"] for a in audit} >= {"connection.create", "connection.test", "connection.update"}
-    assert "loom-demo-secret" not in str(audit)
+    assert "posterra-demo-secret" not in str(audit)
 
 
 async def test_bad_secret_fails_test(api):
@@ -207,7 +207,7 @@ async def test_servicenow(api):
         settings={
             "instance_url": f"{M}/servicenow",
             "auth": "basic",
-            "username": "loom.integration",
+            "username": "posterra.integration",
             "password": "demo-password",
         },
     )
@@ -237,8 +237,8 @@ async def test_servicenow_oauth(api):
         settings={
             "instance_url": f"{M}/servicenow",
             "auth": "oauth2_client_credentials",
-            "client_id": "loom-demo",
-            "client_secret": "loom-demo-secret",
+            "client_id": "posterra-demo",
+            "client_secret": "posterra-demo-secret",
         },
     )
     assert (await api.post("/api/connections/sn-oauth/test", headers=ADMIN)).json()["ok"]
@@ -254,8 +254,8 @@ async def test_workday_with_refresh_token_and_secret_reference(api):
         settings={
             "host": f"{M}/workday",
             "tenant": "acme",
-            "client_id": "loom-demo",
-            "client_secret": "loom-demo-secret",
+            "client_id": "posterra-demo",
+            "client_secret": "posterra-demo-secret",
             "refresh_token": "${secret:workday-refresh}",
             "allowed_reports": "lmcneil/Headcount_by_Org",
         },
@@ -281,7 +281,7 @@ async def test_salesforce(api):
         name="Salesforce",
         allow_write=True,
         enabled_actions=["soql_query", "search_records", "create_record", "get_record"],
-        settings={"login_url": f"{M}/salesforce", "client_id": "loom-demo", "client_secret": "loom-demo-secret"},
+        settings={"login_url": f"{M}/salesforce", "client_id": "posterra-demo", "client_secret": "posterra-demo-secret"},
     )
     assert (await api.post("/api/connections/salesforce/test", headers=ADMIN)).json()["ok"]
     r = await try_(
@@ -325,9 +325,9 @@ async def test_hub_as_mcp_server(api):
         type="salesforce",
         name="Sales",
         workspaces=["sales"],
-        settings={"login_url": f"{M}/salesforce", "client_id": "loom-demo", "client_secret": "loom-demo-secret"},
+        settings={"login_url": f"{M}/salesforce", "client_id": "posterra-demo", "client_secret": "posterra-demo-secret"},
     )
-    builder = {"Authorization": f"Bearer {token('sam', ('loom-builder',), ['/workspaces/it'])}"}
+    builder = {"Authorization": f"Bearer {token('sam', ('posterra-builder',), ['/workspaces/it'])}"}
 
     async def rpc(path, method, params=None, headers=builder):
         r = await api.post(
@@ -354,10 +354,10 @@ async def test_hub_as_mcp_server(api):
     # The IT builder doesn't see the sales workspace's Salesforce connection.
     names = {t["name"] for t in (await rpc("/mcp", "tools/list"))["result"]["tools"]}
     assert "entra-id__find_users" in names and not any(n.startswith("sales__") for n in names)
-    seller = {"Authorization": f"Bearer {token('riley', ('loom-builder',), ['/workspaces/sales'])}"}
+    seller = {"Authorization": f"Bearer {token('riley', ('posterra-builder',), ['/workspaces/sales'])}"}
     names = {t["name"] for t in (await rpc("/mcp", "tools/list", headers=seller))["result"]["tools"]}
     assert "sales__soql_query" in names
-    viewer = {"Authorization": f"Bearer {token('v', ('loom-viewer',))}"}
+    viewer = {"Authorization": f"Bearer {token('v', ('posterra-viewer',))}"}
     r = await api.post("/mcp", headers=viewer, json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
     assert r.status_code == 403
 
@@ -368,7 +368,7 @@ async def test_guided_coding_keys_get_only_read_tools(api):
     import hashlib
     import json as _json
 
-    from loom_platform import coding_keys
+    from posterra_platform import coding_keys
 
     await make(
         api,
@@ -486,7 +486,7 @@ async def test_rest_paths(api):
         settings={
             "base_url": f"{M}/servicenow/api/now",
             "auth": "basic",
-            "username": "loom.integration",
+            "username": "posterra.integration",
             "password": "demo-password",
             "allowed_paths": "/table/incident",
             "test_path": "/table/incident",
@@ -511,37 +511,37 @@ async def test_entra_sign_in_wizard_reuses_graph_app(api):
     await make(api, type="microsoft-graph", name="Entra ID", settings=GRAPH)
     r = await api.get("/api/identity/entra", headers=ADMIN)
     assert r.json()["configured"] is False
-    assert r.json()["redirect_uri"].endswith("/realms/loom/broker/entra/endpoint")
+    assert r.json()["redirect_uri"].endswith("/realms/posterra/broker/entra/endpoint")
     r = await api.put(
         "/api/identity/entra",
         headers=ADMIN,
         json={
             "from_connection": "entra-id",
-            "group_mappings": [{"entra_group_id": "g-2004", "loom_group": "loom-builders"}],
+            "group_mappings": [{"entra_group_id": "g-2004", "posterra_group": "posterra-builders"}],
         },
     )
     assert r.status_code == 200, r.text
     st = r.json()
-    assert st["configured"] and st["tenant_id"] == "acme-tenant" and st["client_id"] == "loom-demo"
-    assert st["group_mappings"] == [{"entra_group_id": "g-2004", "loom_group": "loom-builders"}]
+    assert st["configured"] and st["tenant_id"] == "acme-tenant" and st["client_id"] == "posterra-demo"
+    assert st["group_mappings"] == [{"entra_group_id": "g-2004", "posterra_group": "posterra-builders"}]
     stored = api.fake_kc.idps["entra"]["config"]
-    assert stored["clientSecret"] == "loom-demo-secret"
+    assert stored["clientSecret"] == "posterra-demo-secret"
     # Update without a secret keeps the stored one and replaces mappers
     r = await api.put(
         "/api/identity/entra",
         headers=ADMIN,
         json={
             "tenant_id": "acme-tenant",
-            "client_id": "loom-demo",
-            "group_mappings": [{"entra_group_id": "g-2001", "loom_group": "loom-platform-admins"}],
+            "client_id": "posterra-demo",
+            "group_mappings": [{"entra_group_id": "g-2001", "posterra_group": "posterra-platform-admins"}],
         },
     )
-    assert r.json()["group_mappings"] == [{"entra_group_id": "g-2001", "loom_group": "loom-platform-admins"}]
-    assert api.fake_kc.idps["entra"]["config"]["clientSecret"] == "loom-demo-secret"
+    assert r.json()["group_mappings"] == [{"entra_group_id": "g-2001", "posterra_group": "posterra-platform-admins"}]
+    assert api.fake_kc.idps["entra"]["config"]["clientSecret"] == "posterra-demo-secret"
     r = await api.put(
         "/api/identity/entra",
         headers=ADMIN,
-        json={"tenant_id": "t", "client_id": "c", "group_mappings": [{"entra_group_id": "x", "loom_group": "root"}]},
+        json={"tenant_id": "t", "client_id": "c", "group_mappings": [{"entra_group_id": "x", "posterra_group": "root"}]},
     )
     assert r.status_code == 400
 
@@ -549,7 +549,7 @@ async def test_entra_sign_in_wizard_reuses_graph_app(api):
 async def test_seed_from_chart_once(api):
     import json
 
-    from loom_platform.routers.connections import seed
+    from posterra_platform.routers.connections import seed
 
     items = [{"type": "microsoft-graph", "name": "Entra ID (demo)", "settings": GRAPH}]
     async with db.sessions()() as s:
@@ -562,7 +562,7 @@ async def test_seed_from_chart_once(api):
 async def test_policies_at_connector_actions(api):
     """Posterra's Rego policies run before every Hub action: from the console,
     Studio agents and MCP clients. Gateway-only policies don't apply here."""
-    from loom_platform.policy import engine, service
+    from posterra_platform.policy import engine, service
 
     e = engine.RegoCpp()
     service.set_engine(e)
@@ -620,7 +620,7 @@ async def test_policies_at_connector_actions(api):
             json={"action": "add_group_member", "flow_id": "f-it", "args": args},
         )
         assert r.status_code == 200, r.text
-        builder = {"Authorization": f"Bearer {token('sam', ('loom-builder',), ['/workspaces/it'])}"}
+        builder = {"Authorization": f"Bearer {token('sam', ('posterra-builder',), ['/workspaces/it'])}"}
         r = await api.post(
             "/mcp/entra-id",
             headers=builder,
@@ -653,18 +653,18 @@ async def test_policies_at_connector_actions(api):
         assert r.status_code == 422
 
         # The Hub in its own pod asks the Platform API; if that can't answer,
-        # LOOM_POLICY_FAIL_OPEN decides.
-        os.environ["LOOM_POLICY_CHECK_URL"] = "http://127.0.0.1:9"
-        os.environ["LOOM_POLICY_FAIL_OPEN"] = "false"
+        # POSTERRA_POLICY_FAIL_OPEN decides.
+        os.environ["POSTERRA_POLICY_CHECK_URL"] = "http://127.0.0.1:9"
+        os.environ["POSTERRA_POLICY_FAIL_OPEN"] = "false"
         config.get_settings.cache_clear()
         r = await try_(api, "entra-id", "find_users", query="sam")
         assert r.status_code == 503 and "policy check is unavailable" in r.json()["detail"], r.text
-        os.environ["LOOM_POLICY_FAIL_OPEN"] = "true"
+        os.environ["POSTERRA_POLICY_FAIL_OPEN"] = "true"
         config.get_settings.cache_clear()
         assert (await try_(api, "entra-id", "find_users", query="AKIAIOSFODNN7EXAMPLE")).status_code == 200
     finally:
-        os.environ.pop("LOOM_POLICY_CHECK_URL", None)
-        os.environ.pop("LOOM_POLICY_FAIL_OPEN", None)
+        os.environ.pop("POSTERRA_POLICY_CHECK_URL", None)
+        os.environ.pop("POSTERRA_POLICY_FAIL_OPEN", None)
         config.get_settings.cache_clear()
         service.set_engine(None)
         await e.close()
