@@ -88,8 +88,8 @@ jobs:
         run: |
           ruff check --select E,F,I,UP,B --line-length 120 deploy/helm/posterra/studio scripts
           ruff format --check --line-length 120 deploy/helm/posterra/studio scripts
-      - name: Migration to the Posterra names (unit tests)
-        run: python -m pytest -q -p no:cacheprovider scripts/migrate-to-posterra
+      - name: Migration to the Posterra names, one-command install and release notes (unit tests)
+        run: python -m pytest -q -p no:cacheprovider scripts/migrate-to-posterra scripts/tests
       - name: Console type check and build
         working-directory: portal
         run: npm ci --no-audit --no-fund && npm run build && npm run build:demo

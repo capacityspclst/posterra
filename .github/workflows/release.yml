@@ -4,7 +4,10 @@ name: release
 # docs/runbooks/releasing.md):
 #   - the Platform API and console image, for amd64 and arm64, to GHCR,
 #     with an SBOM and build provenance, signed with Sigstore (keyless);
-#   - the Helm chart, as an OCI artifact in GHCR, also signed.
+#   - the Helm chart, as an OCI artifact in GHCR, also signed;
+#   - the GitHub release (from the changelog) with the chart, the source
+#     archive and its signature, and get-posterra.sh, the one-command install
+#     that checks them.
 # Use release-preview.yml for the read-only build rehearsal.
 
 on:
@@ -26,7 +29,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
-      contents: write # attach the chart to the GitHub release
+      contents: write # create the GitHub release and attach its files
       packages: write # push to GHCR
       id-token: write # keyless signing
     steps:
@@ -106,14 +109,49 @@ jobs:
           [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]] || { echo "::error::Missing or invalid chart digest"; exit 1; }
           cosign sign --yes "${CHARTS#oci://}/posterra@${digest}"
 
-      - name: Attach the chart to the GitHub release
+      - name: Source archive and one-command install, signed
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          # The archive get-posterra.sh downloads and checks: this tag's files,
+          # signed by this workflow, so the script can require exactly this signer.
+          git archive --format=tar.gz --prefix="posterra-${VERSION}/" -o "dist/posterra-${VERSION}.tar.gz" HEAD
+          cosign sign-blob --yes --bundle "dist/posterra-${VERSION}.tar.gz.sigstore.json" "dist/posterra-${VERSION}.tar.gz"
+          cosign verify-blob "dist/posterra-${VERSION}.tar.gz" --bundle "dist/posterra-${VERSION}.tar.gz.sigstore.json" \
+            --certificate-identity "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/.github/workflows/release.yml@${GITHUB_REF}" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com
+          # The copy attached to the release installs this release.
+          [ "$(grep -c '^release=""$' deploy/get-posterra.sh)" = 1 ] || { echo "::error::get-posterra.sh has no release line"; exit 1; }
+          sed "s/^release=\"\"$/release=\"${VERSION}\"/" deploy/get-posterra.sh > dist/get-posterra.sh
+          (cd dist && sha256sum "posterra-${VERSION}.tar.gz" "posterra-${VERSION}.tgz" get-posterra.sh > SHA256SUMS)
+          cat dist/SHA256SUMS
+
+      - name: The GitHub release, with the chart, archive and one-command install
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.v.outputs.version }}
         run: |
+          assets=("dist/posterra-${VERSION}.tgz" "dist/posterra-${VERSION}.tar.gz" "dist/posterra-${VERSION}.tar.gz.sigstore.json"
+            dist/get-posterra.sh dist/SHA256SUMS)
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" "dist/posterra-${{ steps.v.outputs.version }}.tgz" --clobber
+            gh release upload "$GITHUB_REF_NAME" "${assets[@]}" --clobber
           else
-            echo "No GitHub release for $GITHUB_REF_NAME yet; create it from the changelog, then attach dist/posterra-*.tgz by hand."
+            # Title and notes from this version's section of the changelog.
+            python3 scripts/release_notes.py "$VERSION" dist/title.txt > dist/notes.md
+            {
+              echo
+              echo "### Install"
+              echo
+              echo "On a Linux VM, or with kubectl connected to AKS or EKS:"
+              echo
+              echo '```sh'
+              echo "curl -fsSLO ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/get-posterra.sh && bash get-posterra.sh"
+              echo '```'
+              echo
+              echo "It checks this release's checksum and signature, then runs the guided installer ([guide](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}/docs/install/guided.md))."
+            } >> dist/notes.md
+            gh release create "$GITHUB_REF_NAME" "${assets[@]}" --verify-tag --latest \
+              --title "Posterra ${VERSION} · $(cat dist/title.txt)" --notes-file dist/notes.md
           fi
 
       - name: Summary
