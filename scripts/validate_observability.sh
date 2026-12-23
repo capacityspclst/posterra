@@ -53,7 +53,9 @@ PY
 
 for tier in off minimal standard; do
   out="$WORK/$tier.yaml"
+  # Dashboards and traces are add-ons, off by default: turn them on to check their configuration.
   helm template posterra "$CHART" -n posterra --kube-version "$KUBE_VER" -f "$CHART/values-personal.yaml" \
+    --set observability.enabled=true --set langfuse.enabled=true \
     --set observability.tier="$tier" --set observability.langfuseOtlp=true > "$out"
   extract "$out" posterra-otel-collector base.yaml "$WORK/base-$tier.yaml"
   for overlay in "$WORK/empty.yaml" "$WORK/overlay.json"; do
