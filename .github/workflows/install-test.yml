@@ -11,8 +11,16 @@ name: install test
 # - Run workflow without a tag, or a pull request that changes the installer:
 #   the release rehearsal, with this branch's installer and an image built here.
 #
-# HTTPS uses a certificate authority made for the run, passed to Posterra
-# with POSTERRA_TLS_CA_SECRET as an organisation's own authority would be.
+# Each job also takes one of the ways people reach Posterra (R5):
+# - Essentials: internal only, with the automatic name for the runner's
+#   address and Posterra's own certificate authority, which the runner then
+#   trusts as an admin's computers would;
+# - all add-ons: the organisation's own certificate, as files from a
+#   certificate authority made for the run.
+# A public name with Let's Encrypt needs a VM the internet can reach, which a
+# runner isn't. After a tag whose release has get-posterra.sh, the installer
+# runs through it, so the checksum and signature checks run too. Installers
+# from before 0.8 get a TLS Secret made for them, as they did before.
 
 on:
   workflow_run:
@@ -27,6 +35,7 @@ on:
   pull_request:
     paths:
       - deploy/install.sh
+      - deploy/get-posterra.sh
       - deploy/apparmor/**
       - deploy/helm/posterra/templates/_helpers.tpl
       - deploy/helm/posterra/templates/oauth2-proxy.yaml
@@ -49,7 +58,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        addons: [none, all]
+        include:
+          - addons: none
+            access: internal
+          - addons: all
+            access: certificate
     if: >-
       github.event_name != 'workflow_run' ||
       (github.event.workflow_run.conclusion == 'success' && startsWith(github.event.workflow_run.head_branch, 'v'))
@@ -81,6 +94,17 @@ jobs:
           echo "SRC=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
           echo "VERSION=$(sed -n 's/^appVersion: *//p' deploy/helm/posterra/Chart.yaml | tr -d '"')" >> "$GITHUB_ENV"
 
+      - name: Which installer
+        run: |
+          # Installers before 0.8 have one way in, and are given a TLS Secret.
+          grep -q POSTERRA_ACCESS "$SRC/deploy/install.sh" || echo "OLD_INSTALLER=1" >> "$GITHUB_ENV"
+          mkdir "$RUNNER_TEMP/run"
+          # The one-command install, when the release has it.
+          if [[ -n "$TAG" ]] && curl -fsSL -o "$RUNNER_TEMP/run/get-posterra.sh" \
+            "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/get-posterra.sh"; then
+            echo "ONE_COMMAND=1" >> "$GITHUB_ENV"
+          fi
+
       - name: Free disk space for the images
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
@@ -109,6 +133,7 @@ jobs:
           echo "POSTERRA_IMAGE_TAG=rehearsal" >> "$GITHUB_ENV"
 
       - name: A certificate authority and certificate for this run
+        if: matrix.access == 'certificate' || env.OLD_INSTALLER == '1'
         run: |
           cd "$RUNNER_TEMP"
           openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=Posterra install test CA" \
@@ -117,9 +142,11 @@ jobs:
           openssl req -newkey rsa:2048 -nodes -subj "/CN=*.${DOMAIN}" -keyout tls.key -out tls.csr
           printf 'subjectAltName=DNS:*.%s\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\n' "$DOMAIN" > ext.cnf
           openssl x509 -req -in tls.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 2 -extfile ext.cnf -out tls.crt
-          kubectl create namespace posterra
-          kubectl -n posterra create secret tls posterra-tls --cert tls.crt --key tls.key
-          kubectl -n posterra create secret generic posterra-ca --from-file=ca.crt
+          if [[ "${OLD_INSTALLER:-}" == 1 ]]; then
+            kubectl create namespace posterra
+            kubectl -n posterra create secret tls posterra-tls --cert tls.crt --key tls.key
+            kubectl -n posterra create secret generic posterra-ca --from-file=ca.crt
+          fi
           # The runner trusts it too, as a company laptop trusts its company's authority.
           sudo cp ca.crt /usr/local/share/ca-certificates/posterra-install-test.crt
           sudo update-ca-certificates
@@ -132,27 +159,53 @@ jobs:
           echo "::add-mask::$(cat "$RUNNER_TEMP/admin-password")"
 
       - name: Run the installer
+        working-directory: ${{ runner.temp }}/run
         env:
           POSTERRA_TARGET: vm
-          POSTERRA_ENDPOINT: 127.0.0.1
-          POSTERRA_TLS_CA_SECRET: posterra-ca
           POSTERRA_ADDONS: ${{ matrix.addons }}
+          ACCESS: ${{ matrix.access }}
         run: |
+          export POSTERRA_PASSWORD_FILE="$RUNNER_TEMP/admin-password"
+          if [[ "${OLD_INSTALLER:-}" == 1 ]]; then
+            export POSTERRA_DOMAIN="$DOMAIN" POSTERRA_ENDPOINT=127.0.0.1 POSTERRA_TLS_CA_SECRET=posterra-ca
+          elif [[ "$ACCESS" == certificate ]]; then
+            export POSTERRA_ACCESS=certificate POSTERRA_DOMAIN="$DOMAIN" POSTERRA_ENDPOINT=127.0.0.1 \
+              POSTERRA_TLS_CERT_FILE="$RUNNER_TEMP/tls.crt" POSTERRA_TLS_KEY_FILE="$RUNNER_TEMP/tls.key" \
+              POSTERRA_TLS_CA_FILE="$RUNNER_TEMP/ca.crt"
+          else
+            # Internal only, with the installer's defaults: the runner's own
+            # address, and the automatic name that points at it.
+            export POSTERRA_ACCESS=internal
+          fi
           started=$(date +%s)
-          POSTERRA_DOMAIN="$DOMAIN" POSTERRA_PASSWORD_FILE="$RUNNER_TEMP/admin-password" \
+          if [[ "${ONE_COMMAND:-}" == 1 ]]; then
+            bash get-posterra.sh < /dev/null
+          else
             "$SRC/deploy/install.sh" < /dev/null
+          fi
           echo "INSTALL_SECONDS=$(( $(date +%s) - started ))" >> "$GITHUB_ENV"
+          echo "INSTALLED_DOMAIN=$(helm get values posterra -n posterra -o json | jq -r .global.baseDomain)" >> "$GITHUB_ENV"
+
+      - name: Trust Posterra's own certificate authority, as an admin's computers do
+        if: matrix.access == 'internal' && env.OLD_INSTALLER != '1'
+        run: |
+          openssl x509 -in "$RUNNER_TEMP/run/posterra-ca.crt" -noout -subject
+          sudo cp "$RUNNER_TEMP/run/posterra-ca.crt" /usr/local/share/ca-certificates/posterra-internal.crt
+          sudo update-ca-certificates
+          echo "Signing in at https://console.${INSTALLED_DOMAIN}"
 
       - name: Sign in as posterra-admin
-        run: python3 scripts/ci/sign_in.py "https://console.${DOMAIN}" posterra-admin "$RUNNER_TEMP/admin-password" "$VERSION"
+        run: python3 scripts/ci/sign_in.py "https://console.${INSTALLED_DOMAIN}" posterra-admin "$RUNNER_TEMP/admin-password" "$VERSION"
 
       - name: Measure the install (sizing)
         env:
           ADDONS: ${{ matrix.addons }}
+          ACCESS: ${{ matrix.access }}
         run: |
           for _ in $(seq 1 24); do kubectl top pods -n posterra >/dev/null 2>&1 && break; sleep 5; done
           {
             what=$([[ "$ADDONS" == all ]] && echo "with every add-on" || echo "Essentials")
+            [[ "${OLD_INSTALLER:-}" == 1 ]] || what="$what, $ACCESS access"
             echo "### Posterra ${VERSION}, ${what}, installed in $(( INSTALL_SECONDS / 60 )) min $(( INSTALL_SECONDS % 60 )) s"
             echo
             echo "Idle, right after install, with no model servers (models.*.mode=disabled, as the installer sets)."
