@@ -13,6 +13,8 @@ Profiles are values files, not forks:
 
 ## What it installs
 
+A new install runs **Essentials**: Keycloak, the oauth2-proxies for the console and gateway, the Platform API with the console and the Connector Hub, LiteLLM, PostgreSQL and Valkey. Studio (`langflow.enabled`), traces (`langfuse.enabled`, with ClickHouse and SeaweedFS) and dashboards (`observability.enabled`: the OpenTelemetry Collector, Prometheus, Alertmanager, Grafana, and Loki and Tempo at the standard tier) are add-ons. Each setting is `auto` (off on a new install, kept on when upgrading an install that runs it), `true` or `false`. The DGX Spark and enterprise profiles turn on all three. See [Essentials and add-ons](../docs/install/add-ons.md).
+
 | Component | Image | Purpose | URL (personal) |
 |---|---|---|---|
 | Keycloak | `keycloak/keycloak` | Sign-in for everything. Local accounts now, Entra ID later | `http://auth.posterra.localtest.me` |

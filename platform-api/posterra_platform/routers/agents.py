@@ -26,6 +26,7 @@ from .. import audit
 from ..adapters.kube import slug
 from ..adapters.langflow import BuilderError
 from ..adapters.litellm import GatewayError, tokens_to_budget
+from ..addons import require_studio
 from ..auth import Principal, current_principal, require_admin, require_builder, require_internal, require_reviewer
 from ..config import Settings, get_settings
 from ..crypto import decrypt, encrypt
@@ -147,7 +148,7 @@ def _embed_snippet(settings: Settings, flow_id: str, api_key: str) -> str:
     )
 
 
-@router.post("/api/agents/{flow_id}/publish")
+@router.post("/api/agents/{flow_id}/publish", dependencies=[Depends(require_studio)])
 async def publish(
     flow_id: str,
     body: PublishIn | None = None,

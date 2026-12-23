@@ -26,7 +26,7 @@ flowchart LR
     G --> M[(Models<br/>Ollama · vLLM · cloud)]
 ```
 
-One Kubernetes namespace (`posterra`) holds about 20 pods: sign-in, Studio, the console and its API, the gateway, traces, observability and the databases. Every URL is `<service>.<base domain>`. On a laptop the base domain is `posterra.localtest.me`, a public name that always points at your own machine, so there is nothing to configure in DNS.
+One Kubernetes namespace (`posterra`) holds it all. A new install runs **Essentials**, about 8 pods: sign-in, the console and its API, the gateway, the Connector Hub and the databases. Studio, traces and dashboards are [add-ons](add-ons.md) from the same chart, about 20 pods with all three. Every URL is `<service>.<base domain>`. On a laptop the base domain is `posterra.localtest.me`, a public name that always points at your own machine, so there is nothing to configure in DNS.
 
 ## The pages in this guide
 
@@ -35,6 +35,7 @@ One Kubernetes namespace (`posterra`) holds about 20 pods: sign-in, Studio, the 
 3. [Kubernetes (enterprise)](kubernetes.md): your own cluster, TLS, Entra ID, managed databases.
 4. [First steps](first-steps.md): sign in, check health, add people, connect a cloud model, build and publish a first agent.
 5. [Upgrade, back up and remove](upgrade-and-remove.md).
-6. [Troubleshooting](troubleshooting.md): the problems people actually hit, and the fix for each.
+6. [Essentials and add-ons](add-ons.md): what a new install runs, and adding Studio, traces or dashboards.
+7. [Troubleshooting](troubleshooting.md): the problems people actually hit, and the fix for each.
 
 The reference for every profile and setting stays in [deploy/README.md](../../deploy/README.md).

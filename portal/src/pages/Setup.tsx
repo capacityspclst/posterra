@@ -66,7 +66,13 @@ interface Step {
 const month = () => new Date().toISOString().slice(0, 7);
 
 /** The setup checklist on Home. */
-export function SetupChecklist({ go, studioUrl }: { go: (id: PageId) => void; studioUrl?: string }) {
+export function SetupChecklist({ go, studioUrl, studio = true, dashboards = true }: {
+  go: (id: PageId) => void;
+  studioUrl?: string;
+  /** Add-ons this installation runs (docs/install/add-ons.md). */
+  studio?: boolean;
+  dashboards?: boolean;
+}) {
   const [hidden, setHidden] = useState(() => read(HIDE_KEY, false));
   const [skipped, setSkipped] = useState<string[]>(() => read(SKIP_KEY, []));
   // Opened from the account menu: show it even when every step is settled.
@@ -86,10 +92,10 @@ export function SetupChecklist({ go, studioUrl }: { go: (id: PageId) => void; st
   const policies = useLoad(() => api.get<PoliciesOverview>("/api/policies"));
   const ledger = useLoad(() => api.get<Ledger>(`/api/ledger?month=${month()}`));
   const inventory = useLoad(() => api.get<InventoryOverview>("/api/inventory"));
-  const obs = useLoad(() => api.get<ObservabilityStatus>("/api/observability"));
+  const obs = useLoad(() => (dashboards ? api.get<ObservabilityStatus>("/api/observability") : Promise.resolve(null)));
 
   const gateway = useLoad(() => api.get<GatewayData>("/api/gateway"));
-  const catalog = useLoad(() => api.get<CatalogData>("/api/studio/catalog"));
+  const catalog = useLoad(() => (studio ? api.get<CatalogData>("/api/studio/catalog") : Promise.resolve(null)));
   const [modelTest, setModelTest] = useState<{ alias: string; result: TestResult } | null>(null);
   const [testing, setTesting] = useState(false);
   const [testError, setTestError] = useState("");
@@ -119,7 +125,14 @@ export function SetupChecklist({ go, studioUrl }: { go: (id: PageId) => void; st
     href: launchBuilder ? firstAgentGuideUrl(studioUrl) : undefined,
     done: firstAgentLive,
   };
-  if (catalog.error || (catalog.data && (!catalog.data.in_sync || !catalog.data.templates.some((t) => t.approved)))) {
+  if (!studio) {
+    // Essentials: agents come from coding tools and other platforms, or from Studio once it's added.
+    firstAgent.why = "Studio, the agent builder, is an add-on. Turn it on to build agents here, or register the agents your teams run elsewhere.";
+    firstAgent.page = "studio";
+    firstAgent.action = "About Studio";
+    firstAgent.href = undefined;
+    firstAgent.done = firstAgentLive || (inventory.data?.agents.length ?? 0) > 0;
+  } else if (catalog.error || (catalog.data && (!catalog.data.in_sync || !catalog.data.templates.some((t) => t.approved)))) {
     firstAgent.why = catalog.error ? "Posterra couldn’t check the template catalog." : "Apply the Studio catalog with at least one approved template.";
     firstAgent.page = "studio";
     firstAgent.action = "Manage Studio catalog";
@@ -145,7 +158,7 @@ export function SetupChecklist({ go, studioUrl }: { go: (id: PageId) => void; st
   }
 
   const check = <T,>(l: { data: T | null }, f: (d: T) => boolean) => (l.data ? f(l.data) : null);
-  const steps: Step[] = [
+  const allSteps: Step[] = [
     firstAgent,
     {
       id: "models",
@@ -196,6 +209,8 @@ export function SetupChecklist({ go, studioUrl }: { go: (id: PageId) => void; st
       done: check(obs, (d) => d.destinations.some((x) => x.enabled)),
     },
   ];
+  // Alert destinations need the Dashboards add-on.
+  const steps = allSteps.filter((s) => dashboards || s.id !== "alerts");
 
   const settled = steps.filter((s) => s.done || skipped.includes(s.id)).length;
   const loading = steps.every((s) => s.done === null);

@@ -33,7 +33,7 @@ spec:
           echo "1. Keycloak realm discovery"
           curl -fsS http://{{ include "posterra.name" (dict "root" . "component" "keycloak") }}:8080/realms/{{ .Values.keycloak.realm }}/.well-known/openid-configuration | grep -q '"issuer"'
           {{- end }}
-          {{- if .Values.langflow.enabled }}
+          {{- if (include "posterra.on" (dict "root" . "addon" "langflow")) }}
           echo "2. Langflow health"
           curl -fsS http://{{ include "posterra.name" (dict "root" . "component" "langflow") }}:7860/health
           echo

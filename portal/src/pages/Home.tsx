@@ -23,7 +23,7 @@ import { ms } from "./Operations";
 import { periodLabel, usePeriod } from "../period";
 import { ICONS } from "../App";
 import { AreaChart, BarList, Donut, SegmentBar, OTHER, SERIES, STATUS, Stat, compact, fillDays, money, pct, perDay } from "../charts";
-import { Badge, Button, Card, Empty, useLoad } from "../ui";
+import { Badge, Button, Card, Empty, hasAddOn, useLoad } from "../ui";
 
 function weekChange(values: number[]): number | null {
   if (values.length < 14) return null;
@@ -575,7 +575,7 @@ export default function Home({ me, go, accessRequests, skillRequests }: {
         </Card>
       </div>
 
-      <SetupChecklist go={go} studioUrl={me?.studio_url} />
+      <SetupChecklist go={go} studioUrl={me?.studio_url} studio={hasAddOn(me, "studio")} dashboards={hasAddOn(me, "dashboards")} />
     </div>
   );
 }

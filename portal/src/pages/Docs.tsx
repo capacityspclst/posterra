@@ -20,6 +20,7 @@ export default function Docs() {
           <a href="#getting-started">Getting started</a>
           <a href="#guardrails-fallbacks">Guardrails and fallbacks</a>
           <a href="#entra">Microsoft Entra ID</a>
+          <a href="#add-ons">Add-ons</a>
         </nav>
         <Card id="install" title="Install Posterra">
           <h3>Before you start</h3>
@@ -33,6 +34,7 @@ export default function Docs() {
             <li>From a Posterra release archive that includes the installer and has a matching published image, run <code>./deploy/install.sh</code>.</li>
             <li>Choose your deployment target. Enter the Posterra domain and the VM or shared ingress address.</li>
             <li>If DNS needs updating, add the record the installer shows, then press Enter to check again.</li>
+            <li>Choose add-ons, or press Enter for Essentials. You can add any of them later. See <a href="#add-ons">Add-ons</a>.</li>
             <li>Set and confirm your admin password. When the service checks pass, open the printed console URL and sign in as <code>posterra-admin</code>.</li>
           </ol>
           <p><a href="#getting-started">Continue to Getting started</a></p>
@@ -42,7 +44,7 @@ export default function Docs() {
             <li><a href="#install">Install Posterra</a> and sign in with the admin password you chose.</li>
             <li>Check <strong>Operations → Health</strong>. If your install has no model yet, connect one in <strong>Build → Models → Cloud providers</strong>, then test its alias in <strong>Build → Gateway → Aliases and fallbacks</strong>.</li>
             <li>Add users under <strong>Operations → Users</strong>. For Microsoft work-account sign-in, follow the <a href={`${docs}/runbooks/entra-id.md`}>Entra sign-in runbook</a>.</li>
-            <li>Open Studio, run the <strong>Posterra starter agent</strong> in Playground, then publish when it’s ready. If your workspace requires approval, submit it for review first.</li>
+            <li>If Studio is on, open it, run the <strong>Posterra starter agent</strong> in Playground, then publish when it’s ready. If your workspace requires approval, submit it for review first.</li>
           </ol>
           <p><a href={`${docs}/install/first-steps.md`}>Full walkthrough after installation</a></p>
         </Card>
@@ -52,6 +54,16 @@ export default function Docs() {
           <h3>Use a local model when the cloud route fails</h3>
           <p>Open <a href="/gateway">Build → Gateway → Aliases and fallbacks</a> and choose <strong>Set up local fallback</strong>. Pick a cloud chat alias and a ready local chat model, then save. Users and agents keep using the cloud alias. The gateway can take the local route when the provider reports exhausted quota as a retryable error.</p>
           <p>Use <strong>Test</strong> on the local alias to verify that it responds. Posterra key budgets still apply. For keys limited to specific aliases, confirm they can use the local fallback alias. Test with your application’s key and check <strong>Recent calls</strong> to see which model served the request.</p>
+        </Card>
+        <Card id="add-ons" title="Add-ons">
+          <p>Posterra starts with <strong>Essentials</strong>: sign-in, this console, the model gateway with its keys, budgets and policies, and the database. Three add-ons come from the same release, each optional:</p>
+          <ul>
+            <li><strong>Studio</strong>: the visual agent builder, for making, testing and publishing agents.</li>
+            <li><strong>Traces</strong>: every agent run and model call, step by step, in Langfuse.</li>
+            <li><strong>Dashboards</strong>: metrics, alerts and logs in Prometheus and Grafana, and sending telemetry and alerts to your own tools.</li>
+          </ul>
+          <p>To add one, run the installer again and choose it, or set <code>langflow.enabled</code>, <code>langfuse.enabled</code> or <code>observability.enabled</code> to <code>true</code> in the Helm values. Your data and settings stay. Upgrades keep the add-ons an install already runs. Each add-on needs more memory and disk: see the sizing guide.</p>
+          <p><a href={`${docs}/install/add-ons.md`}>Add-ons guide</a></p>
         </Card>
         <Card id="entra" title="Connect Microsoft Entra ID">
           <ol>

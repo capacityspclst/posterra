@@ -218,6 +218,17 @@ jobs:
           echo "$out" | grep -q '"posterra-platform-api"' || { echo "no Platform API spans in Prometheus"; exit 1; }
           echo "$out" | grep -q '"span_name":"litellm_request"' || { echo "no gateway litellm_request spans in Prometheus"; exit 1; }
           echo "$out" | grep -q '"litellm_model_group":"agent-fast"' || { echo "gateway spans have no alias (litellm.model_group)"; exit 1; }
+      - name: An upgrade with add-ons on auto keeps the ones running
+        run: |
+          # docs/install/add-ons.md: auto is off on a new install and on when the
+          # install already runs the add-on. Studio and dashboards run here; traces don't.
+          helm upgrade posterra deploy/helm/posterra -n posterra --reuse-values \
+            --set langflow.enabled=auto --set langfuse.enabled=auto --set observability.enabled=auto \
+            --wait --timeout 10m
+          kubectl -n posterra get deploy posterra-langflow posterra-otel-collector
+          if kubectl -n posterra get deploy posterra-langfuse-web 2>/dev/null; then echo "traces turned on by auto"; exit 1; fi
+          env=$(kubectl -n posterra get deploy posterra-platform-api -o jsonpath='{.spec.template.spec.containers[0].env[*].name}')
+          if grep -qw POSTERRA_STUDIO_ENABLED <<<"$env"; then echo "the API was told Studio is off"; exit 1; fi
       - name: Diagnostics
         if: failure()
         run: |

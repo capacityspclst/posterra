@@ -224,13 +224,19 @@ fi
 
 # ---------------------------------------------------------------- summary
 bold "Posterra is up"
-info "Studio (builders):       http://studio.$BASE_DOMAIN"
+# Studio and traces are add-ons (docs/install/add-ons.md): list only what's installed.
+workloads=$(kubectl -n "$NAMESPACE" get deploy -o name)
+has() { grep -q -- "-$1\$" <<<"$workloads"; }
+has langflow && info "Studio (builders):       http://studio.$BASE_DOMAIN"
 info "Admin console:           http://console.$BASE_DOMAIN"
 info "Gateway admin (LiteLLM): http://gateway.$BASE_DOMAIN/ui   (break-glass)"
-info "Traces (Langfuse):       http://traces.$BASE_DOMAIN"
+has langfuse-web && info "Traces (Langfuse):       http://traces.$BASE_DOMAIN"
 info "Sign-in (Keycloak):      http://auth.$BASE_DOMAIN/realms/posterra/account"
+has langflow || info "Studio, traces and dashboards are add-ons: see docs/install/add-ons.md"
 echo
-for key in posterra-admin-password posterra-builder-password langflow-superuser-password; do
+keys="posterra-admin-password posterra-builder-password"
+has langflow && keys="$keys langflow-superuser-password"
+for key in $keys; do
   info "Retrieve $key privately: kubectl -n $NAMESPACE get secret $RELEASE-secrets -o jsonpath='{.data.$key}' | base64 -d"
 done
 info "Gateway UI       admin      / (master key) kubectl -n $NAMESPACE get secret $RELEASE-secrets -o jsonpath='{.data.litellm-master-key}' | base64 -d"

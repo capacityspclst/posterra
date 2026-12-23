@@ -38,7 +38,7 @@ template: ## Render every profile into ./build
 	helm template $(RELEASE) $(CHART) -n $(NAMESPACE) --kube-version $(KUBE_VER) -f $(CHART)/values-personal.yaml -f $(CHART)/values-dgx-spark.yaml > build/dgx-spark.yaml
 	helm template $(RELEASE) $(CHART) -n $(NAMESPACE) --kube-version $(KUBE_VER) -f $(CHART)/values-enterprise.yaml > build/enterprise.yaml
 	helm template $(RELEASE) $(CHART) -n $(NAMESPACE) --kube-version $(KUBE_VER) -f $(CHART)/ci/values-ci.yaml > build/ci.yaml
-	helm template $(RELEASE) $(CHART) -n $(NAMESPACE) --kube-version $(KUBE_VER) -f $(CHART)/values-personal.yaml --set observability.tier=standard --set observability.langfuseOtlp=true > build/observability-standard.yaml
+	helm template $(RELEASE) $(CHART) -n $(NAMESPACE) --kube-version $(KUBE_VER) -f $(CHART)/values-personal.yaml --set observability.enabled=true --set langfuse.enabled=true --set observability.tier=standard --set observability.langfuseOtlp=true > build/observability-standard.yaml
 
 validate: template ## Validate rendered manifests against Kubernetes schemas
 	kubeconform -strict -summary -kubernetes-version $(KUBE_VER) build/*.yaml

@@ -5,7 +5,7 @@ auth annotations). Sign-in is always through Keycloak.
 */ -}}
 {{- if .Values.keycloak.enabled }}
 {{- $apps := list }}
-{{- if .Values.langflow.enabled }}
+{{- if (include "posterra.on" (dict "root" . "addon" "langflow")) }}
 {{- $studioUpstreams := list (printf "http://%s:7860/" (include "posterra.name" (dict "root" . "component" "langflow"))) }}
 {{- if include "posterra.platformEnabled" . }}
 {{- /* Studio's Publish button calls the Platform API on the same origin. */}}

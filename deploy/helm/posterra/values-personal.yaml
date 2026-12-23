@@ -5,8 +5,10 @@
 #   helm upgrade --install posterra deploy/helm/posterra -n posterra --create-namespace \
 #     -f deploy/helm/posterra/values-personal.yaml
 #
-# Minimum about 16 GB RAM with langfuse.enabled=false and a 3B model,
-# 32 GB recommended for the full stack plus a 7-8B model.
+# It starts with Essentials (sign-in, the console, the gateway and the database).
+# Studio, traces and dashboards are add-ons: set langflow.enabled, langfuse.enabled
+# or observability.enabled to true (docs/install/add-ons.md). The full stack plus a
+# 7-8B model needs 32 GB of memory.
 
 global:
   baseDomain: posterra.localtest.me

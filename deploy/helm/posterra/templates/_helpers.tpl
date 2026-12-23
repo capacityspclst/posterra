@@ -7,6 +7,25 @@
 {{ include "posterra.fullname" .root }}-{{ .component }}
 {{- end -}}
 
+{{/*
+posterra.on: "true" when an add-on is on, otherwise empty. The add-ons are
+langflow (Studio), langfuse (traces) and observability (dashboards), each with
+`enabled: auto | true | false` (docs/install/add-ons.md). auto, the default, is off
+on a new install (Essentials) and on when upgrading an install that already runs the
+add-on, found with `lookup`. Rendering without a cluster (`helm template`, GitOps)
+finds nothing, so set true or false there.
+Usage: include "posterra.on" (dict "root" $ "addon" "langflow")
+*/}}
+{{- define "posterra.on" -}}
+{{- $root := .root -}}
+{{- $v := toString (index $root.Values .addon).enabled -}}
+{{- if eq $v "true" -}}true
+{{- else if has $v (list "auto" "" "<nil>") -}}
+{{- $workload := get (dict "langflow" "langflow" "langfuse" "langfuse-web" "observability" "otel-collector") .addon -}}
+{{- if lookup "apps/v1" "Deployment" $root.Release.Namespace (include "posterra.name" (dict "root" $root "component" $workload)) -}}true{{- end -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "posterra.labels" -}}
 app.kubernetes.io/name: posterra
 app.kubernetes.io/instance: {{ .root.Release.Name }}
@@ -233,7 +252,7 @@ Demo credentials only; they are documented in platform-api/posterra_platform/moc
 
 {{/* Observability (templates/observability.yaml) */}}
 {{- define "posterra.otelEnabled" -}}
-{{- if .Values.observability.enabled -}}true{{- end -}}
+{{- if (include "posterra.on" (dict "root" . "addon" "observability")) -}}true{{- end -}}
 {{- end -}}
 
 {{/*
@@ -267,17 +286,17 @@ http://{{ include "posterra.otelCollector" . }}:4318
 
 {{/* tier >= minimal: Prometheus, Alertmanager, Grafana */}}
 {{- define "posterra.otelMetricsStack" -}}
-{{- if and .Values.observability.enabled (has .Values.observability.tier (list "minimal" "standard")) -}}true{{- end -}}
+{{- if and (include "posterra.on" (dict "root" . "addon" "observability")) (has .Values.observability.tier (list "minimal" "standard")) -}}true{{- end -}}
 {{- end -}}
 
 {{/* tier standard: + Loki and Tempo */}}
 {{- define "posterra.otelFullStack" -}}
-{{- if and .Values.observability.enabled (eq .Values.observability.tier "standard") -}}true{{- end -}}
+{{- if and (include "posterra.on" (dict "root" . "addon" "observability")) (eq .Values.observability.tier "standard") -}}true{{- end -}}
 {{- end -}}
 
 {{/* Standard OTel SDK environment for a Posterra service: (dict "root" $ "service" "posterra-x" ["semconv" "http"]) */}}
 {{- define "posterra.otelEnv" -}}
-{{- if .root.Values.observability.enabled }}
+{{- if (include "posterra.on" (dict "root" .root "addon" "observability")) }}
 - name: OTEL_EXPORTER_OTLP_ENDPOINT
   value: {{ include "posterra.otelEndpoint" .root | quote }}
 - name: OTEL_EXPORTER_OTLP_PROTOCOL

@@ -1,5 +1,6 @@
 // Small building blocks. Colors come only from the theme tokens (styles.css).
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
+import type { AddOn, Me } from "./api";
 
 /**
  * Load data when the page opens or a dependency changes, and every refreshMs if set. Returns the data, an
@@ -241,4 +242,43 @@ export function usd(n: number | null | undefined): string {
   if (n == null) return "n/a";
   if (n > 0 && n < 0.01) return "<$0.01";
   return `$${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+/** What each add-on adds and the Helm setting that turns it on (docs/install/add-ons.md). */
+export const ADD_ONS: Record<AddOn, { name: string; adds: string; setting: string }> = {
+  studio: {
+    name: "Studio",
+    adds: "the visual agent builder. Builders make agents from approved templates, test them in the Playground and publish them, each with its own gateway key.",
+    setting: "langflow.enabled",
+  },
+  traces: {
+    name: "Traces",
+    adds: "every agent run and model call, step by step, in Langfuse, with the prompts, tools and timings.",
+    setting: "langfuse.enabled",
+  },
+  dashboards: {
+    name: "Dashboards",
+    adds: "metrics, alerts and logs for every Posterra service in Prometheus and Grafana, and sending telemetry and alerts to your own tools.",
+    setting: "observability.enabled",
+  },
+};
+
+/** Whether this installation runs an add-on. Consoles talking to an API before 0.8 see every add-on. */
+export function hasAddOn(me: Pick<Me, "addons"> | null | undefined, addOn: AddOn): boolean {
+  return me?.addons?.[addOn] ?? true;
+}
+
+/** Where a page needs an add-on that isn't on: what it adds and how an admin turns it on. */
+export function AddOnOff({ addOn }: { addOn: AddOn }) {
+  const a = ADD_ONS[addOn];
+  return (
+    <div className="card addon-off">
+      <h3>{a.name} is an add-on, and it isn't turned on</h3>
+      <p>{a.name} adds {a.adds}</p>
+      <p className="muted">
+        An admin turns it on by running the installer again and choosing {a.name}, or by setting <code>{a.setting}: true</code> in the Helm values.
+        Nothing else changes, and you can turn it off again. <a href="/docs#add-ons">About add-ons</a>
+      </p>
+    </div>
+  );
 }

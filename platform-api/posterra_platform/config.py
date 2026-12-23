@@ -46,7 +46,10 @@ class Settings(BaseSettings):
     keycloak_client_id: str = "posterra-platform-api"
     keycloak_client_secret: str = ""
 
-    # Langflow (Studio)
+    # Langflow (Studio). Studio is an add-on (docs/install/add-ons.md): the chart sets
+    # studio_enabled to false when langflow.enabled is off, and the console then says
+    # how to turn it on instead of calling a service that isn't there.
+    studio_enabled: bool = True
     langflow_url: str = "http://posterra-langflow:7860"
     # Studio's break-glass superuser, used only for Studio's catalog policy.
     langflow_superuser: str = ""

@@ -3,7 +3,7 @@ Langfuse, the traces UI: ClickHouse, optional S3-compatible storage (SeaweedFS),
 the web app and its worker, and a job that frees disk from log tables older
 installs kept.
 */}}
-{{- if .Values.langfuse.enabled }}
+{{- if (include "posterra.on" (dict "root" . "addon" "langfuse")) }}
 {{- $lf := .Values.langfuse }}
 {{- $web := include "posterra.name" (dict "root" . "component" "langfuse-web") }}
 {{- $worker := include "posterra.name" (dict "root" . "component" "langfuse-worker") }}

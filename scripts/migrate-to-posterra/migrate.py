@@ -267,6 +267,8 @@ def back_up(ctx: Ctx) -> None:
     (ctx.backup / "values.yaml").write_text(
         sh(["helm", "-n", ctx.old_ns, "get", "values", ctx.old_release, "-o", "yaml"])
     )
+    computed = json.loads(sh(["helm", "-n", ctx.old_ns, "get", "values", ctx.old_release, "--all", "-o", "json"]))
+    (ctx.backup / "values-addons.yaml").write_text(addon_values(computed))
     for f in ctx.backup.iterdir():
         os.chmod(f, 0o600)
     print(f"   {len(dump) // 1_000_000} MB of databases, secrets and values saved")
@@ -768,6 +770,21 @@ def wait_for_cluster_dns(ctx: Ctx, ns: str, release: str) -> None:
     print("   cluster DNS answers again")
 
 
+ADDONS = ("langflow", "langfuse", "observability")
+
+
+def addon_values(computed: dict) -> str:
+    """The add-ons (docs/install/add-ons.md) as the old release runs them, written out.
+    From 0.8 a new install starts with Essentials, and the moved install is new to its
+    namespace, so without this it would lose Studio, traces and dashboards.
+    """
+    lines = ["# Add-ons as the old release ran them (migrate.py)"]
+    for name in ADDONS:
+        on = (computed.get(name) or {}).get("enabled", True) is True
+        lines.append(f"{name}:\n  enabled: {'true' if on else 'false'}")
+    return "\n".join(lines) + "\n"
+
+
 def install(ctx: Ctx) -> None:
     if not step(ctx, f"Install Helm release {ctx.new_release} in namespace {ctx.new_ns}"):
         print("   with the old release's values under the new names")
@@ -777,7 +794,8 @@ def install(ctx: Ctx) -> None:
     vf = ctx.backup / "values-posterra.yaml"
     vf.write_text(values)
     os.chmod(vf, 0o600)
-    extra = [a for f in ctx.values for a in ("-f", f)]
+    addons = ctx.backup / "values-addons.yaml"
+    extra = (["-f", str(addons)] if addons.exists() else []) + [a for f in ctx.values for a in ("-f", f)]
     sh(
         [
             "helm",

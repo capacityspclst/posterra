@@ -83,10 +83,15 @@ export interface Me {
   is_builder?: boolean;
   console_url?: string;
   studio_url: string;
+  /** Which add-ons this installation runs (docs/install/add-ons.md). Missing means all, as before 0.8. */
+  addons?: Record<AddOn, boolean>;
   tools?: { id: string; name: string; description: string; url: string }[];
   gateway_url: string;
   version: string;
 }
+
+/** The parts of Posterra a new install can do without: Essentials is everything else. */
+export type AddOn = "studio" | "traces" | "dashboards";
 
 /** A model Posterra knows, on a local server or a cloud provider (GET /api/models). */
 export interface ModelEntry {

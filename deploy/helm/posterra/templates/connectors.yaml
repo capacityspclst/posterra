@@ -67,7 +67,7 @@ spec:
               value: postgresql+asyncpg://posterra_platform:$(POSTERRA_DB_PASSWORD)@{{ include "posterra.postgresHost" . }}:{{ include "posterra.postgresPort" . }}/posterra_platform{{ if not .Values.postgres.enabled }}?ssl={{ .Values.postgres.external.sslmode }}{{ end }}
             {{- include "posterra.secretEnv" (dict "root" . "name" "POSTERRA_ENCRYPTION_KEY" "key" "platform-encryption-key") | nindent 12 }}
             {{- include "posterra.secretEnv" (dict "root" . "name" "POSTERRA_INTERNAL_TOKEN" "key" "platform-internal-token") | nindent 12 }}
-            {{- if .Values.observability.enabled }}
+            {{- if (include "posterra.on" (dict "root" . "addon" "observability")) }}
             - name: POSTERRA_LOG_FORMAT
               value: json
             {{- include "posterra.secretEnv" (dict "root" . "name" "POSTERRA_TELEMETRY_SALT" "key" "telemetry-salt") | nindent 12 }}

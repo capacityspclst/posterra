@@ -13,7 +13,7 @@ import {
   type ObservabilityStatus,
   type Signal,
 } from "../api";
-import { Alert, Badge, Button, Card, Empty, Field, Modal, PageHeader, useLoad, when } from "../ui";
+import { AddOnOff, Alert, Badge, Button, Card, Empty, Field, Modal, PageHeader, useLoad, when } from "../ui";
 
 type Tab = "destinations" | "alerts";
 
@@ -466,11 +466,7 @@ export default function Observability() {
       />
       <Alert>{status.error || error}</Alert>
       <ApplyNote result={applied} />
-      {s && !s.enabled && (
-        <Card>
-          <Empty>Observability is turned off for this installation. Turn on observability.enabled in the Helm values to collect telemetry.</Empty>
-        </Card>
-      )}
+      {s && !s.enabled && <AddOnOff addOn="dashboards" />}
       {s?.enabled && (
         <>
           <Card

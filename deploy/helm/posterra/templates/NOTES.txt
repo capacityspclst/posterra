@@ -3,7 +3,7 @@ Posterra {{ .Chart.AppVersion }} is installed in namespace {{ .Release.Namespace
 Open:
   Builder (Langflow)      {{ include "posterra.url" (dict "root" . "name" "studio") }}
   Gateway admin (LiteLLM) {{ include "posterra.url" (dict "root" . "name" "gateway") }}/ui
-{{- if .Values.langfuse.enabled }}
+{{- if (include "posterra.on" (dict "root" . "addon" "langfuse")) }}
   Traces (Langfuse)       {{ include "posterra.url" (dict "root" . "name" "traces") }}
 {{- end }}
   Sign-in (Keycloak)      {{ include "posterra.url" (dict "root" . "name" "auth") }}/realms/{{ .Values.keycloak.realm }}/account

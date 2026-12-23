@@ -202,7 +202,7 @@ From the unpacked source archive of a [Posterra release](https://github.com/capa
 ./deploy/install.sh
 ```
 
-A pilot needs 4 vCPU, 16 GB of memory and 100 GB of disk; [sizing](docs/install/sizing.md) has the measured numbers and sizes for a department or a whole organisation. Every release is installed this way on a fresh VM in CI, and signed in to, before it is announced. If your certificate comes from an internal certificate authority, set `POSTERRA_TLS_CA_SECRET` ([guided install](docs/install/guided.md)).
+A pilot with Essentials needs 4 vCPU, 8 GB of memory and 50 GB of disk, or 16 GB and 100 GB with add-ons; [sizing](docs/install/sizing.md) has the measured numbers and sizes for a department or a whole organisation. Every release is installed this way on a fresh VM in CI, and signed in to, before it is announced. If your certificate comes from an internal certificate authority, set `POSTERRA_TLS_CA_SECRET` ([guided install](docs/install/guided.md)).
 
 **Just looking?** The [public demo](https://demo.thebayesgroup.com) is the real console with sample data and nothing to install. Use **View as** in its banner to see it as an admin, a builder or an employee.
 

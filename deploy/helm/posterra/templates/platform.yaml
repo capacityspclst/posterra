@@ -9,17 +9,17 @@ console is served by the same pod behind oauth2-proxy on the console host.
 {{- $p := .Values.platform }}
 {{- $targets := list }}
 {{- $targets = append $targets (dict "name" "Gateway (LiteLLM)" "url" (printf "%s/health/liveliness" (include "posterra.litellmUrl" .)) "kind" "litellm" "component" "litellm") }}
-{{- if .Values.langflow.enabled }}
+{{- if (include "posterra.on" (dict "root" . "addon" "langflow")) }}
 {{- $targets = append $targets (dict "name" "Studio (Langflow)" "url" (printf "http://%s:7860/health" (include "posterra.name" (dict "root" . "component" "langflow"))) "kind" "langflow" "component" "langflow") }}
 {{- end }}
 {{- $targets = append $targets (dict "name" "Sign-in (Keycloak)" "url" (printf "http://%s:8080/realms/%s" (include "posterra.name" (dict "root" . "component" "keycloak")) .Values.keycloak.realm) "kind" "keycloak" "component" "keycloak") }}
-{{- if .Values.langfuse.enabled }}
+{{- if (include "posterra.on" (dict "root" . "addon" "langfuse")) }}
 {{- $targets = append $targets (dict "name" "Traces (Langfuse)" "url" (printf "%s/api/public/health" (include "posterra.langfuseInternalUrl" .)) "kind" "langfuse" "component" "langfuse-web") }}
 {{- end }}
 {{- if eq .Values.models.ollama.mode "cluster" }}
 {{- $targets = append $targets (dict "name" "Ollama" "url" (printf "%s/api/version" (include "posterra.ollamaUrl" .)) "kind" "ollama" "component" "ollama") }}
 {{- end }}
-{{- if .Values.observability.enabled }}
+{{- if (include "posterra.on" (dict "root" . "addon" "observability")) }}
 {{- $targets = append $targets (dict "name" "Telemetry (OpenTelemetry Collector)" "url" (printf "http://%s:13133/" (include "posterra.otelCollector" .)) "kind" "http" "component" "otel-collector") }}
 {{- end }}
 {{- if include "posterra.otelMetricsStack" . }}
@@ -64,7 +64,7 @@ rules:
   - apiGroups: ["metrics.k8s.io"]
     resources: ["pods"]
     verbs: ["get", "list"]
-  {{- if .Values.observability.enabled }}
+  {{- if (include "posterra.on" (dict "root" . "addon" "observability")) }}
   # AIOps destinations: the collector's destinations overlay and credentials
   - apiGroups: [""]
     resources: ["configmaps", "secrets"]
@@ -250,7 +250,12 @@ spec:
             - name: POSTERRA_KEYCLOAK_REALM
               value: {{ .Values.keycloak.realm | quote }}
             {{- include "posterra.secretEnv" (dict "root" . "name" "POSTERRA_KEYCLOAK_CLIENT_SECRET" "key" "platform-client-secret") | nindent 12 }}
-            {{- if .Values.langflow.enabled }}
+            {{- if not (include "posterra.on" (dict "root" . "addon" "langflow")) }}
+            # Studio is an add-on that isn't on: the console says how to turn it on.
+            - name: POSTERRA_STUDIO_ENABLED
+              value: "false"
+            {{- end }}
+            {{- if (include "posterra.on" (dict "root" . "addon" "langflow")) }}
             - name: POSTERRA_LANGFLOW_URL
               value: http://{{ include "posterra.name" (dict "root" . "component" "langflow") }}:7860
             - name: POSTERRA_LANGFLOW_SUPERUSER
@@ -373,7 +378,7 @@ spec:
             - name: POSTERRA_GRAFANA_PUBLIC_URL
               value: {{ include "posterra.url" (dict "root" $ "name" "grafana") | quote }}
             {{- end }}
-            {{- if $.Values.langfuse.enabled }}
+            {{- if (include "posterra.on" (dict "root" $ "addon" "langfuse")) }}
             - name: POSTERRA_TRACES_PUBLIC_URL
               value: {{ include "posterra.url" (dict "root" $ "name" "traces") | quote }}
             {{- end }}
@@ -382,7 +387,7 @@ spec:
             {{- include "posterra.otelEnv" (dict "root" $ "service" "posterra-platform-api") | nindent 12 }}
             {{- end }}
             {{- end }}
-            {{- if .Values.langfuse.enabled }}
+            {{- if (include "posterra.on" (dict "root" . "addon" "langfuse")) }}
             # Shadow-test scores go to Langfuse next to the gateway's traces (docs/savings.md).
             - name: POSTERRA_LANGFUSE_HOST
               value: {{ include "posterra.langfuseInternalUrl" . | quote }}

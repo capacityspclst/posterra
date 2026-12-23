@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import __version__, releases
+from ..addons import addons
 from ..auth import Principal, current_principal, is_compliance, is_reviewer, require_admin
 from ..config import Settings, get_settings
 from ..db import AuditEvent, get_session
@@ -30,7 +31,8 @@ async def me(who: Principal = Depends(current_principal), settings: Settings = D
         "is_compliance": settings.discovery_enabled and is_compliance(who, settings),
         "is_reviewer": is_reviewer(who, settings),
         "is_builder": who.has(settings.builder_role) or who.has(settings.admin_role),
-        "studio_url": settings.studio_public_url,
+        "studio_url": settings.studio_public_url if settings.studio_enabled else "",
+        "addons": addons(settings),
         "gateway_url": settings.gateway_public_url,
         "console_url": settings.console_public_url,
         "version": __version__,
@@ -52,7 +54,7 @@ def tools(settings: Settings) -> list[dict[str, str]]:
             "id": "studio",
             "name": "Studio (Langflow)",
             "description": "The visual agent builder.",
-            "url": url(settings.studio_public_url),
+            "url": url(settings.studio_public_url) if settings.studio_enabled else "",
         },
         {
             "id": "gateway",

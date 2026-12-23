@@ -8,12 +8,18 @@ The Posterra Admin Console shows this history on its **Releases** page, and the 
 
 ## Unreleased
 
+### Added
+
+- **Essentials by default, with add-ons** (R6, [docs/install/add-ons.md](docs/install/add-ons.md)). A new install runs sign-in, the console and its API, the gateway, the Connector Hub, PostgreSQL and Valkey: 8 workloads instead of 19. Studio, traces and dashboards are add-ons from the same chart, chosen in the installer (`POSTERRA_ADDONS` for unattended installs) or with `langflow.enabled`, `langfuse.enabled` and `observability.enabled`. A page that needs an add-on that's off says what it adds and how to turn it on. The install test measures Essentials and the full set: Essentials uses 3.4 GiB on the whole machine at rest and fits an 8 GB VM, against 7.6 GiB with every add-on ([sizing](docs/install/sizing.md)).
+
 ### Changed
 
 - **Posterra everywhere: no trace of the old name `loom`** ([ADR-0025](docs/adr/0025-easy-start-and-posterra-everywhere.md)). The namespace and Helm release, the chart (`oci://ghcr.io/capacityspclst/posterra/charts/posterra`), the image's Python package, settings (`POSTERRA_*`), the sign-in realm, its clients, roles and groups (`posterra-builders`, `posterra-platform-admins`...), the admin account (`posterra-admin`), metrics, alerts and every page and document now say Posterra. New ingest tokens start with `posterra_ingest_`; tokens already issued keep working, and the secret detector still recognises both.
 
 ### Upgrade notes
 
+- **Upgrades keep the add-ons an install runs.** The add-on settings default to `auto`: off on a new install, on when the install already runs the add-on, so an install from before 0.8 keeps Studio, traces and dashboards. When rendering the chart without a cluster (`helm template`, GitOps), `auto` finds nothing: set `true` or `false` there. The migration from the old names writes out the add-ons the old install ran.
+- **The installer asks which add-ons to install.** Unattended installs must set `POSTERRA_ADDONS` (`none` for Essentials).
 - **An install from 0.7.2 or earlier moves once with `scripts/migrate-to-posterra/migrate.py`,** not with `helm upgrade`. It runs on the same cluster in minutes and keeps every user, password, key, agent, flow and record; `undo` restores the old install until you run `finish`. See [Upgrading from 0.7 or earlier](docs/install/upgrade-and-remove.md#upgrading-from-07-or-earlier-the-old-loom-names).
 - **`loom-admin` is now `posterra-admin`,** with the same password. Everyone signs in once more after the move.
 - **Releases up to 0.7.2 stay where they were published,** including the chart at `…/charts/loom`.

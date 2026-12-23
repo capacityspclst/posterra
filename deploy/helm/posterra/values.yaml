@@ -270,7 +270,10 @@ models:
 # Builder: Langflow (pinned; the themed fork replaces this image in Phase 1)
 # ---------------------------------------------------------------------------
 langflow:
-  enabled: true
+  # Studio is an add-on (docs/install/add-ons.md). auto: off on a new install
+  # (Essentials), kept on when upgrading an install that runs it. true or false to
+  # choose; set one of those when rendering without a cluster (GitOps).
+  enabled: auto
   image:
     repository: docker.io/langflowai/langflow
     tag: "1.13.4"
@@ -473,7 +476,8 @@ connectors:
 # Tracing: Langfuse v3 (web + worker, ClickHouse, Valkey, S3-compatible storage)
 # ---------------------------------------------------------------------------
 langfuse:
-  enabled: true
+  # Traces are an add-on: auto, true or false, as for langflow above.
+  enabled: auto
   image:
     repository: docker.io/langfuse/langfuse
     tag: "3.227.1"
@@ -533,7 +537,8 @@ langfuse:
 # Langfuse, inside the cluster.
 # ---------------------------------------------------------------------------
 observability:
-  enabled: true
+  # Dashboards are an add-on: auto, true or false, as for langflow above.
+  enabled: auto
   # minimal:  collector, Prometheus, Alertmanager, Grafana (~1.3 GB of limits)
   #           metrics, SLOs and alerts in Grafana; traces stay in Langfuse
   # standard: + Loki (logs) and Tempo (traces)            (~2.6 GB of limits)

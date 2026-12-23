@@ -7,7 +7,7 @@
 {{- $prom := include "posterra.name" (dict "root" . "component" "prometheus") }}
 {{- $loki := include "posterra.name" (dict "root" . "component" "loki") }}
 {{- $tempo := include "posterra.name" (dict "root" . "component" "tempo") }}
-{{- $langfuse := and $o.langfuseOtlp .Values.langfuse.enabled }}
+{{- $langfuse := and $o.langfuseOtlp (include "posterra.on" (dict "root" . "addon" "langfuse")) }}
 {{- $traceExporters := list "span_metrics" "forward/traces" }}
 {{- if $fullStack }}{{- $traceExporters = prepend $traceExporters "otlp_http/tempo" }}{{- end }}
 {{- $metricExporters := list "forward/metrics" }}

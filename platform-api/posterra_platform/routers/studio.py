@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import audit
 from ..adapters.langflow import BuilderError
+from ..addons import require_studio
 from ..auth import Principal, require_admin
 from ..config import Settings, get_settings
 from ..db import Setting, get_session, sessions
@@ -149,7 +150,9 @@ async def apply(catalog: dict[str, list[str]], reason: str) -> dict[str, Any]:
 
 
 async def startup_apply() -> None:
-    """Apply the approved catalog once Studio answers."""
+    """Apply the approved catalog once Studio answers (only when Studio is installed)."""
+    if not get_settings().studio_enabled:
+        return
     delay = 5
     while True:
         try:
@@ -163,7 +166,7 @@ async def startup_apply() -> None:
             delay = min(delay * 2, 120)
 
 
-@router.get("/api/studio/catalog")
+@router.get("/api/studio/catalog", dependencies=[Depends(require_studio)])
 async def get_catalog(
     session: AsyncSession = Depends(get_session),
     settings: Settings = Depends(get_settings),
@@ -210,7 +213,7 @@ class CatalogIn(BaseModel):
     templates: list[str] = Field(max_length=500)
 
 
-@router.put("/api/studio/catalog")
+@router.put("/api/studio/catalog", dependencies=[Depends(require_studio)])
 async def put_catalog(
     body: CatalogIn,
     session: AsyncSession = Depends(get_session),

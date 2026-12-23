@@ -44,6 +44,7 @@ litellm:
   replicas: 2
 
 langflow:
+  enabled: true  # add-on, on in this profile (docs/install/add-ons.md)
   # Langflow keeps local files; stay at 1 replica until Phase 3 splits the
   # builder from the published-agent runtime.
   replicas: 1
@@ -71,8 +72,13 @@ models:
   fallbacks: []
 
 langfuse:
+  enabled: true  # add-on, on in this profile (docs/install/add-ons.md)
   s3:
     enabled: false
     external:
       endpoint: https://s3.example.com      # CHANGE ME (S3-compatible endpoint)
       forcePathStyle: true
+
+# Add-on, on in this profile (docs/install/add-ons.md).
+observability:
+  enabled: true
