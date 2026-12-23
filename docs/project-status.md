@@ -115,7 +115,7 @@ Branch `claude/easy-start-plan` from `main` at `e2740f8`, by Claude Code. The fo
 The founder decided on 2026-12-17, recorded in [ADR-0025](adr/0025-easy-start-and-posterra-everywhere.md):
 - **Order:** easy start first, then Care, then Control and depth.
 - **Essentials:** new installs start with sign-in, console, gateway and database; Studio, traces and dashboards are add-ons.
-- **Rename:** no trace of `posterra` anywhere, with a tested migration for existing installs. This supersedes ADR-0021's internal names.
+- **Rename:** no trace of the old name anywhere, with a tested migration for existing installs. This supersedes ADR-0021's internal names.
 - **Enterprise:** AKS validation when a test subscription is ready.
 - **Marketplace:** the trademark search doesn't hold anything else up.
 

@@ -216,7 +216,7 @@ make up      # creates the k3d cluster, installs Posterra, prints URLs and crede
 make test    # sign-in, builder, gateway and a real model call
 ```
 
-Then open **http://console.posterra.localtest.me** and sign in as `posterra-admin`. (Internal names such as `posterra-admin`, the `posterra` chart and `*.posterra.localtest.me` date from before the rename to Posterra and are kept so existing installs upgrade cleanly.) Open **Docs → Getting started** in the console or follow the [Getting started guide](docs/install/first-steps.md).
+Then open **http://console.posterra.localtest.me** and sign in as `posterra-admin`. Open **Docs → Getting started** in the console or follow the [Getting started guide](docs/install/first-steps.md).
 
 | Profile | For |
 |---|---|
@@ -258,7 +258,7 @@ Posterra's own code and libraries use permissive licences only (MIT, BSD, Apache
 | [0.7.1](https://github.com/capacityspclst/posterra/releases/tag/v0.7.1) | Safer Studio, installs tested before release | Studio reaches only Posterra's own services, every release installed and signed in to in CI, your own certificate authority, published sizing, installer fixes for Helm 4 and newer Ubuntu kernels, My workspace split into My agents, Access & requests and My usage & privacy |
 | [0.7.0](https://github.com/capacityspclst/posterra/releases/tag/v0.7.0) | Coding agents, Posterra Code and skills | Coding agents API, Posterra Code for VS Code, skills with guidance levels, policies on agent actions, Admin console and My workspace views, key requests on Approvals |
 | 0.6.0 | What AI costs, what it buys, and how it runs | Public demo, agents from Bedrock, Vertex AI, Foundry, Copilot Studio, Agentforce and more, AI on cards and expenses, budgets and forecasts, key governance, AI operations, value |
-| 0.5.0 | Approvals, coding tools and an executive view | Posterra becomes Posterra, redesigned console, approval before publishing, coding-tools keys, executive report, signed releases, demo mode |
+| 0.5.0 | Approvals, coding tools and an executive view | Loom becomes Posterra, redesigned console, approval before publishing, coding-tools keys, executive report, signed releases, demo mode |
 | [0.4.0](https://github.com/capacityspclst/posterra/releases/tag/v0.4.0) | Control plane for all AI use | AI estate and usage, AI ledger, policies on OPA, agent inventory, savings, compliance packs, Ask Posterra, My AI |
 | 0.3.0 | Observability and operations | OpenTelemetry tracing, Grafana and AIOps destinations, Health page |
 | 0.2.0 | Cloud models, legal discovery, Connector Hub | 12 cloud providers behind the same aliases, tamper-evident prompt record, governed connections |

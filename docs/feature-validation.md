@@ -4,7 +4,7 @@ A workflow earns validated status when its main path and relevant role or failur
 
 ## 0.7.1 on the DGX Spark, December 17, 2026
 
-Every browser test in [tests/functional](../tests/functional) ran against the founder's DGX Spark install (Helm release `posterra`, revision 46, Posterra 0.7.1 from the published image) with the founder's approval. The tests create and remove their own users, keys, agents, flows and model aliases. Their model calls and audit records stay in that install's history.
+Every browser test in [tests/functional](../tests/functional) ran against the founder's DGX Spark install (Helm release under the old internal name, revision 46, Posterra 0.7.1 from the published image) with the founder's approval. The tests create and remove their own users, keys, agents, flows and model aliases. Their model calls and audit records stay in that install's history.
 
 **Why it was needed.** The suite hadn't run since 0.4.0. The console's navigation changed in 0.7.0, and the tests weren't updated with it. 19 of 21 files failed before reaching what they test. The 0.7.2 branch updates them:
 - a shared sidebar helper, [console.py](../tests/functional/console.py);

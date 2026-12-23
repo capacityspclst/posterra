@@ -74,7 +74,7 @@ To keep the option of dual licensing (Apache core plus commercial `ee/`), Poster
 
 ## Name
 
-The product was called **Posterra** until 2026-12-01. Atlassian sells a well-known software product of that name with a registered trademark in the same software classes, so the product was renamed **Posterra** before any marketing ([ADR-0021](adr/0021-rename-to-posterra.md)). Internal identifiers (the `posterra` Helm chart, namespace, Python package and Keycloak realm) keep the old codename. Customers don't see them, and renaming them would mean reinstalling.
+The product was called **Loom** until 2026-12-01. Atlassian sells a well-known software product of that name with a registered trademark in the same software classes, so the product was renamed **Posterra** before any marketing ([ADR-0021](adr/0021-rename-to-posterra.md)). Internal identifiers kept the old name until 0.8, which renamed them too ([ADR-0025](adr/0025-easy-start-and-posterra-everywhere.md)). Installs from 0.7.2 or earlier move once with the [migration](install/upgrade-and-remove.md#upgrading-from-07-or-earlier-the-old-loom-names).
 
 A first-pass check on 2026-12-01 found no software product, company, npm or PyPI package, or VS Code extension called Posterra. Two small GitHub projects have similar names: Posterrama (a self-hosted media poster display) and a personal repository called posterra. posterra.com and posterra.ai are registered by others, and posterra.io and posterra.app looked unregistered. **Before selling:** have a trademark attorney run a clearance search (USPTO classes 9 and 42, plus the EU and UK), file the mark, and secure the domains, the GitHub organisation and the VS Code Marketplace publisher name.
 
