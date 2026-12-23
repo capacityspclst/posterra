@@ -10,7 +10,7 @@ The Posterra Admin Console shows this history on its **Releases** page, and the 
 
 ### Added
 
-- **Essentials by default, with add-ons** (R6, [docs/install/add-ons.md](docs/install/add-ons.md)). A new install runs sign-in, the console and its API, the gateway, the Connector Hub, PostgreSQL and Valkey: 8 workloads instead of 19. Studio, traces and dashboards are add-ons from the same chart, chosen in the installer (`POSTERRA_ADDONS` for unattended installs) or with `langflow.enabled`, `langfuse.enabled` and `observability.enabled`. A page that needs an add-on that's off says what it adds and how to turn it on. The install test measures Essentials and the full set.
+- **Essentials by default, with add-ons** (R6, [docs/install/add-ons.md](docs/install/add-ons.md)). A new install runs sign-in, the console and its API, the gateway, the Connector Hub, PostgreSQL and Valkey: 8 workloads instead of 19. Studio, traces and dashboards are add-ons from the same chart, chosen in the installer (`POSTERRA_ADDONS` for unattended installs) or with `langflow.enabled`, `langfuse.enabled` and `observability.enabled`. A page that needs an add-on that's off says what it adds and how to turn it on. The install test measures Essentials and the full set: Essentials uses 3.4 GiB on the whole machine at rest and fits an 8 GB VM, against 7.6 GiB with every add-on ([sizing](docs/install/sizing.md)).
 
 ### Changed
 

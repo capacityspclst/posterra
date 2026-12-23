@@ -24,7 +24,7 @@ Done:
 - **CI:** the install test runs Essentials and all add-ons; the k3d smoke test checks that an upgrade on `auto` keeps the add-ons it runs.
 - **Docs:** [install/add-ons.md](install/add-ons.md), guided install, sizing, install overview, `deploy/README.md`, changelog.
 
-Open: Essentials and full-set numbers for sizing from the install test; the 8 GB target is checked there. Founder approval to push and open the PR.
+Measured by the install test on 2026-12-23: Essentials uses 3.4 GiB on the whole machine at rest (1.8 GiB in pods, limits add up to 7.2 GiB), so it fits the 8 GB target. Every add-on uses 7.6 GiB, so add-ons still need 16 GB. The sizing guide has both tables. PR #88 is open.
 
 Paths: `deploy/helm/posterra/`, `deploy/install.sh`, `deploy/local/bootstrap.sh`, `platform-api/`, `portal/src/`, `scripts/migrate-to-posterra/`, `.github/workflows/{ci,install-test}.yml`, `docs/`, `CHANGELOG.md`. Overlap: none open.
 
