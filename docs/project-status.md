@@ -11,6 +11,25 @@
 - Next: verify GitHub controls, Cloudflare preview isolation and an isolated fork PR. Validate the container build and compare audited dependencies with the image inventory.
 - Pending decisions: secure reporting destination, GitHub administrative rules and approval to push or open a PR. Deployment, release and publication each require separate authorization.
 
+## December 23 Recommended setup (0.8, S1)
+
+Branch `claude/recommended-setup` from main at `d118cb6`, by Claude Code. The founder asked (December 23) to start S1 after the one-command install (PR #89).
+
+Done:
+- **API:** `recommended.py` and `GET`/`POST /api/setup/recommended` (admins). Each item reports whether it's in place, from the live settings:
+  - **Block secrets:** a live policy that checks `input.detections.secrets`. Applying switches an existing one that's off back to monitor, or publishes one from the template in monitor mode without a replay, which is safe because monitor only logs. An admin's unpublished draft is never touched.
+  - **Approval before publishing:** the `agents.approval` setting.
+  - **A budget per person:** the new `keys.person_budget` setting, which coding-tools key requests now start from (`coding_keys.person_budget`; the installed `dev_key_budget_usd` is used until it's set).
+
+  Items are applied one at a time, so a failure (the policy engine not answering, say) leaves the rest. Every change is audited with `"via": "setup"`. Applying again changes nothing.
+- **Break-glass and backups:** listed as `later`, because they need the emergency stop (K1) and proven backups (C3). K1 adds its item when it lands.
+- **Console:** "Apply the recommended setup" is the first step of the setup checklist, with a dialog to review the items (untick any, set the budget and period), turn them on, and see each result. It's hidden when the API doesn't have the setup. The demo shows two items done and the budget to do.
+- **Docs:** getting started, changelog.
+
+Checks: 9 new API tests (a fresh install, one click, a repeat apply changing nothing, one item with its own budget, a policy switched off coming back on, a draft left alone, the engine down failing only its item, admins only, budget validation). The full API suite passed: 252 passed, 1 skipped. Ruff is clean, and the console and demo build. In a browser at 1440 and 390 px, the dialog shows its review and applied states (with the API answers faked, including one failure), with no overflow and no page errors.
+
+Paths: `platform-api/posterra_platform/{recommended,coding_keys,main}.py`, `routers/{setup,key_requests}.py`, `platform-api/tests/test_recommended.py`, `portal/src/{api.ts,styles.css,demo/data.ts}`, `portal/src/pages/{Setup,RecommendedSetup}.tsx`, `docs/install/first-steps.md`, `CHANGELOG.md`. Overlap: PR #89 (open) changes `CHANGELOG.md` and this file, in separate sections.
+
 ## December 22 Essentials by default (0.8, R6)
 
 Branch `claude/essentials` from main at `06616ed`, by Claude Code. The founder chose (December 22) to release the rename together with the Easy-start work as 0.8.0; this is its first item.

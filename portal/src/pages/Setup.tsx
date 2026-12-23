@@ -10,6 +10,7 @@ import {
   type ObservabilityStatus,
   type PoliciesOverview,
   type ProviderAccount,
+  type RecommendedSetup,
   type UserEntry,
 } from "../api";
 import type { PageId } from "../App";
@@ -17,6 +18,7 @@ import { isDemo, setDemo } from "../demo";
 import { Button, useLoad } from "../ui";
 
 import { firstAgentGuideUrl } from "./Inventory";
+import { RecommendedSetupDialog } from "./RecommendedSetup";
 import type { GatewayData, TestResult } from "./Gateway";
 import type { CatalogData } from "./Studio";
 
@@ -90,6 +92,8 @@ export function SetupChecklist({ go, studioUrl, studio = true, dashboards = true
   const users = useLoad(() => api.get<{ users: UserEntry[] }>("/api/users"));
   const entra = useLoad(() => api.get<EntraStatus>("/api/identity/entra"));
   const policies = useLoad(() => api.get<PoliciesOverview>("/api/policies"));
+  const recommended = useLoad(() => api.get<RecommendedSetup>("/api/setup/recommended"));
+  const [reviewing, setReviewing] = useState(false);
   const ledger = useLoad(() => api.get<Ledger>(`/api/ledger?month=${month()}`));
   const inventory = useLoad(() => api.get<InventoryOverview>("/api/inventory"));
   const obs = useLoad(() => (dashboards ? api.get<ObservabilityStatus>("/api/observability") : Promise.resolve(null)));
@@ -159,6 +163,14 @@ export function SetupChecklist({ go, studioUrl, studio = true, dashboards = true
 
   const check = <T,>(l: { data: T | null }, f: (d: T) => boolean) => (l.data ? f(l.data) : null);
   const allSteps: Step[] = [
+    {
+      id: "recommended",
+      title: "Apply the recommended setup",
+      why: "Block secrets in monitor mode, approval before publishing and a budget per person: what a company of 50 to 500 people starts with, in one click.",
+      action: "Review and apply",
+      run: () => setReviewing(true),
+      done: check(recommended, (d) => d.done === d.of),
+    },
     firstAgent,
     {
       id: "models",
@@ -210,7 +222,8 @@ export function SetupChecklist({ go, studioUrl, studio = true, dashboards = true
     },
   ];
   // Alert destinations need the Dashboards add-on.
-  const steps = allSteps.filter((s) => dashboards || s.id !== "alerts");
+  // The recommended setup needs an API that has it (0.8 or later).
+  const steps = allSteps.filter((s) => (dashboards || s.id !== "alerts") && (s.id !== "recommended" || !recommended.error));
 
   const settled = steps.filter((s) => s.done || skipped.includes(s.id)).length;
   const loading = steps.every((s) => s.done === null);
@@ -267,6 +280,10 @@ export function SetupChecklist({ go, studioUrl, studio = true, dashboards = true
                 onClick={next.run ?? (() => next.page && go(next.page))}>{next.action}</Button>}
           </div>
         </div>
+      )}
+      {reviewing && recommended.data && (
+        <RecommendedSetupDialog data={recommended.data} go={go} onClose={() => setReviewing(false)}
+          onApplied={() => { recommended.reload(); policies.reload(); }} />
       )}
       {testError && <p role="alert">{testError}</p>}
       {modelTest?.result.ok && <p role="status">The model returned a response. You can test a template in the Playground.</p>}

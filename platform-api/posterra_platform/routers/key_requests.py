@@ -150,14 +150,15 @@ async def list_requests(
         keys = await coding_keys.keys_of(session, r.requester)
         return max(keys, key=lambda x: x.created_at) if keys else None
 
+    budget_usd, budget_duration = await coding_keys.person_budget(session, settings)
     return {
         "pending": [_admin_view(r, cfg, await current(r)) for r in pending if r.status == "pending"],
         "recent": [_admin_view(r, cfg, None) for r in recent],
         "itsm": _itsm_view(cfg, await _servicenow(session)),
         "offered_models": await coding_keys.offered_models(session, settings),
         "defaults": {
-            "budget_usd": settings.dev_key_budget_usd,
-            "budget_duration": settings.dev_key_budget_duration,
+            "budget_usd": budget_usd,
+            "budget_duration": budget_duration,
             "days": settings.dev_key_days,
             "collect_days": settings.dev_key_collect_days,
         },
@@ -261,6 +262,7 @@ async def approve(
             who.username, "keys.request_approve", f"user:{r.requester}", coding_keys.detail(r, key_id=target.id)
         )
         return _admin_view(r, cfg, target)
+    budget_usd, budget_duration = await coding_keys.person_budget(session, settings)
     k = ApiKey(
         id=new_id(),
         name=KEY_NAME,
@@ -269,8 +271,8 @@ async def approve(
         owner=r.requester,
         workspace="",
         models=models,
-        budget_usd=settings.dev_key_budget_usd if body.budget_usd is None else body.budget_usd,
-        budget_duration=body.budget_duration or settings.dev_key_budget_duration,
+        budget_usd=budget_usd if body.budget_usd is None else body.budget_usd,
+        budget_duration=body.budget_duration or budget_duration,
         expires_at=now() + timedelta(days=days) if days else None,
         created_by=who.username,
         groups=list(r.groups or []),

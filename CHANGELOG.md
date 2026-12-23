@@ -10,6 +10,7 @@ The Posterra Admin Console shows this history on its **Releases** page, and the 
 
 ### Added
 
+- **Recommended setup in one click** (S1). The first step of the setup checklist turns on what we recommend for a company of 50 to 500 people: Block secrets in monitor mode, approval before publishing, and a budget per person for coding-tools keys ($50 every 30 days unless you change it). Review each setting and untick any before turning them on. It only turns settings on, never touches a policy draft of yours, and audits every change. A break-glass key and a backup schedule are listed as coming with the emergency stop and proven backups ([getting started](docs/install/first-steps.md)).
 - **Essentials by default, with add-ons** (R6, [docs/install/add-ons.md](docs/install/add-ons.md)). A new install runs sign-in, the console and its API, the gateway, the Connector Hub, PostgreSQL and Valkey: 8 workloads instead of 19. Studio, traces and dashboards are add-ons from the same chart, chosen in the installer (`POSTERRA_ADDONS` for unattended installs) or with `langflow.enabled`, `langfuse.enabled` and `observability.enabled`. A page that needs an add-on that's off says what it adds and how to turn it on. The install test measures Essentials and the full set: Essentials uses 3.4 GiB on the whole machine at rest and fits an 8 GB VM, against 7.6 GiB with every add-on ([sizing](docs/install/sizing.md)).
 
 ### Changed
