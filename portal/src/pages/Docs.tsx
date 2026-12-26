@@ -27,15 +27,15 @@ export default function Docs() {
           <ul>
             <li><strong>Azure Kubernetes Service (AKS).</strong> Ask your Azure team for cluster access, the shared ingress address and class, a default StorageClass, and a wildcard TLS Secret.</li>
             <li><strong>Amazon Elastic Kubernetes Service (EKS).</strong> Ask your AWS team for the same inputs. Use a shared ingress controller that reads Kubernetes TLS Secrets, such as Traefik behind a Network Load Balancer.</li>
-            <li><strong>One Linux VM.</strong> Use a dedicated Linux VM with sudo access, a stable public address, and ports 80 and 443 open. The installer sets up k3s and obtains an HTTPS certificate.</li>
+            <li><strong>One Linux VM.</strong> Use a dedicated Linux VM with sudo access. Choose how people reach it: a public name (a public address and ports 80 and 443 open, for a free Let’s Encrypt certificate), your own certificate, or internal only, with no public DNS or open ports. The installer sets up k3s and HTTPS.</li>
           </ul>
           <h3>Run the installer</h3>
           <ol>
-            <li>From a Posterra release archive that includes the installer and has a matching published image, run <code>./deploy/install.sh</code>.</li>
-            <li>Choose your deployment target. Enter the Posterra domain and the VM or shared ingress address.</li>
+            <li>Run <code>curl -fsSLO https://github.com/capacityspclst/posterra/releases/latest/download/get-posterra.sh &amp;&amp; bash get-posterra.sh</code>. It checks the release’s checksum and signature, then starts the installer. For releases before 0.8.0, run <code>./deploy/install.sh</code> from the release’s source archive.</li>
+            <li>Choose your deployment target and, on a VM, how people reach Posterra. Enter the Posterra domain and the address. Internal only can use an automatic name for the VM’s address.</li>
             <li>If DNS needs updating, add the record the installer shows, then press Enter to check again.</li>
             <li>Choose add-ons, or press Enter for Essentials. You can add any of them later. See <a href="#add-ons">Add-ons</a>.</li>
-            <li>Set and confirm your admin password. When the service checks pass, open the printed console URL and sign in as <code>posterra-admin</code>.</li>
+            <li>Set and confirm your admin password. When the service checks pass, open the printed console URL and sign in as <code>posterra-admin</code>. Internal only: first trust the <code>posterra-ca.crt</code> file the installer saved, on each computer that opens Posterra (<a href={`${docs}/install/guided.md#trust-the-certificate-authority`}>how</a>).</li>
           </ol>
           <p><a href="#getting-started">Continue to Getting started</a></p>
         </Card>

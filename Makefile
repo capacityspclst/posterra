@@ -30,7 +30,7 @@ test: ## End-to-end check: sign-in, builder, gateway and a model call
 lint: ## Lint the chart and scripts
 	helm lint $(CHART) -f $(CHART)/values-personal.yaml
 	helm lint $(CHART) -f $(CHART)/values-enterprise.yaml
-	shellcheck deploy/install.sh deploy/local/*.sh
+	shellcheck deploy/install.sh deploy/get-posterra.sh deploy/local/*.sh
 
 template: ## Render every profile into ./build
 	@mkdir -p build
