@@ -29,6 +29,16 @@ ask() {
 required_input() {
   if [[ -n "$1" ]]; then printf '%s' "$1"; else ask "$2"; fi
 }
+# input_with_default <value> <question> <default>: the value if set; otherwise ask,
+# and Enter takes the default. Without a terminal, the default.
+input_with_default() {
+  local value
+  if [[ -n "$1" ]]; then printf '%s' "$1"; return; fi
+  if [[ -t 0 ]]; then
+    read -r -p "$2 [$3]: " value || fail "Input ended. Run the installer in a terminal or supply the documented environment variables."
+  fi
+  printf '%s' "${value:-$3}"
+}
 
 if [[ "${1:-}" == --help ]]; then
   printf '%s\n' 'Run ./deploy/install.sh to install Posterra on AKS, EKS, or a Linux VM.' \
@@ -90,8 +100,60 @@ except (URLError, OSError, ValueError, KeyError) as error:
 PYREG
 fi
 
-domain="$(required_input "${POSTERRA_DOMAIN:-}" 'Posterra domain, for example posterra.example.com')"
-endpoint="$(required_input "${POSTERRA_ENDPOINT:-}" 'Public IP address or DNS name of the VM or shared ingress')"
+# How people reach Posterra (docs/install/guided.md#how-people-reach-posterra):
+# - public: a public name, with a Let's Encrypt certificate the installer gets
+#   and renews (one VM; ports 80 and 443 open to the internet);
+# - certificate: the organisation's own certificate, from files or a Secret;
+# - internal: no public DNS or open ports; a certificate authority made on the
+#   VM issues and renews the certificate, and the admin trusts its file.
+access="${POSTERRA_ACCESS:-}"
+if [[ -z "$access" && "$target" == vm ]]; then
+  if [[ -t 0 ]]; then
+    info 'How will people reach Posterra?'
+    info "  1. A public name, with a free certificate from Let's Encrypt (ports 80 and 443 open to the internet)"
+    info '  2. Our own certificate (you have its certificate and key files)'
+    info '  3. Internal only: no public DNS or open ports, Posterra makes its own certificate authority'
+    access="$(ask 'Choose 1, 2, or 3')"
+  else
+    access=public # Unattended installs from before 0.8 keep working.
+  fi
+fi
+case "${access:-certificate}" in
+  1|public) access=public ;;
+  2|certificate) access=certificate ;;
+  3|internal) access=internal ;;
+  *) fail 'Choose public, certificate, or internal for POSTERRA_ACCESS.' ;;
+esac
+[[ "$target" == vm || "$access" == certificate ]] ||
+  fail "On AKS and EKS your cloud team provides the certificate: leave POSTERRA_ACCESS unset or set it to certificate."
+
+auto_name=''
+if [[ "$access" == internal ]]; then
+  # The VM's own address on its network, from the route it uses to leave it.
+  default_ip="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "src") {print $(i + 1); exit}}' || true)"
+  [[ -n "$default_ip" ]] || default_ip="$(hostname -I 2>/dev/null | awk '{print $1}' || true)"
+  if [[ -n "$default_ip" ]]; then
+    endpoint="$(input_with_default "${POSTERRA_ENDPOINT:-}" 'Address people on your network will use to reach this VM' "$default_ip")"
+  else
+    endpoint="$(required_input "${POSTERRA_ENDPOINT:-}" 'Address people on your network will use to reach this VM')"
+  fi
+  if [[ "$endpoint" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    # sslip.io answers <a-b-c-d>.sslip.io, and any name under it, with a.b.c.d.
+    auto_name="${endpoint//./-}.sslip.io"
+    domain="$(input_with_default "${POSTERRA_DOMAIN:-}" "Domain for Posterra in your internal DNS, or Enter for an automatic name that points at $endpoint" "$auto_name")"
+  else
+    domain="$(required_input "${POSTERRA_DOMAIN:-}" 'Domain for Posterra in your internal DNS, for example posterra.corp.example.com')"
+  fi
+  [[ "$domain" == "$auto_name" ]] || auto_name=''
+else
+  domain="$(required_input "${POSTERRA_DOMAIN:-}" 'Posterra domain, for example posterra.example.com')"
+  case "$target/$access" in
+    vm/public) question='Public IP address of this VM' ;;
+    vm/*) question='IP address or DNS name people will use to reach this VM' ;;
+    *) question='IP address or DNS name of the shared ingress' ;;
+  esac
+  endpoint="$(required_input "${POSTERRA_ENDPOINT:-}" "$question")"
+fi
 record_type="$(python3 - "$domain" "$endpoint" "$namespace" "$tls_secret,$ca_secret" <<'PY'
 import ipaddress
 import re
@@ -117,6 +179,56 @@ else:
     print("A" if address.version == 4 else "AAAA")
 PY
 )" || exit 1
+
+# The organisation's own certificate, from files. Checked here, before anything
+# is installed; loaded into the cluster once it exists. On AKS and EKS the cloud
+# team can instead create the Secret, as before.
+cert_file="${POSTERRA_TLS_CERT_FILE:-}"
+key_file="${POSTERRA_TLS_KEY_FILE:-}"
+ca_file="${POSTERRA_TLS_CA_FILE:-}"
+if [[ "$access" == certificate && -z "$cert_file" && -t 0 ]]; then
+  if [[ "$target" == vm ]]; then
+    cert_file="$(ask "Certificate file (PEM, for *.$domain, with any intermediate certificates)")"
+  else
+    read -r -p "Certificate file for *.$domain (PEM), or Enter if your cloud team created Secret $tls_secret: " cert_file ||
+      fail 'Input ended. Set POSTERRA_TLS_CERT_FILE and POSTERRA_TLS_KEY_FILE, or create the Secret, for an unattended install.'
+  fi
+  if [[ -n "$cert_file" ]]; then
+    key_file="$(required_input "$key_file" 'Private key file (PEM)')"
+    if [[ -z "$ca_file" ]]; then
+      read -r -p "Your organisation's certificate authority file, if it issued the certificate (Enter if a public authority did): " ca_file ||
+        fail 'Input ended. Set POSTERRA_TLS_CA_FILE, or leave it unset for a public certificate authority.'
+    fi
+  fi
+fi
+[[ "$access" != certificate || "$target" != vm || -n "$cert_file" ]] ||
+  fail 'Set POSTERRA_TLS_CERT_FILE and POSTERRA_TLS_KEY_FILE to your certificate and key files.'
+if [[ -n "$cert_file" ]]; then
+  need openssl
+  [[ -n "$key_file" ]] || fail 'Set POSTERRA_TLS_KEY_FILE to the private key for the certificate.'
+  for file in "$cert_file" "$key_file" ${ca_file:+"$ca_file"}; do
+    [[ -f "$file" && -r "$file" ]] || fail "Cannot read $file."
+  done
+  openssl x509 -in "$cert_file" -noout 2>/dev/null || fail "$cert_file is not a PEM certificate."
+  openssl x509 -in "$cert_file" -noout -checkend 86400 >/dev/null ||
+    fail "The certificate in $cert_file has expired or expires within a day."
+  [[ "$(openssl x509 -in "$cert_file" -noout -pubkey | openssl sha256)" == "$(openssl pkey -in "$key_file" -pubout 2>/dev/null | openssl sha256)" ]] ||
+    fail "The private key in $key_file doesn't belong to the certificate in $cert_file."
+  # Essentials needs these names. The add-ons' names (studio, traces, grafana) are
+  # warned about, so a certificate made only for Essentials still installs.
+  for host in "${hosts[@]}"; do
+    if [[ "$(openssl x509 -in "$cert_file" -noout -checkhost "$host.$domain")" != *'does match'* ]]; then
+      case "$host" in
+        auth|console|gateway|connectors) fail "The certificate doesn't cover $host.$domain. Use one for *.$domain." ;;
+        *) info "Note: the certificate doesn't cover $host.$domain, which an add-on uses." ;;
+      esac
+    fi
+  done
+  if [[ -n "$ca_file" ]]; then
+    openssl verify -CAfile "$ca_file" -untrusted "$cert_file" "$cert_file" >/dev/null 2>&1 ||
+      fail "The certificate in $cert_file was not issued by the authority in $ca_file."
+  fi
+fi
 
 # Add-ons (docs/install/add-ons.md). Essentials is the default. A choice here only
 # turns add-ons on: the rest stay on auto, so running the installer again never
@@ -167,8 +279,15 @@ if missing:
 PY
 }
 
+if [[ -n "$auto_name" ]] && ! check_dns; then
+  fail "This network's DNS doesn't answer for $auto_name. Run the installer again and enter a domain from your internal DNS, or set POSTERRA_DOMAIN."
+fi
 while ! check_dns; do
-  info "In your DNS provider, add this record:"
+  if [[ "$access" == internal ]]; then
+    info "In your internal DNS, add this record:"
+  else
+    info "In your DNS provider, add this record:"
+  fi
   info "  Name: *.$domain"
   info "  Type: $record_type"
   info "  Value: $endpoint"
@@ -197,7 +316,6 @@ get_password() {
 temp="$(mktemp -d)"
 trap 'rm -rf "$temp"' EXIT
 if [[ "$target" == vm ]]; then
-  auto_tls=1
   "$root/deploy/apparmor/apply.sh" || fail 'Could not load the AppArmor profile for k3s pods.'
   if ! command -v k3s >/dev/null; then
     get_password
@@ -235,7 +353,6 @@ WRAPPER
   context="$(kubectl config current-context)"
   ingress_class=traefik
 else
-  auto_tls=0
   context="${POSTERRA_CONTEXT:-$(kubectl config current-context 2>/dev/null || true)}"
   [[ -n "$context" ]] || fail 'Connect kubectl to your AKS or EKS cluster first.'
   ingress_class="${POSTERRA_INGRESS_CLASS:-}"
@@ -309,19 +426,60 @@ else
 fi
 unset password
 
-if [[ "$auto_tls" == 1 ]] && ! "${kube[@]}" -n "$namespace" get certificate posterra-https >/dev/null 2>&1 &&
-  "${kube[@]}" -n "$namespace" get secret "$tls_secret" >/dev/null 2>&1; then
-  auto_tls=0
-fi
-if [[ "$auto_tls" == 1 ]]; then
-  email="$(required_input "${POSTERRA_CERT_EMAIL:-}" 'Email for certificate notices')"
-  [[ "$email" =~ ^[[:alnum:].+_-]+@[[:alnum:].-]+\.[[:alpha:]]{2,}$ ]] || fail 'Enter a valid certificate contact email.'
+# HTTPS. The installer manages the certificate with cert-manager for public and
+# internal access; Certificate posterra-https marks a certificate it manages.
+has_certificate() {
+  "${kube[@]}" get crd certificates.cert-manager.io >/dev/null 2>&1 &&
+    "${kube[@]}" -n "$namespace" get certificate posterra-https >/dev/null 2>&1
+}
+ensure_cert_manager() {
   if ! "${kube[@]}" get crd certificates.cert-manager.io >/dev/null 2>&1; then
-    info 'Installing cert-manager to obtain and renew HTTPS certificates.'
+    info 'Installing cert-manager to issue and renew HTTPS certificates.'
     "${hel[@]}" upgrade --install cert-manager oci://quay.io/jetstack/charts/cert-manager \
       -n cert-manager --create-namespace --version "$cert_manager_version" --set crds.enabled=true --wait --timeout 5m
   fi
-  cat > "$temp/tls.yaml" <<MANIFEST
+}
+# certificate_for <issuer>: Certificate posterra-https for every Posterra name.
+certificate_for() {
+  cat <<MANIFEST
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: posterra-https
+spec:
+  secretName: "$tls_secret"
+  issuerRef:
+    name: "$1"
+    kind: Issuer
+  dnsNames:
+MANIFEST
+  for host in "${hosts[@]}"; do printf '    - "%s.%s"\n' "$host" "$domain"; done
+}
+
+auto_tls=0
+if [[ "$access" == public ]]; then
+  auto_tls=1
+  # A Secret someone made without the installer (before 0.8, the way to use your
+  # own certificate on a VM) is kept.
+  if ! has_certificate && "${kube[@]}" -n "$namespace" get secret "$tls_secret" >/dev/null 2>&1; then auto_tls=0; fi
+fi
+if [[ -n "$cert_file" ]]; then
+  # Your own certificate: run the installer again with new files to replace it.
+  if has_certificate; then "${kube[@]}" -n "$namespace" delete certificate posterra-https >/dev/null; fi
+  "${kube[@]}" -n "$namespace" create secret tls "$tls_secret" --cert "$cert_file" --key "$key_file" \
+    --dry-run=client -o yaml | "${kube[@]}" -n "$namespace" apply -f - >/dev/null
+  if [[ -n "$ca_file" ]]; then
+    ca_secret="${ca_secret:-posterra-ca}"
+    "${kube[@]}" -n "$namespace" create secret generic "$ca_secret" --from-file=ca.crt="$ca_file" \
+      --dry-run=client -o yaml | "${kube[@]}" -n "$namespace" apply -f - >/dev/null
+  fi
+  info "Loaded your certificate into Secret $tls_secret."
+elif [[ "$auto_tls" == 1 ]]; then
+  email="$(required_input "${POSTERRA_CERT_EMAIL:-}" 'Email for certificate notices')"
+  [[ "$email" =~ ^[[:alnum:].+_-]+@[[:alnum:].-]+\.[[:alpha:]]{2,}$ ]] || fail 'Enter a valid certificate contact email.'
+  ensure_cert_manager
+  {
+    cat <<MANIFEST
 apiVersion: cert-manager.io/v1
 kind: Issuer
 metadata:
@@ -338,23 +496,73 @@ spec:
             ingressClassName: "$ingress_class"
             serviceType: ClusterIP
 ---
-apiVersion: cert-manager.io/v1
-kind: Certificate
-metadata:
-  name: posterra-https
-spec:
-  secretName: "$tls_secret"
-  issuerRef:
-    name: posterra-https
-    kind: Issuer
-  dnsNames:
 MANIFEST
-  for host in "${hosts[@]}"; do printf '    - "%s.%s"\n' "$host" "$domain"; done >> "$temp/tls.yaml"
+    certificate_for posterra-https
+  } > "$temp/tls.yaml"
   "${kube[@]}" -n "$namespace" apply -f "$temp/tls.yaml"
   if ! "${kube[@]}" -n "$namespace" wait --for=condition=Ready certificate/posterra-https --timeout=5m; then
     "${kube[@]}" -n "$namespace" get certificate,order,challenge
     fail "HTTPS is pending. Check DNS and that port 80 is reachable from the internet, then run the same installer again."
   fi
+elif [[ "$access" == internal ]]; then
+  # A certificate authority of this installation's own, kept in Secret
+  # posterra-internal-ca (its key never leaves the cluster, and is never
+  # replaced, so devices that trust it keep trusting it). It issues the HTTPS
+  # certificate, which cert-manager renews before it expires.
+  ensure_cert_manager
+  {
+    cat <<MANIFEST
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: posterra-internal-root
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: posterra-internal-ca
+spec:
+  isCA: true
+  commonName: "Posterra certificate authority for $domain"
+  secretName: posterra-internal-ca
+  duration: 87600h # 10 years
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Never
+  issuerRef:
+    name: posterra-internal-root
+    kind: Issuer
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: posterra-internal
+spec:
+  ca:
+    secretName: posterra-internal-ca
+---
+MANIFEST
+    certificate_for posterra-internal
+  } > "$temp/tls.yaml"
+  "${kube[@]}" -n "$namespace" apply -f "$temp/tls.yaml" >/dev/null
+  if ! "${kube[@]}" -n "$namespace" wait --for=condition=Ready certificate/posterra-internal-ca certificate/posterra-https --timeout=5m; then
+    "${kube[@]}" -n "$namespace" get certificate,certificaterequest
+    fail "The internal certificate is pending. Check the cert-manager pods, then run the same installer again."
+  fi
+  # The issued certificate's Secret carries the authority as ca.crt (and not its
+  # key), for the parts of Posterra that call the sign-in address.
+  ca_secret="${ca_secret:-$tls_secret}"
+  ca_out="$PWD/posterra-ca.crt"
+  "${kube[@]}" -n "$namespace" get secret posterra-internal-ca -o jsonpath='{.data.tls\.crt}' | base64 -d > "$temp/ca.crt"
+  [[ -s "$temp/ca.crt" ]] || fail 'Could not read the certificate authority. Run the same installer again.'
+  if ! install -m 0644 "$temp/ca.crt" "$ca_out" 2>/dev/null; then
+    ca_out="$HOME/posterra-ca.crt"
+    install -m 0644 "$temp/ca.crt" "$ca_out"
+  fi
+  ca_file="$temp/ca.crt"
 fi
 [[ "$("${kube[@]}" -n "$namespace" get secret "$tls_secret" --ignore-not-found -o jsonpath='{.type}')" == kubernetes.io/tls ]] ||
   fail "Ask your cloud team to provide a TLS certificate for *.$domain as Secret $tls_secret in namespace $namespace, then retry."
@@ -386,14 +594,23 @@ info 'Installing Posterra. The cluster will pull the release images.'
 
 console="https://console.$domain"
 issuer="https://auth.$domain/realms/posterra"
-if ! curl -fsS --retry 4 --retry-connrefused --max-time 15 "$issuer/.well-known/openid-configuration" > "$temp/oidc.json" ||
+trust=()
+if [[ -n "$ca_file" ]]; then trust=(--cacert "$ca_file"); fi
+if ! curl "${trust[@]}" -fsS --retry 4 --retry-connrefused --max-time 15 "$issuer/.well-known/openid-configuration" > "$temp/oidc.json" ||
   ! python3 -c 'import json, sys; sys.exit(json.load(sys.stdin).get("issuer") != sys.argv[1])' "$issuer" < "$temp/oidc.json"; then
   fail "The deployed sign-in endpoint is not reachable over HTTPS at $issuer. Check ingress and the TLS certificate."
 fi
-console_status="$(curl -fsSL --max-redirs 10 --max-time 30 -o /dev/null -w '%{http_code}' "$console/docs")" ||
+console_status="$(curl "${trust[@]}" -fsSL --max-redirs 10 --max-time 30 -o /dev/null -w '%{http_code}' "$console/docs")" ||
   fail "The console is not reachable over HTTPS at $console. Check ingress and the TLS certificate."
 [[ "$console_status" == 200 ]] || fail "The console sign-in flow returned HTTP $console_status."
 info ''
 info 'Posterra is ready to sign in.'
+if [[ "$access" == internal ]]; then
+  info ''
+  info "Posterra made its own certificate authority. Trust it on each computer that opens Posterra,"
+  info "the way you trust your organisation's own authority: $ca_out"
+  info 'See "Trust the certificate authority" in docs/install/guided.md. Until then, browsers warn about the certificate.'
+  info ''
+fi
 info "Open $console/docs and sign in as posterra-admin with your chosen password."
 info 'In Getting started, connect a model provider before running your first agent.'

@@ -196,13 +196,15 @@ Studio can only reach Posterra's own services (a NetworkPolicy), and only the ga
 
 For **Azure Kubernetes Service (AKS)**, **Amazon Elastic Kubernetes Service (EKS)**, or **one Linux VM**, use the [guided installer](docs/install/guided.md). Choose a target and set your admin password during setup.
 
-From the unpacked source archive of a [Posterra release](https://github.com/capacityspclst/posterra/releases/latest):
+From 0.8.0, one command downloads the latest [Posterra release](https://github.com/capacityspclst/posterra/releases/latest), checks its checksum and signature, and starts the installer:
 
 ```bash
-./deploy/install.sh
+curl -fsSLO https://github.com/capacityspclst/posterra/releases/latest/download/get-posterra.sh && bash get-posterra.sh
 ```
 
-A pilot with Essentials needs 4 vCPU, 8 GB of memory and 50 GB of disk, or 16 GB and 100 GB with add-ons; [sizing](docs/install/sizing.md) has the measured numbers and sizes for a department or a whole organisation. Every release is installed this way on a fresh VM in CI, and signed in to, before it is announced. If your certificate comes from an internal certificate authority, set `POSTERRA_TLS_CA_SECRET` ([guided install](docs/install/guided.md)).
+On a VM, Posterra can be reached three ways: a public name with a free Let’s Encrypt certificate, your own certificate, or internal only, with no public DNS or open ports. For releases before 0.8.0, run `./deploy/install.sh` from the release’s unpacked source archive.
+
+A pilot with Essentials needs 4 vCPU, 8 GB of memory and 50 GB of disk, or 16 GB and 100 GB with add-ons; [sizing](docs/install/sizing.md) has the measured numbers and sizes for a department or a whole organisation. Every release is installed this way on a fresh VM in CI, and signed in to, before it is announced.
 
 **Just looking?** The [public demo](https://demo.thebayesgroup.com) is the real console with sample data and nothing to install. Use **View as** in its banner to see it as an admin, a builder or an employee.
 

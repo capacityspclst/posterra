@@ -11,6 +11,39 @@
 - Next: verify GitHub controls, Cloudflare preview isolation and an isolated fork PR. Validate the container build and compare audited dependencies with the image inventory.
 - Pending decisions: secure reporting destination, GitHub administrative rules and approval to push or open a PR. Deployment, release and publication each require separate authorization.
 
+## December 23 One-command install, with an internal-only option (0.8, R5)
+
+Branch `claude/one-command-install` from main at `d118cb6`, by Claude Code. The founder asked (December 23) to start R5 after Essentials merged.
+
+Scope:
+- **Three ways to reach Posterra on a VM:** a public name with Let's Encrypt (today), the organisation's own certificate (files the installer loads), and **internal only**: no public DNS, no open ports, a certificate authority made on the VM (cert-manager, renewed automatically) with a file for the admin to trust, and an automatic name that points at the VM's address if there is no internal DNS name.
+- **One command:** `get-posterra.sh`, attached to each release, downloads that release's source archive, checks its checksum and Sigstore signature, and runs the guided installer. The release workflow builds, signs and attaches the archive.
+- **Tests and docs:** the install test covers the new ways in, the script's checks have tests, and the guided install, release runbook and changelog explain them.
+
+Not in scope: ready-made VM images (later), AKS and EKS access choices beyond loading certificate files.
+
+Done:
+- **Installer:** `POSTERRA_ACCESS` (asked on a VM; unattended defaults to `public`, as before):
+  - **certificate:** `POSTERRA_TLS_CERT_FILE`, `_KEY_FILE` and `_CA_FILE` are checked with OpenSSL before anything installs (the key matches, the Essentials names are covered, valid for at least a day, issued by the authority given), and loaded into the TLS Secret and `posterra-ca`. Rerunning with new files replaces them.
+  - **internal:** asks for the VM's address (the address on its default route is the default) and a domain, with `<address>.sslip.io` as the default. A cert-manager self-signed root makes `posterra-internal-ca` (ECDSA, 10 years, key never rotated), and a CA issuer issues and renews `posterra-https`. The leaf Secret's `ca.crt` becomes `global.tls.caSecret`. The authority is saved as `posterra-ca.crt` where the installer ran, and the final checks trust it with `--cacert`.
+- **`deploy/get-posterra.sh`:** chooses the version (the stamped `release`, `POSTERRA_VERSION`, or the latest), checks `SHA256SUMS`, and checks the Sigstore bundle with cosign v2.6.6. It downloads cosign pinned by checksum, and requires the identity `release.yml@refs/tags/v<version>` from the GitHub OIDC issuer. Then it unpacks to `./posterra-<version>` and runs the installer, taking answers from `/dev/tty` when piped. `--download-only` stops after unpacking.
+- **Release workflow:** `git archive` of the tag, `cosign sign-blob --bundle` and a self-check, `get-posterra.sh` stamped with the version, `SHA256SUMS`. It creates the GitHub release from the changelog (`scripts/release_notes.py`, marked Latest), or attaches the files to a release made by hand.
+- **Install test:** the Essentials job installs internal only with the defaults, trusts `posterra-ca.crt`, then signs in at the sslip.io name. The all-add-ons job installs with your own certificate files. After a tag, jobs run through the release's `get-posterra.sh`. Installers from before 0.8 get the old pre-made Secret.
+- **Docs:** guided install (one command, how people reach Posterra, trusting the authority on Windows, macOS, Linux, iOS, Android and through device management, the new settings), README quick start, console Docs page, release runbook, changelog.
+
+Checks (local, 2026-12-23):
+- shellcheck is clean on both scripts, and actionlint on the three changed workflows.
+- 6 tests for `get-posterra.sh` (a changed archive, a bad signature, download only, the stamped version, a folder that isn't a release) and 4 for the release notes, against the real changelog too. The installer's certificate checks were run in a container: a key from another certificate, the wrong domain, a certificate for one name only, one expiring within a day, the wrong authority, and no files were each refused, and a good set reached the DNS check. Internal only's defaults found the address, the sslip.io name resolved, and the questions were walked through in a pseudo-terminal.
+- API 243 passed, 1 skipped; scripts 25; ruff clean; console and demo builds.
+
+Open:
+- The install test on the PR runs both new ways in end to end for the first time.
+- The one-command path with a real signature runs for the first time after the 0.8.0 tag.
+- Whether Posterra Code (VS Code's fetch) trusts an authority the computer trusts isn't verified. The guide offers `NODE_EXTRA_CA_CERTS` for Node.js tools.
+- The Essentials install test now depends on sslip.io answering.
+
+Paths: `deploy/install.sh`, `deploy/get-posterra.sh`, `.github/workflows/{release,install-test,ci}.yml`, `scripts/`, `docs/install/`, `docs/runbooks/releasing.md`, `CHANGELOG.md`. Overlap: no open PRs; `codex/overview-reports-first` (local, December 15) touches none of these.
+
 ## December 22 Essentials by default (0.8, R6)
 
 Branch `claude/essentials` from main at `06616ed`, by Claude Code. The founder chose (December 22) to release the rename together with the Easy-start work as 0.8.0; this is its first item.
@@ -24,7 +57,7 @@ Done:
 - **CI:** the install test runs Essentials and all add-ons; the k3d smoke test checks that an upgrade on `auto` keeps the add-ons it runs.
 - **Docs:** [install/add-ons.md](install/add-ons.md), guided install, sizing, install overview, `deploy/README.md`, changelog.
 
-Measured by the install test on 2026-12-23: Essentials uses 3.4 GiB on the whole machine at rest (1.8 GiB in pods, limits add up to 7.2 GiB), so it fits the 8 GB target. Every add-on uses 7.6 GiB, so add-ons still need 16 GB. The sizing guide has both tables. PR #88 is open.
+Measured by the install test on 2026-12-23: Essentials uses 3.4 GiB on the whole machine at rest (1.8 GiB in pods, limits add up to 7.2 GiB), so it fits the 8 GB target. Every add-on uses 7.6 GiB, so add-ons still need 16 GB. The sizing guide has both tables. Merged in PR #88 (`b5c1b9b`) on 2026-12-23.
 
 Paths: `deploy/helm/posterra/`, `deploy/install.sh`, `deploy/local/bootstrap.sh`, `platform-api/`, `portal/src/`, `scripts/migrate-to-posterra/`, `.github/workflows/{ci,install-test}.yml`, `docs/`, `CHANGELOG.md`. Overlap: none open.
 

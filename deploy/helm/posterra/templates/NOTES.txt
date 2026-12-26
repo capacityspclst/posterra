@@ -1,7 +1,9 @@
 Posterra {{ .Chart.AppVersion }} is installed in namespace {{ .Release.Namespace }}.
 
 Open:
+{{- if (include "posterra.on" (dict "root" . "addon" "langflow")) }}
   Builder (Langflow)      {{ include "posterra.url" (dict "root" . "name" "studio") }}
+{{- end }}
   Gateway admin (LiteLLM) {{ include "posterra.url" (dict "root" . "name" "gateway") }}/ui
 {{- if (include "posterra.on" (dict "root" . "addon" "langfuse")) }}
   Traces (Langfuse)       {{ include "posterra.url" (dict "root" . "name" "traces") }}
