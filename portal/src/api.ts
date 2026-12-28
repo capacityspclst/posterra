@@ -913,6 +913,28 @@ export interface PolicyDecisionRow {
 }
 
 /** The Policies page: the engine, every policy and recent decisions (GET /api/policies). */
+/** One item of the recommended setup (GET /api/setup/recommended). */
+export interface RecommendedItem {
+  id: string;
+  title: string;
+  what: string;
+  /** done: in place; todo: can be applied now; later: needs a part Posterra doesn't have yet. */
+  state: "done" | "todo" | "later";
+  now: string;
+  page?: string;
+  budget_usd?: number;
+  budget_duration?: string;
+}
+
+/** The recommended setup: its items, how many that apply are in place, and the last apply's results. */
+export interface RecommendedSetup {
+  audience: string;
+  items: RecommendedItem[];
+  done: number;
+  of: number;
+  results?: Record<string, { ok: boolean; message: string }>;
+}
+
 export interface PoliciesOverview {
   engine: "opa" | "rego-cpp";
   policies: PolicySummary[];

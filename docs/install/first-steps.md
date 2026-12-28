@@ -9,6 +9,13 @@ In the examples, `<domain>` is your base domain: `posterra.localtest.me` on a la
 1. Open the console URL printed by the installer and sign in as `posterra-admin`. Use the password you chose during setup. On a local development install, the URL is `http://console.<domain>`.
 2. You land on **Home**: spend, compliance coverage, agents needing attention and platform health on one screen. A fresh install has little data, so most charts are empty until people use it.
 3. At the top of Home, **Get Posterra ready for your organisation** lists the setup steps on this page. Each one ticks itself off when it's done, so you can follow it instead of this page. Skip any that don't apply; bring the list back from the account menu with **Setup checklist**.
+   Its first step, **Apply the recommended setup**, turns on in one click what we recommend for a company of 50 to 500 people. Choose **Review and apply** to see each setting first. You can untick any of them, or change the budget, before you choose **Turn on**:
+   - **Block secrets, in monitor mode.** Model calls, connector actions and coding-agent actions that contain an API key, token, private key or password are logged, not blocked. On **Governance → Policies**, check what it would have blocked, then switch it to **enforce**.
+   - **Approval before publishing.** A reviewer approves each agent before it's first published, on **Approvals**.
+   - **A budget per person.** Each person's key for coding tools starts with a spending limit, $50 every 30 days unless you change it. Keys people already have keep theirs.
+
+   It only turns settings on, and each one changes later on its own page, as usual. Every change is in the audit log. Two more items arrive with later work: a break-glass key that keeps working during an emergency stop, and a backup schedule.
+
    To see what Posterra looks like when it's in use, choose **Show demo data** in the account menu. Every page fills with a sample organisation, in your browser only: nothing is written to this install, and other admins still see the real data. **Leave demo** on the banner returns to it.
 4. Use the sidebar to open **Overview**, **Approvals**, **AI usage & costs**, **Governance**, **Platform settings**, and **Help**. Press **Ctrl K** (⌘ K on a Mac) to jump to any page by name.
 5. The **Tools** menu in the top bar opens Studio, the gateway admin UI, Grafana, Langfuse and Keycloak's admin console, all with the same sign-in.

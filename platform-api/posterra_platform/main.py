@@ -48,6 +48,7 @@ from .routers import (
     policies,
     providers,
     savings,
+    setup,
     skills,
     studio,
     tool_sign_in,
@@ -169,6 +170,7 @@ def create_app() -> FastAPI:
         ide.router,
         skills.router,
         tool_sign_in.router,
+        setup.router,
     ):
         app.include_router(r)
     telemetry.instrument_app(app)
