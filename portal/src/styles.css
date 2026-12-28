@@ -2074,6 +2074,85 @@ main {
 .setup-next .setup-title {
   font-weight: 600;
 }
+/* Recommended setup (pages/RecommendedSetup.tsx) */
+.recommended {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.recommended-item {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 12px 0;
+  border-top: 1px solid hsl(var(--border));
+}
+.recommended-item:first-child {
+  border-top: 0;
+}
+.recommended-item > input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin: 2px 1px 0;
+  flex: none;
+  accent-color: hsl(var(--primary));
+}
+.recommended-item > .setup-mark {
+  margin-top: 1px;
+}
+.recommended-done > .setup-mark {
+  border-color: hsl(var(--posterra-success));
+  background: hsl(var(--posterra-success));
+}
+.recommended-failed > .setup-mark {
+  border-color: hsl(var(--destructive));
+}
+.recommended-later {
+  opacity: 0.7;
+}
+.recommended-later > .setup-mark {
+  border-style: dashed;
+}
+.recommended-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.recommended-title {
+  font-weight: 600;
+}
+.recommended-now,
+.recommended-ok {
+  color: hsl(var(--posterra-success));
+}
+.recommended-later .recommended-now {
+  color: hsl(var(--muted-foreground));
+}
+.recommended-bad {
+  color: hsl(var(--destructive));
+}
+.recommended-lead {
+  margin-top: 0;
+}
+.recommended-budget {
+  margin-top: 6px;
+}
+.recommended-budget select {
+  width: auto;
+  flex: none;
+}
+.recommended-amount {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.recommended-amount input {
+  width: 76px;
+}
 .setup-actions {
   display: flex;
   align-items: center;

@@ -607,6 +607,7 @@ export function demoGet(url: string) {
     "/api/discovery/facets": { users: people, keys: [], workspaces: spaces, models: ["agent-default"], agents: ["IT helper"] },
     "/api/discovery/holds": [], "/api/discovery/exports": [], "/api/discovery/audit": [], "/api/usage/sources": usage.sources, "/api/workspaces": spaces,
     "/api/agents/reviews": reviewsDemo,
+    "/api/setup/recommended": recommendedDemo,
     "/api/key-requests": keyRequestsDemo,
     "/api/ide/settings": ideSettingsDemo(),
     "/api/skills": skillsDemo(),
@@ -616,6 +617,26 @@ export function demoGet(url: string) {
   const detail = homeless(p);
   return detail === null ? undefined : detail;
 }
+
+// The recommended setup, as the sample organisation has it: secrets watched and
+// approvals on, with the budget per person still to do.
+const recommendedDemo = {
+  audience: "a company of 50 to 500 people",
+  done: 2,
+  of: 3,
+  items: [
+    { id: "secrets", title: "Block secrets, in monitor mode", state: "done", page: "policies", now: "On, in monitor mode (Block secrets).",
+      what: "Watches every model call, connector action and coding-agent action for API keys, tokens, private keys and passwords, and logs what it would have blocked. Nothing is blocked until you switch it to enforce on the Policies page." },
+    { id: "approval", title: "Approval before publishing", state: "done", page: "approvals", now: "On.",
+      what: "A reviewer approves each agent before it's first published. Admins can still publish directly." },
+    { id: "budget", title: "A budget per person", state: "todo", page: "gateway", now: "", budget_usd: 50, budget_duration: "30d",
+      what: "Each person's key for coding tools starts with a spending limit that resets every period. Keys people already have keep theirs; change one under Gateway, Keys and budgets." },
+    { id: "break-glass", title: "An emergency-stop break-glass key", state: "later", now: "Comes with the emergency stop.",
+      what: "A named key that keeps working during an emergency stop, for the people who fix things." },
+    { id: "backups", title: "A backup schedule", state: "later", now: "Comes with proven backups in 0.9.",
+      what: "Encrypted backups every night, with a weekly test restore that proves they work." },
+  ],
+};
 
 // Coding tools for whoever the demo shows: Alex has a key, Priya has none yet,
 // and Casey's request is waiting for its ServiceNow approval.

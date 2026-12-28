@@ -37,7 +37,26 @@ Checks (local, 2026-12-28):
 
 Not yet run: real VS Code opening the link (the modal and the handler), which needs a desktop; the founder can try it with the 0.6.0 VSIX. Posterra Code 0.6.0 needs its own release (`posterra-code-v0.6.0`) after this merges: until then the console's download link points at a release that doesn't exist.
 
-Paths: `platform-api/posterra_platform/{db,coding_keys}.py`, `routers/{dev_tools,ide}.py`, the gateway sign-in proxy's routes (`deploy/helm/posterra/templates/oauth2-proxy.yaml`), `portal/src/pages/CodingTools.tsx`, `clients/vscode/`, `docs/coding-tools.md`, `docs/ide-api.md`, `CHANGELOG.md`. Overlap: PR #90 (open) changes `CHANGELOG.md` and this file in separate sections; nothing else open touches these paths.
+Paths: `platform-api/posterra_platform/{db,coding_keys}.py`, `routers/{dev_tools,ide}.py`, the gateway sign-in proxy's routes (`deploy/helm/posterra/templates/oauth2-proxy.yaml`), `portal/src/pages/CodingTools.tsx`, `clients/vscode/`, `docs/coding-tools.md`, `docs/ide-api.md`, `CHANGELOG.md`. Overlap: PR #90 changed `CHANGELOG.md` and this file in separate sections; after it merged (`3ef61cb`), main was merged into this branch.
+
+## December 23 Recommended setup (0.8, S1)
+
+Branch `claude/recommended-setup` from main at `d118cb6`, by Claude Code. The founder asked (December 23) to start S1 after the one-command install (PR #89).
+
+Done:
+- **API:** `recommended.py` and `GET`/`POST /api/setup/recommended` (admins). Each item reports whether it's in place, from the live settings:
+  - **Block secrets:** a live policy that checks `input.detections.secrets`. Applying switches an existing one that's off back to monitor, or publishes one from the template in monitor mode without a replay, which is safe because monitor only logs. An admin's unpublished draft is never touched.
+  - **Approval before publishing:** the `agents.approval` setting.
+  - **A budget per person:** the new `keys.person_budget` setting, which coding-tools key requests now start from (`coding_keys.person_budget`; the installed `dev_key_budget_usd` is used until it's set).
+
+  Items are applied one at a time, so a failure (the policy engine not answering, say) leaves the rest. Every change is audited with `"via": "setup"`. Applying again changes nothing.
+- **Break-glass and backups:** listed as `later`, because they need the emergency stop (K1) and proven backups (C3). K1 adds its item when it lands.
+- **Console:** "Apply the recommended setup" is the first step of the setup checklist, with a dialog to review the items (untick any, set the budget and period), turn them on, and see each result. It's hidden when the API doesn't have the setup. The demo shows two items done and the budget to do.
+- **Docs:** getting started, changelog.
+
+Checks: 9 new API tests (a fresh install, one click, a repeat apply changing nothing, one item with its own budget, a policy switched off coming back on, a draft left alone, the engine down failing only its item, admins only, budget validation). The full API suite passed: 252 passed, 1 skipped. Ruff is clean, and the console and demo build. In a browser at 1440 and 390 px, the dialog shows its review and applied states (with the API answers faked, including one failure), with no overflow and no page errors.
+
+Paths: `platform-api/posterra_platform/{recommended,coding_keys,main}.py`, `routers/{setup,key_requests}.py`, `platform-api/tests/test_recommended.py`, `portal/src/{api.ts,styles.css,demo/data.ts}`, `portal/src/pages/{Setup,RecommendedSetup}.tsx`, `docs/install/first-steps.md`, `CHANGELOG.md`. Overlap: PR #89 changed `CHANGELOG.md` and this file in separate sections; after it merged (`f90548d`, December 26), main was merged into this branch.
 
 ## December 23 One-command install, with an internal-only option (0.8, R5)
 
@@ -70,7 +89,7 @@ Open:
 - Whether Posterra Code (VS Code's fetch) trusts an authority the computer trusts isn't verified. The guide offers `NODE_EXTRA_CA_CERTS` for Node.js tools.
 - The Essentials install test now depends on sslip.io answering.
 
-Paths: `deploy/install.sh`, `deploy/get-posterra.sh`, `.github/workflows/{release,install-test,ci}.yml`, `scripts/`, `docs/install/`, `docs/runbooks/releasing.md`, `CHANGELOG.md`. Overlap: no open PRs; `codex/overview-reports-first` (local, December 15) touches none of these.
+Paths: `deploy/install.sh`, `deploy/get-posterra.sh`, `.github/workflows/{release,install-test,ci}.yml`, `scripts/`, `docs/install/`, `docs/runbooks/releasing.md`, `CHANGELOG.md`. Overlap: no open PRs at the time; `codex/overview-reports-first` (local, December 15) touches none of these.
 
 ## December 22 Essentials by default (0.8, R6)
 

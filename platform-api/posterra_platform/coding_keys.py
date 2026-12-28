@@ -34,6 +34,9 @@ from .deps import adapters
 log = logging.getLogger("posterra.coding_keys")
 KEY_NAME = "coding tools"
 ITSM_SETTING = "keys.request_itsm"
+# The budget each person's coding-tools key starts with, as an admin set it
+# (number: US dollars, 0 for none; value: the period), else as installed.
+BUDGET_SETTING = "keys.person_budget"
 OPEN = ("pending", "approved")
 SN_USER_MISSING = "no ServiceNow user"
 
@@ -52,6 +55,16 @@ def key_token(key: str) -> str:
 def aware(dt: Any) -> Any:
     """A datetime with UTC attached when the database returned it without a time zone."""
     return dt.replace(tzinfo=UTC) if dt is not None and dt.tzinfo is None else dt
+
+
+async def person_budget(session: AsyncSession, settings: Settings) -> tuple[float, str]:
+    """The budget a person's new coding-tools key starts with, and its period: as an
+    admin last set it (the recommended setup does), else as installed.
+    """
+    row = await session.get(Setting, BUDGET_SETTING)
+    if row is None:
+        return settings.dev_key_budget_usd, settings.dev_key_budget_duration
+    return row.number, row.value or settings.dev_key_budget_duration
 
 
 async def offered_models(session: AsyncSession, settings: Settings) -> list[str]:
