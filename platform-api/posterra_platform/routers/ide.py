@@ -12,8 +12,12 @@ else, whatever model provider is behind the gateway:
                                the policies at the "ide" point, and kept for replay
 - GET  /api/ide/skills/{name}  the files of an organisation skill the key's
                                groups may use (routers/skills.py)
+- POST /api/ide/sign-in        Open in VS Code: swap the one-time code from the
+                               console's link for the approved key, once
+                               (routers/dev_tools.py). The code is the only
+                               credential; there is no key yet.
 
-Both are also served on the gateway's address, so a client needs only the
+These are also served on the gateway's address, so a client needs only the
 gateway URL and the key. Platform admins set the rules, role defaults and
 alias capabilities, and run agent checks, with the endpoints below them.
 """
@@ -26,18 +30,20 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import audit, ide, skills
 from ..adapters.litellm import GatewayError
 from ..auth import Principal, require_admin
+from ..coding_keys import aware
 from ..config import Settings, get_settings
-from ..db import Alias, ApiKey, IdeAction, IdeClient, Policy, get_session, now
+from ..db import Alias, ApiKey, IdeAction, IdeClient, KeyRequest, Policy, get_session, now
 from ..db import Skill as SkillRow
 from ..deps import adapters
 from ..policy import detect, service
 from ..policy.engine import PolicyError
+from .dev_tools import check_collectable, collect, signin_hash
 from .keys import _alias as key_alias
 from .skills import live_skill, live_skills
 
@@ -187,6 +193,49 @@ async def skill_files(
         "sha256": v.sha256,
         "files": [{"path": p, "content_b64": b} for p, b in sorted((v.files or {}).items())],
     }
+
+
+# ------------------------------------------------------------------ sign-in
+SIGNIN_GONE = "This sign-in link has expired or was already used. In Posterra, click Open in VS Code again."
+
+
+class SignInIn(BaseModel):
+    """The one-time code from an Open in VS Code link."""
+
+    code: str = Field(min_length=20, max_length=100)
+
+
+@router.post("/sign-in")
+async def sign_in(
+    body: SignInIn,
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+    x_posterra_client: str = Header(default=""),
+) -> dict[str, Any]:
+    """Posterra Code swaps the code from an Open in VS Code link for the developer's
+    approved key. This collects the key: it works once, and Posterra forgets the
+    key afterwards. The code is 256 random bits, kept only as a hash, and stops
+    working after a few minutes, when a newer link is made, or when it's used.
+    """
+    r = (await session.scalars(select(KeyRequest).where(KeyRequest.signin_hash == signin_hash(body.code)))).first()
+    if r is None or r.signin_expires is None or aware(r.signin_expires) <= now():
+        raise HTTPException(410, SIGNIN_GONE)
+    try:
+        check_collectable(r)
+    except HTTPException:
+        raise HTTPException(410, SIGNIN_GONE) from None
+    # Claim the code atomically, so two calls with it can't both collect the key.
+    claimed = await session.execute(
+        update(KeyRequest)
+        .where(KeyRequest.id == r.id, KeyRequest.signin_hash == r.signin_hash)
+        .values(signin_hash="")
+        .execution_options(synchronize_session=False)
+    )
+    if claimed.rowcount != 1:
+        raise HTTPException(410, SIGNIN_GONE)
+    client = ide.parse_client(x_posterra_client)
+    out = await collect(session, settings, r, r.requester, via="vscode", client=client.name)
+    return {"key": out["key"], "gateway_url": out["gateway_url"], "user": r.requester}
 
 
 # ------------------------------------------------------------------ actions

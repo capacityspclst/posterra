@@ -11,6 +11,34 @@
 - Next: verify GitHub controls, Cloudflare preview isolation and an isolated fork PR. Validate the container build and compare audited dependencies with the image inventory.
 - Pending decisions: secure reporting destination, GitHub administrative rules and approval to push or open a PR. Deployment, release and publication each require separate authorization.
 
+## December 28 Open in VS Code (0.8, P1)
+
+Branch `claude/open-in-vscode` from main at `f90548d`, by Claude Code. The founder asked (December 28) to start P1 after the recommended setup (PR #90).
+
+Scope:
+- **Open in VS Code** on My workspace, Access & requests: when a coding-tools key is approved, one click opens VS Code and signs Posterra Code in with the gateway address and the key, with nothing to paste. "Show my key" stays for other tools.
+- **The key never goes in the link.** The link carries the gateway address and a one-time code (random, kept only as a hash, good for 10 minutes, replaced by a newer one). Posterra Code swaps the code for the key at the gateway's `POST /api/ide/sign-in`, which counts as collecting the key.
+- **Posterra Code asks first.** A `vscode://` link can come from any web page, so the extension names the gateway and the account and asks before it signs in or replaces a sign-in. It refuses an address that isn't HTTPS unless the developer agrees, and a key the gateway says belongs to someone other than the account the link named (a colleague's link with their own code).
+
+Not in scope: signing in another computer with a key already collected (request a new key), editors other than VS Code (Cursor and VSCodium use their own link schemes), automatic approval (P2).
+
+Done:
+- **API:** `POST /api/my-ai/coding-tools/requests/{id}/vscode` (the requester) makes the link: `vscode://posterra.posterra-code/sign-in?gateway=…&user=…&code=…`. The code is `secrets.token_urlsafe(32)`; `key_requests` keeps only its SHA-256 (`signin_hash`) and `signin_expires` (10 minutes, never past `collect_by`). A newer link replaces the code. `POST /api/ide/sign-in` (on the gateway's address, through a new skip route in the gateway's sign-in proxy) claims the code with a conditional update, so two calls can't both collect, and hands over the key through the same `collect` as Show my key. A wrong, used, expired or replaced code, or a request that's no longer approved, gets `410`. Audited as `keys.vscode_link` and `keys.collect` with `via` and the client.
+- **Posterra Code 0.6.0:** a `vscode://` handler (`onUri`) reads the link, refuses one that's incomplete, names the gateway and the account in a modal, says when it replaces a sign-in, asks before plain HTTP, and swaps the code. It refuses the key if the gateway says it belongs to someone other than the account the link named. With `posterra.mode` set to `organisation`, it refuses links to any gateway but `posterra.gatewayUrl`. The "couldn't be reached" message no longer reads "Posterra at … it couldn't be reached".
+- **Console:** Access & requests shows **Open in VS Code** next to **Show my key** when a key is approved, says what to expect, links the Posterra Code download, and checks every 3 seconds until VS Code has collected the key. The Coding tools card's header buttons wrap on a phone instead of running off the screen (they did with a key before this change).
+- **Docs:** coding tools, coding agents API (`POST /api/ide/sign-in`), Posterra Code, its README, changelog.
+
+Checks (local, 2026-12-28):
+- API: 2 new tests (the whole flow, with only the hash stored, a newer link replacing the older, one use, the audit records holding neither the code nor the key; and nothing to collect, short and wrong codes, expiry, the cap at the time to collect, Show my key collecting the code with it, and an approved key that expired). Full suite: 245 passed, 1 skipped; scripts 25; ruff check and format clean.
+- Extension: both typechecks, 112 unit tests (5 new: reading the link, refusing incomplete links, the swap sending only the code, the errors, and a key that belongs to someone else), and the 0.6.0 VSIX packages.
+- Over real HTTP: a Platform API (SQLite, development sign-in, a stand-in gateway) issued a key and a link, and the extension's own `parseSignInLink` and `exchangeSignInCode` read the link, got the key, read `/api/ide/config` with it, and were refused a second time.
+- Console: build and demo build. In a browser at 1440 and 390 px (API answers faked): approved, waiting for VS Code and signed in, with no overflow and no script errors.
+- Helm: lint clean for personal and enterprise, and the render has the new skip route.
+
+Not yet run: real VS Code opening the link (the modal and the handler), which needs a desktop; the founder can try it with the 0.6.0 VSIX. Posterra Code 0.6.0 needs its own release (`posterra-code-v0.6.0`) after this merges: until then the console's download link points at a release that doesn't exist.
+
+Paths: `platform-api/posterra_platform/{db,coding_keys}.py`, `routers/{dev_tools,ide}.py`, the gateway sign-in proxy's routes (`deploy/helm/posterra/templates/oauth2-proxy.yaml`), `portal/src/pages/CodingTools.tsx`, `clients/vscode/`, `docs/coding-tools.md`, `docs/ide-api.md`, `CHANGELOG.md`. Overlap: PR #90 changed `CHANGELOG.md` and this file in separate sections; after it merged (`3ef61cb`), main was merged into this branch.
+
 ## December 23 Recommended setup (0.8, S1)
 
 Branch `claude/recommended-setup` from main at `d118cb6`, by Claude Code. The founder asked (December 23) to start S1 after the one-command install (PR #89).

@@ -20,7 +20,7 @@ import { cleanThresholds, type BudgetView } from "./budget";
 import { History } from "./history";
 import { commandLine, LocalTools, type FileRead } from "./mcp-local";
 import { DiffContent, VsHost } from "./host";
-import { normalizeUrl, PosterraError, type ActionCheck } from "./posterra";
+import { exchangeSignInCode, normalizeUrl, parseSignInLink, PosterraError, type ActionCheck } from "./posterra";
 import type { AutoApprove, Connection, FromPanel, IdeConfig, Item, Level, Mode, PanelState, Role, SkillCard, ToPanel } from "./protocol";
 import { LEVELS, minLevel } from "./skills/levels";
 import { activate, changedFiles, gitChanges, loadSkills, skillFolders, toCard, type Skill } from "./skills/load";
@@ -249,12 +249,18 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
     return this.refreshing;
   }
 
+  /** Whether the current connection has what it needs to sign in (a key, or a service that needs none). */
+  private async isSignedIn(): Promise<boolean> {
+    const personal = this.kind() === "personal" ? this.personalConnection() : null;
+    return personal
+      ? personal.provider.keyOptional || Boolean(await this.ctx.secrets.get(PERSONAL_KEY_SECRET))
+      : Boolean(this.address() && (await this.ctx.secrets.get(KEY_SECRET)));
+  }
+
   private async doRefresh(full: boolean): Promise<void> {
     const gatewayUrl = this.address();
     const personal = this.kind() === "personal" ? this.personalConnection() : null;
-    const signedIn = personal
-      ? personal.provider.keyOptional || Boolean(await this.ctx.secrets.get(PERSONAL_KEY_SECRET))
-      : Boolean(gatewayUrl && (await this.ctx.secrets.get(KEY_SECRET)));
+    const signedIn = await this.isSignedIn();
     // The developer's own MCP servers run only while signed in to personal mode.
     if (!personal || !signedIn) this.localTools.stop();
     if (!signedIn) {
@@ -505,6 +511,66 @@ export class Controller implements vscode.WebviewViewProvider, vscode.Disposable
     await settings().update("gatewayUrl", url, vscode.ConfigurationTarget.Global);
     await this.ctx.globalState.update(KIND_STATE, "organisation");
     await this.ctx.secrets.store(KEY_SECRET, key.trim());
+    await this.refresh(true);
+    if (this.connection.state === "ready") {
+      void vscode.window.showInformationMessage(`Signed in to Posterra as ${this.connection.user}.`);
+    } else if ("problem" in this.connection && this.connection.problem) {
+      void vscode.window.showErrorMessage(this.connection.problem);
+    }
+  }
+
+  /**
+   * Open in VS Code: the Posterra console's link carries the gateway address and a
+   * one-time code, never the key. Any web page can open a vscode:// link, so this
+   * names the gateway and asks before it signs in; a gateway someone else runs
+   * would see every task. Then it swaps the code for the key at that gateway.
+   */
+  async handleUri(uri: vscode.Uri): Promise<void> {
+    const link = parseSignInLink(uri.path, uri.query);
+    if ("problem" in link) {
+      void vscode.window.showErrorMessage(link.problem);
+      return;
+    }
+    const host = new URL(link.gateway).host;
+    const current = this.gatewayUrl();
+    if (this.locked() && current && current !== link.gateway) {
+      void vscode.window.showErrorMessage(
+        `Your organisation set Posterra Code to use ${new URL(current).host}, so it won't sign in to ${host}. Ask your Posterra admin if this link should work.`,
+      );
+      return;
+    }
+    const signedIn = await this.isSignedIn();
+    const replaces =
+      signedIn && this.kind() === "personal"
+        ? " This replaces your sign-in with your own key."
+        : signedIn && current && current !== link.gateway
+          ? ` This replaces your sign-in to ${new URL(current).host}.`
+          : "";
+    const go = await vscode.window.showInformationMessage(
+      `Sign in to Posterra at ${host} as ${link.user}?`,
+      {
+        modal: true,
+        detail: `Posterra Code will send your tasks and code to ${link.gateway}, under ${link.user}'s key.${replaces} Only continue if you just clicked Open in VS Code on your own Access & requests page, and ${link.user} is you.`,
+      },
+      "Sign in",
+    );
+    if (go !== "Sign in") return;
+    if (!(await this.allowHttp(link.gateway, "your key"))) return;
+    let out: { key: string; user: string };
+    try {
+      out = await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title: `Signing in to Posterra at ${host}…` },
+        () => exchangeSignInCode(link, this.version),
+      );
+    } catch (err) {
+      void vscode.window.showErrorMessage(err instanceof Error ? err.message : String(err));
+      return;
+    }
+    if (this.kind() !== "organisation") this.stopTask();
+    await settings().update("gatewayUrl", link.gateway, vscode.ConfigurationTarget.Global);
+    await this.ctx.globalState.update(KIND_STATE, "organisation");
+    await this.ctx.secrets.store(KEY_SECRET, out.key);
+    await vscode.commands.executeCommand("posterra.chat.focus");
     await this.refresh(true);
     if (this.connection.state === "ready") {
       void vscode.window.showInformationMessage(`Signed in to Posterra as ${this.connection.user}.`);

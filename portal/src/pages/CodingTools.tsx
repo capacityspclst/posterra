@@ -2,7 +2,9 @@
 // admin approves it (with the organisation's ITSM ticket when set), and the
 // developer collects it once here, then copies the setup for Posterra Code,
 // Cline, Continue, Cursor or Claude Code. The snippets fill the key in until the page is left.
-import { useState } from "react";
+// Open in VS Code collects it straight into Posterra Code instead: the link carries a
+// one-time code, never the key, and the extension swaps the code for the key.
+import { useEffect, useState } from "react";
 import { ApiError, api, type CodingTools as Info, type KeyRequest } from "../api";
 import { Alert, Badge, Button, Card, Copy, Field, Meter, useLoad, usd, when } from "../ui";
 
@@ -26,7 +28,7 @@ interface Step {
 // The Posterra Code version this console offers: each version is its own
 // GitHub release (docs/runbooks/releasing.md). platform-api's
 // test_releases.py keeps it equal to clients/vscode/package.json.
-const POSTERRA_CODE_VERSION = "0.5.0";
+const POSTERRA_CODE_VERSION = "0.6.0";
 const POSTERRA_CODE_RELEASE = `https://github.com/capacityspclst/posterra/releases/tag/posterra-code-v${POSTERRA_CODE_VERSION}`;
 
 function steps(tool: Tool, d: Info, key: string, model: string): Step[] {
@@ -44,7 +46,7 @@ function steps(tool: Tool, d: Info, key: string, model: string): Step[] {
         },
         {
           title: "Sign in",
-          text: "Open the Posterra Code panel and click Sign in (or run “Posterra: Sign in with a Posterra key”). Enter the gateway address exactly as shown, without /v1, then your key:",
+          text: `When your key is approved, click Open in VS Code above: VS Code opens and asks to sign Posterra Code in to ${host(d.gateway_url)}, with nothing to paste. To sign in by hand instead, click Sign in in the Posterra Code panel, and enter the gateway address exactly as shown, without /v1, then your key:`,
           code: `Gateway address: ${d.gateway_url}\nKey:             ${k}`,
         },
         {
@@ -138,6 +140,21 @@ function steps(tool: Tool, d: Info, key: string, model: string): Step[] {
 
 const TOOL_NAMES = ["Posterra Code", "Cline", "Continue", "Cursor", "Claude Code", "Other"];
 
+function host(url: string) {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+}
+
+/** An Open in VS Code link: the gateway and a one-time code, never the key. */
+interface VscodeLink {
+  link: string;
+  gateway_url: string;
+  expires_at: string;
+}
+
 /** The Coding tools card in My workspace: a developer's key, requests and setup for each tool. */
 export function CodingTools() {
   const info = useLoad(() => api.get<Info>("/api/my-ai/coding-tools").catch((e) => (e instanceof ApiError && e.status === 403 ? null : Promise.reject(e))));
@@ -149,7 +166,27 @@ export function CodingTools() {
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [vscode, setVscode] = useState<VscodeLink | null>(null);
+  const [signedIn, setSignedIn] = useState(false);
   const d = info.data;
+  const waiting = d?.request?.status === "approved";
+  // While VS Code signs in, look every few seconds for the key to be collected,
+  // until the link's code stops working.
+  useEffect(() => {
+    if (!vscode) return;
+    if (!waiting) {
+      setVscode(null);
+      setSignedIn(true);
+      return;
+    }
+    const left = Date.parse(vscode.expires_at) - Date.now();
+    const poll = window.setInterval(() => void info.reload(), 3000);
+    const stop = window.setTimeout(() => window.clearInterval(poll), Math.max(0, left));
+    return () => {
+      window.clearInterval(poll);
+      window.clearTimeout(stop);
+    };
+  }, [vscode, waiting, info.reload]);
   if (!d) return info.error ? <Alert>{info.error}</Alert> : null;
   const chosen = model || d.chat_models.find((m) => /reason|frontier/.test(m)) || d.chat_models[0] || "agent-default";
   const req = d.request;
@@ -172,6 +209,12 @@ export function CodingTools() {
       const out = await api.post<{ key: string }>(`/api/my-ai/coding-tools/requests/${r.id}/collect`, {});
       setKey(out.key);
     });
+  const openVscode = (r: KeyRequest) =>
+    run(async () => {
+      const out = await api.post<VscodeLink>(`/api/my-ai/coding-tools/requests/${r.id}/vscode`, {});
+      setVscode(out);
+      window.location.href = out.link;
+    });
   const withdraw = (r: KeyRequest) => window.confirm("Withdraw your key request?") && run(() => api.del(`/api/my-ai/coding-tools/requests/${r.id}`).then(() => undefined));
   const revoke = () =>
     window.confirm("Revoke your coding-tools key? Every tool using it stops working, and you'll need to request a new one.") &&
@@ -182,6 +225,7 @@ export function CodingTools() {
 
   return (
     <Card
+      className="coding-tools"
       title="Coding tools"
       actions={
         <>
@@ -204,6 +248,9 @@ export function CodingTools() {
         and shows up on this page. The same key gives your coding agent your organisation's connections as MCP tools.
       </p>
       <Alert>{error}</Alert>
+      {signedIn && !key && (
+        <Alert tone="ok">Posterra Code is signed in. Your key went straight to VS Code, and Posterra doesn't keep it. To use it in another tool too, request a new key.</Alert>
+      )}
       {key ? (
         <div className="coding-key">
           <div className="small">
@@ -226,7 +273,7 @@ export function CodingTools() {
           }}
         />
       ) : req && open ? (
-        <RequestStatus r={req} itsm={d.itsm} busy={busy} onCollect={() => collect(req)} onWithdraw={() => withdraw(req)} />
+        <RequestStatus r={req} itsm={d.itsm} busy={busy} vscode={vscode} onVscode={() => openVscode(req)} onCollect={() => collect(req)} onWithdraw={() => withdraw(req)} />
       ) : (
         <>
           {req && <ClosedRequest r={req} />}
@@ -390,20 +437,53 @@ function Ticket({ r }: { r: KeyRequest }) {
   );
 }
 
-function RequestStatus({ r, itsm, busy, onCollect, onWithdraw }: { r: KeyRequest; itsm: Info["itsm"]; busy: boolean; onCollect: () => void; onWithdraw: () => void }) {
+function RequestStatus({
+  r,
+  itsm,
+  busy,
+  vscode,
+  onVscode,
+  onCollect,
+  onWithdraw,
+}: {
+  r: KeyRequest;
+  itsm: Info["itsm"];
+  busy: boolean;
+  vscode: VscodeLink | null;
+  onVscode: () => void;
+  onCollect: () => void;
+  onWithdraw: () => void;
+}) {
   if (r.status === "approved")
     return (
       <div className="coding-key">
         <div className="small">
           <strong>Your key is approved</strong>
-          {r.decided_by && ` by ${r.decided_by}`}. Show it once, copy it, and set up your tool below. Collect it by {when(r.collect_by)}, or it is switched off.
+          {r.decided_by && ` by ${r.decided_by}`}. Open it in VS Code to sign Posterra Code in, or show it once to set up another tool below. Collect it by {when(r.collect_by)}, or it is switched off.
           {r.note && <div className="muted">Note: {r.note}</div>}
         </div>
-        <div>
-          <Button variant="primary" disabled={busy} onClick={onCollect}>
+        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+          <Button variant="primary" disabled={busy} onClick={onVscode}>
+            Open in VS Code
+          </Button>
+          <Button variant="secondary" disabled={busy} onClick={onCollect}>
             Show my key
           </Button>
         </div>
+        {vscode && (
+          <div className="small vscode-wait" role="status">
+            <div>
+              VS Code should open and ask to sign in to Posterra at <strong>{host(vscode.gateway_url)}</strong>. Choose Sign in there, and this page updates.
+            </div>
+            <div className="muted">
+              Didn't open? Install{" "}
+              <a href={POSTERRA_CODE_RELEASE} target="_blank" rel="noreferrer">
+                Posterra Code {POSTERRA_CODE_VERSION}
+              </a>{" "}
+              or later first, then <a href={vscode.link}>open VS Code again</a>. The link works until {new Date(vscode.expires_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.
+            </div>
+          </div>
+        )}
       </div>
     );
   const inItsm = r.ticket_kind === "catalog" && r.ticket_approval !== "approved";
