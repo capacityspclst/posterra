@@ -37,6 +37,8 @@ ITSM_SETTING = "keys.request_itsm"
 # The budget each person's coding-tools key starts with, as an admin set it
 # (number: US dollars, 0 for none; value: the period), else as installed.
 BUDGET_SETTING = "keys.person_budget"
+# Groups whose requests for a new key are approved without an admin (Keys page).
+AUTO_SETTING = "keys.auto_approve"
 OPEN = ("pending", "approved")
 SN_USER_MISSING = "no ServiceNow user"
 
@@ -55,6 +57,45 @@ def key_token(key: str) -> str:
 def aware(dt: Any) -> Any:
     """A datetime with UTC attached when the database returned it without a time zone."""
     return dt.replace(tzinfo=UTC) if dt is not None and dt.tzinfo is None else dt
+
+
+async def save_person_budget(session: AsyncSession, usd: float, duration: str) -> bool:
+    """Set the budget each person's new coding-tools key starts with. Returns whether it
+    changed. The caller commits and audits."""
+    row = await session.get(Setting, BUDGET_SETTING)
+    if row is not None and (row.number, row.value) == (usd, duration):
+        return False
+    if row is None:
+        row = Setting(key=BUDGET_SETTING)
+        session.add(row)
+    row.number, row.value = usd, duration
+    return True
+
+
+async def auto_groups(session: AsyncSession) -> list[str]:
+    """The groups whose new-key requests are approved automatically (none by default)."""
+    row = await session.get(Setting, AUTO_SETTING)
+    try:
+        groups = json.loads(row.value) if row and row.value else []
+    except ValueError:
+        groups = []
+    return [g for g in groups if isinstance(g, str) and g] if isinstance(groups, list) else []
+
+
+async def save_auto_groups(session: AsyncSession, groups: list[str]) -> None:
+    """Save the automatic-approval groups. The caller commits and audits."""
+    row = await session.get(Setting, AUTO_SETTING)
+    if row is None:
+        row = Setting(key=AUTO_SETTING)
+        session.add(row)
+    row.value = json.dumps(groups)
+
+
+def auto_group(mine: list[str] | set[str] | frozenset[str], groups: list[str]) -> str:
+    """The first automatic-approval group this person is in, or "". Groups match as
+    Keycloak paths without the leading slash, as guidance levels and skills do."""
+    have = {str(g).lstrip("/") for g in mine}
+    return next((g for g in groups if g.lstrip("/") in have), "")
 
 
 async def person_budget(session: AsyncSession, settings: Settings) -> tuple[float, str]:

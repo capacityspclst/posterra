@@ -337,6 +337,10 @@ export function CodingTools() {
   );
 }
 
+function periodWords(duration: string) {
+  return { "1d": "a day", "7d": "a week", "30d": "every 30 days" }[duration] ?? `every ${duration}`;
+}
+
 function itsmName(itsm: Info["itsm"]) {
   return itsm.name.replace(/\s*\(demo\)$/i, "") || "ServiceNow";
 }
@@ -371,7 +375,9 @@ function RequestForm({ d, changing, replacing, onCancel, onDone }: { d: Info; ch
   return (
     <div className="coding-request">
       <div className="small">
-        {changing ? "Describe the change or renewal you need. An admin reviews it and your existing secret stays the same." : d.itsm.kind
+        {changing ? "Describe the change or renewal you need. An admin reviews it and your existing secret stays the same." : d.auto.group
+          ? `You're in ${d.auto.group}, so your key is approved as soon as you send this, with a budget of ${usd(d.auto.budget_usd)} ${periodWords(d.auto.budget_duration)}. Ask for more than that and an admin decides instead.`
+          : d.itsm.kind
           ? `Your request goes to ${itsmName(d.itsm)} as a ${d.itsm.kind === "catalog" ? "catalog request" : "ticket"} and to Posterra's platform admins. You get the key here once they approve it.`
           : "Posterra's platform admins approve each request. You get the key here once they do."}
         {replacing && " The new key replaces your current one when it's approved."}
@@ -459,7 +465,7 @@ function RequestStatus({
       <div className="coding-key">
         <div className="small">
           <strong>Your key is approved</strong>
-          {r.decided_by && ` by ${r.decided_by}`}. Open it in VS Code to sign Posterra Code in, or show it once to set up another tool below. Collect it by {when(r.collect_by)}, or it is switched off.
+          {r.auto_group ? ` automatically: you're in ${r.auto_group}` : r.decided_by && ` by ${r.decided_by}`}. Open it in VS Code to sign Posterra Code in, or show it once to set up another tool below. Collect it by {when(r.collect_by)}, or it is switched off.
           {r.note && <div className="muted">Note: {r.note}</div>}
         </div>
         <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>

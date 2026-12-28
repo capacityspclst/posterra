@@ -467,3 +467,109 @@ async def test_open_in_vscode_codes_expire_and_follow_the_request(api):
         await s.commit()
     await coding_keys.poll_once()
     assert (await api.post("/api/ide/sign-in", json={"code": code})).status_code == 410
+
+
+# ------------------------------------------------------------ automatic approval
+async def test_automatic_approval_for_chosen_groups_with_the_budget_per_person(api):
+    queue = (await api.get("/api/key-requests", headers=ADMIN)).json()
+    assert queue["auto"] == {"groups": [], "groups_seen": []}
+    assert (await api.put("/api/key-requests/auto", json={"groups": ["payments"]}, headers=DEV)).status_code == 403
+    bad = await api.put("/api/key-requests/auto", json={"groups": ["bad\x01name"]}, headers=ADMIN)
+    assert bad.status_code == 400 and "isn't a group name" in bad.json()["detail"]
+
+    # Off by default: Dana's request waits for an admin
+    req = (await api.post("/api/my-ai/coding-tools/requests", json=ASK, headers=DEV)).json()
+    assert req["status"] == "pending" and api.gw.made == []
+    assert (await api.delete(f"/api/my-ai/coding-tools/requests/{req['id']}", headers=DEV)).status_code == 200
+    assert (await api.get("/api/key-requests", headers=ADMIN)).json()["auto"]["groups_seen"] == ["workspaces/payments"]
+
+    r = await api.put(
+        "/api/key-requests/auto",
+        json={"groups": ["/workspaces/payments", " workspaces/payments "], "budget_usd": 30, "budget_duration": "7d"},
+        headers=ADMIN,
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["groups"] == ["workspaces/payments"] and (r.json()["budget_usd"], r.json()["budget_duration"]) == (
+        30,
+        "7d",
+    )
+    mine = (await api.get("/api/my-ai/coding-tools", headers=DEV)).json()
+    assert mine["auto"] == {"group": "workspaces/payments", "budget_usd": 30, "budget_duration": "7d"}
+    assert (await api.get("/api/my-ai/coding-tools", headers=SAM)).json()["auto"]["group"] == ""
+
+    # Asking for more than the budget per person still goes to an admin
+    req = (await api.post("/api/my-ai/coding-tools/requests", json=ASK, headers=DEV)).json()
+    assert req["status"] == "pending" and req["auto_group"] == "" and api.gw.made == []
+    assert (await api.delete(f"/api/my-ai/coding-tools/requests/{req['id']}", headers=DEV)).status_code == 200
+
+    # Within it, the key is issued at once, with the budget per person
+    req = (await api.post("/api/my-ai/coding-tools/requests", json={**ASK, "budget_usd": 0}, headers=DEV)).json()
+    assert (
+        req["status"] == "approved" and req["auto_group"] == "workspaces/payments" and req["decided_by"] == "posterra"
+    )
+    [body] = api.gw.made
+    assert body["user_id"] == "dana" and body["max_budget"] == 30 and body["budget_duration"] == "7d"
+    assert body["models"] == ["agent-default"]
+    r = await api.post(f"/api/my-ai/coding-tools/requests/{req['id']}/collect", headers=DEV)
+    assert r.status_code == 200 and r.json()["key"] == "sk-dev0abcdefgh"
+    entries = (await api.get("/api/audit?action=keys.", headers=ADMIN)).json()
+    [issued] = [e for e in entries if e["action"] == "keys.issue"]
+    assert issued["actor"] == "posterra" and issued["detail"]["automatic"] == "workspaces/payments"
+    assert {"keys.auto_approve", "keys.person_budget", "keys.request_approve"} <= {e["action"] for e in entries}
+
+    # A change to the key waits for an admin, and so does someone outside the groups
+    [k] = [k for k in (await api.get("/api/keys", headers=ADMIN)).json()["keys"] if k.get("owner") == "dana"]
+    change = {**ASK, "change_key_id": k["id"], "models": ["agent-reasoning"], "budget_usd": 0}
+    req = (await api.post("/api/my-ai/coding-tools/requests", json=change, headers=DEV)).json()
+    assert req["status"] == "pending" and req["change_request"]
+    assert (await api.delete(f"/api/my-ai/coding-tools/requests/{req['id']}", headers=DEV)).status_code == 200
+    req = (await api.post("/api/my-ai/coding-tools/requests", json={**ASK, "budget_usd": 0}, headers=SAM)).json()
+    assert req["status"] == "pending"
+    assert (await api.delete(f"/api/my-ai/coding-tools/requests/{req['id']}", headers=SAM)).status_code == 200
+
+    # If the gateway can't create the key, the request waits for an admin instead
+    async def down(body):
+        from posterra_platform.adapters.litellm import GatewayError
+
+        raise GatewayError("down")
+
+    api.gw.generate_key = down
+    req = await api.post("/api/my-ai/coding-tools/requests", json={**ASK, "budget_usd": 0}, headers=DEV)
+    assert req.status_code == 201 and req.json()["status"] == "pending" and req.json()["auto_group"] == ""
+    assert (await api.delete(f"/api/my-ai/coding-tools/requests/{req.json()['id']}", headers=DEV)).status_code == 200
+
+    # Turned off again
+    assert (await api.put("/api/key-requests/auto", json={"groups": []}, headers=ADMIN)).json()["groups"] == []
+    assert (await api.get("/api/key-requests", headers=ADMIN)).json()["defaults"]["budget_usd"] == 30
+
+
+async def test_automatic_approval_closes_the_servicenow_ticket(api):
+    await servicenow(api, "posterra-ai-key")
+    r = await api.put("/api/key-requests/auto", json={"groups": ["workspaces/payments"]}, headers=ADMIN)
+    assert r.status_code == 200 and r.json()["budget_usd"] == 25
+    payments = headers("dana", "posterra-builder", groups=["/workspaces/payments"], email="dana@acme.example")
+    req = (await api.post("/api/my-ai/coding-tools/requests", json={**ASK, "budget_usd": 10}, headers=payments)).json()
+    assert req["status"] == "approved" and req["ticket"].startswith("RITM")
+    item = ritm(req["ticket"])
+    assert item["state"] == "3"  # Posterra closes it as done, without waiting for its approval
+    notes = " ".join(n["text"] for n in item["work_notes"])
+    assert "automatically for members of workspaces/payments" in notes and "sk-dev" not in notes
+    # The installed budget per person, since nobody changed it
+    assert api.gw.made[0]["max_budget"] == 25
+
+
+async def test_automatic_approval_needs_a_budget_per_person(api, monkeypatch):
+    # Installed with no budget limit (the chart's default)
+    monkeypatch.setenv("POSTERRA_DEV_KEY_BUDGET_USD", "0")
+    config.get_settings.cache_clear()
+    r = await api.put("/api/key-requests/auto", json={"groups": ["workspaces/payments"]}, headers=ADMIN)
+    assert r.status_code == 400 and "needs a budget per person" in r.json()["detail"]
+    assert (await api.get("/api/key-requests", headers=ADMIN)).json()["auto"]["groups"] == []
+    assert (await api.get("/api/my-ai/coding-tools", headers=DEV)).json()["auto"]["group"] == ""
+    # Choosing the groups with a budget works, and keys start with it
+    r = await api.put(
+        "/api/key-requests/auto", json={"groups": ["workspaces/payments"], "budget_usd": 15}, headers=ADMIN
+    )
+    assert r.status_code == 200 and r.json()["budget_usd"] == 15
+    req = (await api.post("/api/my-ai/coding-tools/requests", json={**ASK, "budget_usd": 0}, headers=DEV)).json()
+    assert req["status"] == "approved" and api.gw.made[0]["max_budget"] == 15

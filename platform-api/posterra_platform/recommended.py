@@ -201,13 +201,8 @@ async def _apply_approval(session: AsyncSession, settings: Settings, who: str) -
 
 async def _apply_budget(session: AsyncSession, who: str, usd: float, duration: str) -> str:
     """Set the budget each person's coding-tools key starts with."""
-    row = await session.get(Setting, coding_keys.BUDGET_SETTING)
-    if row is not None and (row.number, row.value) == (usd, duration):
+    if not await coding_keys.save_person_budget(session, usd, duration):
         return f"Already ${usd:g} every {_duration_words(duration)}."
-    if row is None:
-        row = Setting(key=coding_keys.BUDGET_SETTING)
-        session.add(row)
-    row.number, row.value = usd, duration
     await session.commit()
     await audit.record(
         who, "keys.person_budget", "keys", {"budget_usd": usd, "budget_duration": duration, "via": "setup"}

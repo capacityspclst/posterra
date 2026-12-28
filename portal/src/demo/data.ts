@@ -646,10 +646,12 @@ function codingToolsFor(role) {
     models: ["agent-default", "agent-reasoning"], chat_models: ["agent-default", "agent-reasoning"],
     offered_models: ["agent-default", "agent-fast", "agent-reasoning", "agent-frontier", "embed-default"],
     itsm: { kind: "catalog", name: "ServiceNow" },
+    auto: { group: "", budget_usd: 25, budget_duration: "30d" },
     request: null,
     key: null,
   };
-  if (role === "builder") return { ...base, models: [], chat_models: [] };
+  // The demo builder is in engineering, which an admin chose for automatic approval.
+  if (role === "builder") return { ...base, models: [], chat_models: [], auto: { ...base.auto, group: "engineering" } };
   if (role === "employee") return { ...base, models: [], chat_models: [], request: keyRequestsDemo.pending[1] };
   return {
     ...base,
@@ -677,7 +679,7 @@ const builderPublications = [
 
 const keyRequest = (id: string, who: string, name: string, tool: string, purpose: string, models: string[], budget: number, ticket: string, approval: string, hours: number) => ({
   id, status: "pending", tool, purpose, models, budget_usd: budget, ticket, ticket_kind: "catalog",
-  ticket_link: "https://acme.service-now.com/nav_to.do?uri=sc_req_item.do", ticket_approval: approval, decided_by: "", decided_at: null, note: "",
+  ticket_link: "https://acme.service-now.com/nav_to.do?uri=sc_req_item.do", ticket_approval: approval, decided_by: "", auto_group: "", decided_at: null, note: "",
   collect_by: null, collected_at: null, created_at: ago(hours), requester: who, requester_name: name, requester_email: `${who}@acme.example`,
   ticket_state: approval === "approved" ? "2" : "1", ticket_error: "", key_id: "", waiting_on_itsm: approval !== "approved", can_approve: approval === "approved", can_override: approval !== "approved", current_key: null,
 });
@@ -688,9 +690,11 @@ const keyRequestsDemo = {
   ],
   recent: [
     { ...keyRequest("kr0", "riley.novak", "Riley Novak", "Cursor", "Sales dashboards in Python.", ["agent-default"], 20, "RITM0010039", "approved", 50), status: "collected", decided_by: "jordan.patel", decided_at: ago(47), can_approve: false, can_override: false, waiting_on_itsm: false },
+    { ...keyRequest("kr0b", "morgan.lee", "Morgan Lee", "Posterra Code", "Fixing flaky tests in the billing service.", ["agent-default"], 0, "RITM0010041", "requested", 20), status: "collected", decided_by: "posterra", auto_group: "engineering", decided_at: ago(20), note: "Approved automatically for members of engineering.", can_approve: false, can_override: false, waiting_on_itsm: false },
   ],
   itsm: { connection: "servicenow", connection_id: "servicenow", connection_name: "ServiceNow", catalog_item: "posterra-ai-key", wait_for_approval: true, kind: "catalog", problem: "", connections: [{ id: "servicenow", name: "ServiceNow", enabled: true }] },
   offered_models: ["agent-default", "agent-fast", "agent-reasoning", "agent-frontier", "embed-default"],
+  auto: { groups: ["engineering"], groups_seen: ["engineering", "workspaces/payments", "workspaces/support"] },
   defaults: { budget_usd: 25, budget_duration: "30d", days: 90, collect_days: 7 },
 };
 

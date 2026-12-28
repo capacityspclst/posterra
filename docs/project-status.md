@@ -11,6 +11,21 @@
 - Next: verify GitHub controls, Cloudflare preview isolation and an isolated fork PR. Validate the container build and compare audited dependencies with the image inventory.
 - Pending decisions: secure reporting destination, GitHub administrative rules and approval to push or open a PR. Deployment, release and publication each require separate authorization.
 
+## December 28 Automatic approval (0.8, P2)
+
+Branch `claude/auto-approval`, by Claude Code. Built on main at `f90548d` with `claude/recommended-setup` (PR #90) and `claude/open-in-vscode` (PR #91) merged in, because P2's default budget is S1's budget per person and its console text sits beside P1's; the founder asked (December 28) to start P2 before those merged. After they merged (`3ef61cb`, `70151fb`), the P2 commit was moved onto main at `70151fb` unchanged. Overlap: none open.
+
+Scope: an admin chooses groups whose requests for a new coding-tools key are approved at once with the budget per person, from the Coding-tools keys card. Not in scope: automatic approval of changes to a key, per-group budgets or models, and approval rules beyond group membership.
+
+Done:
+- **API:** `keys.auto_approve` (a list of groups) beside S1's `keys.person_budget`. `PUT /api/key-requests/auto` (admins) sets the groups and, optionally, the budget, refusing groups when the budget per person is $0 (no limit). `GET /api/key-requests` returns the groups and the groups seen on requests and keys. `POST /api/my-ai/coding-tools/requests` approves a new-key request at once when the requester's groups match and they ask for no more than the budget; the key gets that budget. Issuing moved into `issue_key`, shared by the admin's approval and the automatic one, so both create the key, revoke the old one, seal it, close the ticket and audit the same way. If the gateway can't create the key, the request stays pending for an admin. `GET /api/my-ai/coding-tools` tells the developer whether they'd be approved automatically. Requests record `auto_group`.
+- **Console:** an **Automatic approval** dialog on the Coding-tools keys card (groups to tick or add, the budget per person and its period), a line on the card saying who's automatic, **Automatic (group)** in recent decisions, and the developer's request form saying the key will be approved at once and with what budget.
+- **Docs:** coding tools (automatic approval, audit), changelog.
+
+Checks (local, 2026-12-28):
+- API: 3 new tests (off by default, admins only, a bad group name, groups cleaned, the developer told, more than the budget waits, within it issued at once with the budget per person and collectable, the audit records, a change request and someone outside the groups wait, the gateway down leaves it pending, turning it off; ServiceNow's catalog ticket closed without waiting for its approval; refused with no budget per person, and the budget set in the same call). `test_coding_tools.py`, `test_recommended.py` and `test_ide.py`: 31 passed. Full suite with S1 and P1 (now on main): 257 passed, 1 skipped; scripts 25; ruff check and format clean.
+- Console: build and demo build. In a browser at 1440 and 390 px (API answers faked): the card line, the recent decision, the dialog (ticking, adding a group with a leading slash, the budget) and what it sends, the saved message, and the developer's request form, with no overflow and no script errors. The first run found the dialog's checkboxes inside one label, so they had no names of their own; they're now in fieldsets.
+
 ## December 28 Open in VS Code (0.8, P1)
 
 Branch `claude/open-in-vscode` from main at `f90548d`, by Claude Code. The founder asked (December 28) to start P1 after the recommended setup (PR #90).

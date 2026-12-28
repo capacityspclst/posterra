@@ -2526,6 +2526,14 @@ main {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+/* Automatic approval: the groups to choose from, scrolling when there are many. */
+.auto-groups {
+  display: grid;
+  gap: 6px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
 /* The Coding tools card's long actions go under its title on a phone, not off the screen. */
 .coding-tools > .card-head {
   flex-wrap: wrap;

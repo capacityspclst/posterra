@@ -1,7 +1,8 @@
 // Developers' requests for a coding-tools key, for platform admins to decide.
 // Shown on Approvals. When a ServiceNow catalog approval is still
 // pending, an admin can approve ahead of it with a reason that goes on the
-// ticket and in the audit log.
+// ticket and in the audit log. Automatic approval lets chosen groups get a new
+// key at once, with the budget per person.
 import { useEffect, useState } from "react";
 import { type AdminKeyRequest, type AliasEntry, api, type KeyRequestQueue } from "../api";
 import { Alert, Badge, Button, Card, Field, Modal, useLoad, usd, when } from "../ui";
@@ -35,6 +36,7 @@ export default function KeyRequests({ onChange }: { onChange?: () => void }) {
   const q = useLoad(() => api.get<KeyRequestQueue>("/api/key-requests"), [], 30000);
   const aliases = useLoad(() => api.get<{ aliases: AliasEntry[] }>("/api/gateway"));
   const [settings, setSettings] = useState(false);
+  const [autoOpen, setAutoOpen] = useState(false);
   const [message, setMessage] = useState("");
   const d = q.data;
   // /approvals#key-requests (the link on each ServiceNow ticket) lands here
@@ -51,12 +53,22 @@ export default function KeyRequests({ onChange }: { onChange?: () => void }) {
         id="key-requests"
         title={`Coding-tools keys${d.pending.length ? ` (${d.pending.length})` : ""}`}
         actions={
-          <Button variant="ghost" onClick={() => setSettings(true)}>
-            ITSM settings
-          </Button>
+          <>
+            <Button variant="ghost" onClick={() => setAutoOpen(true)}>
+              Automatic approval
+            </Button>
+            <Button variant="ghost" onClick={() => setSettings(true)}>
+              ITSM settings
+            </Button>
+          </>
         }
       >
-        <p className="small muted" style={{ marginTop: 0 }}>Approval workflow · {where}</p>
+        <p className="small muted" style={{ marginTop: 0 }}>
+          Approval workflow · {where} ·{" "}
+          {d.auto.groups.length
+            ? `Automatic for ${d.auto.groups.join(", ")}, up to ${usd(d.defaults.budget_usd)} ${periodWords(d.defaults.budget_duration)}`
+            : "No automatic approval"}
+        </p>
         {message && <Alert tone="ok">{message}</Alert>}
         {itsm.problem && <Alert>Key requests can't reach ITSM: {itsm.problem}</Alert>}
         {d.pending.length === 0 ? (
@@ -105,7 +117,7 @@ export default function KeyRequests({ onChange }: { onChange?: () => void }) {
                       <td>
                         <Badge tone={r.status === "collected" || r.status === "approved" ? "ok" : r.status === "rejected" || r.status === "expired" ? "bad" : "muted"}>{r.status}</Badge>
                       </td>
-                      <td>{r.decided_by || "–"}</td>
+                      <td>{r.auto_group ? `Automatic (${r.auto_group})` : r.decided_by || "–"}</td>
                       <td>{when(r.decided_at)}</td>
                       <td className="muted">{r.ticket_error || r.note || "–"}</td>
                     </tr>
@@ -116,6 +128,17 @@ export default function KeyRequests({ onChange }: { onChange?: () => void }) {
           </details>
         )}
       </Card>
+      {autoOpen && (
+        <AutoApprovalModal
+          d={d}
+          onClose={() => setAutoOpen(false)}
+          onDone={(t) => {
+            setAutoOpen(false);
+            setMessage(t);
+            q.reload();
+          }}
+        />
+      )}
       {settings && (
         <ItsmSettingsModal
           d={d}
@@ -294,6 +317,100 @@ function PendingRequest({
       )}
       <Alert>{error}</Alert>
     </section>
+  );
+}
+
+function periodWords(duration: string) {
+  return { "1d": "a day", "7d": "a week", "30d": "every 30 days" }[duration] ?? `every ${duration}`;
+}
+
+/** Choose the groups whose new-key requests are approved at once, and the budget per person their keys start with. */
+function AutoApprovalModal({ d, onClose, onDone }: { d: KeyRequestQueue; onClose: () => void; onDone: (message: string) => void }) {
+  const [groups, setGroups] = useState<string[]>(d.auto.groups);
+  const [adding, setAdding] = useState("");
+  const [amount, setAmount] = useState(String(d.defaults.budget_usd || 50));
+  const [period, setPeriod] = useState(d.defaults.budget_duration || "30d");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const all = Array.from(new Set([...d.auto.groups, ...d.auto.groups_seen, ...groups])).sort();
+  const periods = PERIODS.some(([v]) => v === period) ? PERIODS : [...PERIODS, [period, `Every ${period}`] as [string, string]];
+  const usdValue = Number(amount);
+  const badBudget = !(usdValue > 0 && usdValue <= 100000);
+  const toggle = (g: string) => setGroups((cur) => (cur.includes(g) ? cur.filter((x) => x !== g) : [...cur, g]));
+  const add = () => {
+    const g = adding.trim().replace(/^\/+/, "");
+    if (g && !groups.includes(g)) setGroups([...groups, g]);
+    setAdding("");
+  };
+  const save = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await api.put("/api/key-requests/auto", { groups, budget_usd: usdValue, budget_duration: period });
+      onDone(groups.length ? `Requests from ${groups.join(", ")} are now approved automatically.` : "Automatic approval is off. An admin approves every request.");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal
+      title="Automatic approval"
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" disabled={busy || badBudget} onClick={save}>
+            Save
+          </Button>
+        </>
+      }
+    >
+      <Alert>{error}</Alert>
+      <p className="small" style={{ marginTop: 0 }}>
+        When someone in these groups asks for a new coding-tools key, and for no more than the budget below, Posterra approves it at once, with no admin needed.
+        {d.itsm.kind ? ` It doesn't wait for ${d.itsm.connection_name}'s approval; the ticket is still opened and closed for the record.` : ""} Everything else still comes here: changes to a key, requests for more, and anyone outside these groups.
+      </p>
+      <fieldset className="field" style={{ border: 0, padding: 0, margin: "0 0 12px" }}>
+        <legend className="field-label">Groups</legend>
+        <div className="auto-groups">
+          {all.map((g) => (
+            <label key={g} className="small row" style={{ gap: 8 }}>
+              <input type="checkbox" checked={groups.includes(g)} onChange={() => toggle(g)} style={{ width: "auto" }} />
+              {g}
+            </label>
+          ))}
+          <div className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
+            <input style={{ flex: 1, minWidth: 0 }} value={adding} onChange={(e) => setAdding(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} placeholder="Add a group" aria-label="Add a group" />
+            <Button disabled={!adding.trim()} onClick={add}>
+              Add
+            </Button>
+          </div>
+        </div>
+        <span className="field-hint">
+          {all.length ? "Groups seen on key requests and keys. Add another by its name or path in Keycloak." : "No groups seen yet. Add one by its name or path in Keycloak, for example engineering or workspaces/payments."}
+        </span>
+      </fieldset>
+      <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
+        <legend className="field-label">Budget per person</legend>
+        <div className="row recommended-budget">
+          <label className="recommended-amount">
+            <span className="sr-only">Budget in US dollars</span>
+            <span aria-hidden="true">$</span>
+            <input type="number" min={1} max={100000} step={1} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} aria-invalid={badBudget} />
+          </label>
+          <select value={period} onChange={(e) => setPeriod(e.target.value)} aria-label="Budget period">
+            {periods.map(([v, label]) => (
+              <option key={v} value={v}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <span className="field-hint">Every new coding-tools key starts with this, whoever approves it. Existing keys keep theirs. The recommended setup sets the same budget.</span>
+      </fieldset>
+    </Modal>
   );
 }
 
