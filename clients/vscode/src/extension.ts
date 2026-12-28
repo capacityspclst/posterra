@@ -4,7 +4,7 @@ import * as vscode from "vscode";
 import { Controller } from "./controller";
 import { DIFF_SCHEME, DiffContent } from "./host";
 
-/** Start Posterra Code: register the panel, the diff view and the commands. */
+/** Start Posterra Code: register the panel, the diff view, the sign-in link handler and the commands. */
 export function activate(ctx: vscode.ExtensionContext): void {
   const diffs = new DiffContent();
   const controller = new Controller(ctx, diffs);
@@ -22,6 +22,8 @@ export function activate(ctx: vscode.ExtensionContext): void {
       await focus();
       controller.showHistory();
     }),
+    // Open in VS Code from the Posterra console: vscode://posterra.posterra-code/sign-in?…
+    vscode.window.registerUriHandler({ handleUri: (uri) => controller.handleUri(uri) }),
     vscode.commands.registerCommand("posterra.signIn", () => controller.signIn()),
     vscode.commands.registerCommand("posterra.signOut", () => controller.signOut()),
     vscode.commands.registerCommand("posterra.refresh", () => controller.refresh(true)),

@@ -14,7 +14,9 @@ The same key also signs them in to the **Connector Hub's MCP server**, so the co
 1. Open the console and go to **My workspace › Access & requests**. In Studio, the **My agents** link at the top right opens My workspace.
 2. On the **Coding tools** card, click **Connect a coding tool**. Say what you'll use it for, pick your tool and the models you need, and optionally the monthly budget you expect. Send it.
 3. Follow the request on Access & requests. When ServiceNow is set up, it is also a catalog request (or an incident) there, with a link to it.
-4. Once an admin approves it, click **Show my key** within 7 days. Posterra shows the key **once** and then forgets it. Copy it, pick your tool and copy its setup: the snippets already include your key and the gateway address.
+4. Once an admin approves it, collect the key within 7 days, in one of two ways. Either way Posterra hands the key over **once** and then forgets it.
+   - **Open in VS Code** signs [Posterra Code](posterra-code.md) in, with nothing to paste. VS Code opens, Posterra Code names the gateway and asks to sign in, and the key goes straight into VS Code's secret storage. The link holds a one-time code, never the key: Posterra Code swaps the code for the key at the gateway (`POST /api/ide/sign-in`, [ide-api.md](ide-api.md#post-apiidesign-in)).
+   - **Show my key** shows it for any other tool. Copy it, pick your tool and copy its setup: the snippets already include your key and the gateway address.
 
 | Tool | Models | Organisation tools (MCP) |
 |---|---|---|
@@ -84,7 +86,7 @@ Builders (`posterra-builders`) can open the console's My workspace and nothing e
 
 ### Audit
 
-Every step is in the audit log: `keys.request`, `keys.request_cancel`, `keys.request_approve`, `keys.issue`, `keys.request_reject`, `keys.collect`, `keys.request_expire`, `keys.update` (models or budget changed), `keys.block` and `keys.revoke`. An approval ahead of ServiceNow adds `keys.request_override_itsm` with the reason. Changes to the ITSM setting are `keys.request_itsm`.
+Every step is in the audit log: `keys.request`, `keys.request_cancel`, `keys.request_approve`, `keys.issue`, `keys.request_reject`, `keys.vscode_link` (an Open in VS Code link made), `keys.collect` (with `"via": "vscode"` when Posterra Code collected it), `keys.request_expire`, `keys.update` (models or budget changed), `keys.block` and `keys.revoke`. An approval ahead of ServiceNow adds `keys.request_override_itsm` with the reason. Changes to the ITSM setting are `keys.request_itsm`.
 
 Coding prompts contain source code. They're kept like every other call, under the same retention and legal holds.
 

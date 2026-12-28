@@ -26,9 +26,10 @@ Download `posterra-code-<version>.vsix` from the newest **Posterra Code** releas
 
 With your organisation's Posterra:
 
-1. Request a **coding-tools key** on **My AI** in Posterra. An admin approves it.
-2. Open **Posterra Code** from the activity bar, choose **Sign in**, then **Posterra**.
-3. Enter your organisation's gateway address (for example `https://gateway.example.com`), then the key. The key is kept in VS Code's secret storage.
+1. Request a **coding-tools key** in Posterra under **My workspace › Access & requests**. An admin approves it.
+2. Click **Open in VS Code** there. VS Code opens and Posterra Code asks to sign in to your organisation's gateway: choose **Sign in**. The key goes straight into VS Code's secret storage, and the link itself never holds it.
+
+Or sign in by hand: open **Posterra Code** from the activity bar, choose **Sign in**, then **Posterra**, and enter your organisation's gateway address (for example `https://gateway.example.com`), then the key from **Show my key**.
 
 Admins can preset the address for everyone with the `posterra.gatewayUrl` setting, and set `posterra.mode` to `organisation` to turn off sign-in with personal keys.
 

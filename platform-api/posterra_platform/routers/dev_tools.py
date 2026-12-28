@@ -7,14 +7,21 @@ the Keys page (routers/key_requests.py). An approved key is collected here
 once. The key reaches the gateway's aliases with the same policies, budget,
 ledger and prompt record as the rest of Posterra, and it also signs the
 developer in to the Connector Hub's MCP server with their own workspaces.
+Open in VS Code collects it straight into Posterra Code instead: the console
+gets a vscode:// link with a one-time code, and the extension swaps the code
+for the key at the gateway (POST /api/ide/sign-in, routers/ide.py), so the key
+never travels in the link.
 Admins change its models and budget in place on the Keys page; the developer
 keeps the same key (docs/coding-tools.md).
 """
 
 from __future__ import annotations
 
+import hashlib
+import secrets
 from datetime import timedelta
 from typing import Any
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -31,7 +38,11 @@ from ..deps import adapters
 from .keys import _detail, access_reasons
 
 router = APIRouter(prefix="/api/my-ai", tags=["my-ai"])
-__all__ = ["KEY_NAME", "key_token", "principal_for_key", "router"]
+__all__ = ["KEY_NAME", "collect", "key_token", "principal_for_key", "router", "signin_hash"]
+
+# Open in VS Code: Posterra Code's link handler, and how long its one-time code works.
+VSCODE_SIGNIN = "vscode://posterra.posterra-code/sign-in"
+SIGNIN_MINUTES = 10
 
 
 class RequestIn(BaseModel):
@@ -234,6 +245,38 @@ async def cancel_request(
     return request_view(r)
 
 
+def check_collectable(r: KeyRequest) -> None:
+    """Raise unless this request has an approved key waiting to be collected."""
+    if r.status == "collected":
+        raise HTTPException(410, "This key was already collected. If you lost it, revoke it and request a new one.")
+    if r.status != "approved" or not r.sealed_key:
+        raise HTTPException(409, "There is no approved key to collect on this request.")
+    if r.collect_by and aware(r.collect_by) <= now():
+        raise HTTPException(410, "The time to collect this key has passed. Request a new one.")
+
+
+async def collect(
+    session: AsyncSession, settings: Settings, r: KeyRequest, actor: str, **audit_extra: Any
+) -> dict[str, Any]:
+    """Hand over the approved key once: wipe it and any sign-in code, audit, and
+    return the key with its setup. The request must be collectable."""
+    key = coding_keys.unseal(settings, r.sealed_key)
+    k = await session.get(ApiKey, r.key_id)
+    r.status, r.sealed_key, r.collected_at = "collected", "", now()
+    r.signin_hash, r.signin_expires = "", None
+    await session.commit()
+    await audit.record(
+        actor, "keys.collect", f"user:{r.requester}", coding_keys.detail(r, key_id=r.key_id, **audit_extra)
+    )
+    models = list(k.models) if k else r.models
+    return {
+        **coding_keys.setup(settings, models),
+        "key": key,
+        "hint": k.key_hint if k else "",
+        "expires_at": k.expires_at if k else None,
+    }
+
+
 @router.post("/coding-tools/requests/{request_id}/collect")
 async def collect_key(
     request_id: str,
@@ -243,23 +286,44 @@ async def collect_key(
 ) -> dict[str, Any]:
     """The approved key, once. Posterra forgets it afterwards."""
     r = await _own_request(session, who, request_id)
-    if r.status == "collected":
-        raise HTTPException(410, "This key was already collected. If you lost it, revoke it and request a new one.")
-    if r.status != "approved" or not r.sealed_key:
-        raise HTTPException(409, "There is no approved key to collect on this request.")
-    if r.collect_by and aware(r.collect_by) <= now():
-        raise HTTPException(410, "The time to collect this key has passed. Request a new one.")
-    key = coding_keys.unseal(settings, r.sealed_key)
-    k = await session.get(ApiKey, r.key_id)
-    r.status, r.sealed_key, r.collected_at = "collected", "", now()
+    check_collectable(r)
+    return await collect(session, settings, r, who.username)
+
+
+def signin_hash(code: str) -> str:
+    """What Posterra keeps of a one-time sign-in code."""
+    return hashlib.sha256(code.encode()).hexdigest()
+
+
+@router.post("/coding-tools/requests/{request_id}/vscode")
+async def vscode_link(
+    request_id: str,
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+    who: Principal = Depends(require_builder),
+) -> dict[str, Any]:
+    """A link that opens VS Code and signs Posterra Code in with the approved key.
+    The link holds the gateway address, a one-time code and whose key it is, never
+    the key; a new link replaces the last one. The key stays waiting until Posterra
+    Code swaps the code for it (POST /api/ide/sign-in). Posterra Code shows the name
+    before signing in and refuses the key if the gateway answers for someone else,
+    so a link made with a colleague's code shows the colleague's name or fails."""
+    r = await _own_request(session, who, request_id)
+    check_collectable(r)
+    gateway = settings.gateway_public_url.rstrip("/")
+    if not gateway:
+        raise HTTPException(409, "Posterra doesn't know the gateway's address. Ask a platform admin to set it.")
+    code = secrets.token_urlsafe(32)
+    expires = now() + timedelta(minutes=SIGNIN_MINUTES)
+    if r.collect_by and aware(r.collect_by) < expires:
+        expires = aware(r.collect_by)
+    r.signin_hash, r.signin_expires = signin_hash(code), expires
     await session.commit()
-    await audit.record(who.username, "keys.collect", f"user:{r.requester}", coding_keys.detail(r, key_id=r.key_id))
-    models = list(k.models) if k else r.models
+    await audit.record(who.username, "keys.vscode_link", f"user:{r.requester}", coding_keys.detail(r, key_id=r.key_id))
     return {
-        **coding_keys.setup(settings, models),
-        "key": key,
-        "hint": k.key_hint if k else "",
-        "expires_at": k.expires_at if k else None,
+        "link": f"{VSCODE_SIGNIN}?{urlencode({'gateway': gateway, 'user': r.requester, 'code': code})}",
+        "gateway_url": gateway,
+        "expires_at": expires,
     }
 
 

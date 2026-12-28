@@ -61,6 +61,78 @@ export function normalizeUrl(raw: string): string {
   }
 }
 
+/** An Open in VS Code link from the Posterra console, once checked. */
+export interface SignInLink {
+  gateway: string;
+  /** Whose key the link is for, as the link says: shown before signing in, and checked against the gateway's answer. */
+  user: string;
+  code: string;
+}
+
+/**
+ * Reads vscode://posterra.posterra-code/sign-in?gateway=…&user=…&code=…. Any web
+ * page can open such a link, so this only checks its shape: the caller names the
+ * gateway and the account and asks before signing in. Returns a reason instead
+ * when it isn't one.
+ */
+export function parseSignInLink(path: string, query: string): SignInLink | { problem: string } {
+  if (path.replace(/\/+$/, "") !== "/sign-in") return { problem: "Posterra Code doesn't know this link." };
+  const q = new URLSearchParams(query);
+  const gateway = normalizeUrl(q.get("gateway") || "");
+  const code = q.get("code") || "";
+  const user = (q.get("user") || "").trim();
+  if (!gateway || !/^[A-Za-z0-9_-]{20,100}$/.test(code) || !user || user.length > 200 || /[\u0000-\u001f\u007f]/.test(user)) {
+    return { problem: "This sign-in link is incomplete. In Posterra, click Open in VS Code again." };
+  }
+  return { gateway, user, code };
+}
+
+/**
+ * Swaps the one-time code from an Open in VS Code link for the developer's key, at
+ * the gateway's POST /api/ide/sign-in. The code works once and for a few minutes.
+ */
+export async function exchangeSignInCode(
+  link: SignInLink,
+  version: string,
+  fetcher: Fetch = fetch,
+): Promise<{ key: string; user: string }> {
+  let res: Response;
+  try {
+    res = await fetcher(`${link.gateway}/api/ide/sign-in`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json", "X-Posterra-Client": `${CLIENT_NAME}/${version}` },
+      body: JSON.stringify({ code: link.code }),
+      signal: AbortSignal.timeout(20_000),
+    });
+  } catch (err) {
+    const why = err instanceof Error && err.name === "TimeoutError" ? "took too long to answer" : "couldn't be reached";
+    throw new PosterraError("offline", `Posterra at ${link.gateway} ${why}. Check your network, then click Open in VS Code again.`);
+  }
+  if (res.status === 404 || res.status === 405) {
+    throw new PosterraError(
+      "bad-response",
+      `Posterra at ${link.gateway} can't sign in from a link yet. Ask your admin to upgrade Posterra, or sign in with the key from Posterra's Show my key.`,
+      res.status,
+    );
+  }
+  if (!res.ok) {
+    throw new PosterraError("bad-response", (await detail(res)) || `Posterra answered ${res.status}.`, res.status);
+  }
+  const body = (await res.json().catch(() => null)) as { key?: unknown; user?: unknown } | null;
+  if (!body || typeof body.key !== "string" || !body.key) {
+    throw new PosterraError("bad-response", "Posterra's answer didn't include a key.");
+  }
+  const user = typeof body.user === "string" ? body.user : "";
+  // The link named someone else: it may be a colleague's link with their own key.
+  if (user.toLowerCase() !== link.user.toLowerCase()) {
+    throw new PosterraError(
+      "bad-response",
+      `This link signs in as ${user || "someone else"}, not ${link.user}, so Posterra Code didn't use it. Use only the Open in VS Code button on your own Access & requests page.`,
+    );
+  }
+  return { key: body.key, user };
+}
+
 async function detail(res: Response): Promise<string> {
   try {
     const body = (await res.json()) as { detail?: unknown; error?: { message?: string } };
@@ -101,7 +173,7 @@ export class Posterra {
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (err) {
-      const why = err instanceof Error && err.name === "TimeoutError" ? "it took too long to answer" : "it couldn't be reached";
+      const why = err instanceof Error && err.name === "TimeoutError" ? "took too long to answer" : "couldn't be reached";
       throw new PosterraError("offline", `Posterra at ${base} ${why}. Check the address and your network.`);
     }
     if (res.status === 401) {

@@ -14,7 +14,11 @@ The source is in [`clients/vscode`](../clients/vscode). It uses the [coding agen
 
 1. Request a **coding-tools key** in Posterra under **My workspace › Access & requests**. An admin approves it.
 2. Install the extension (see [Install](#install)) and open **Posterra Code** from the activity bar.
-3. Choose **Sign in**, then **Posterra**. Enter your organisation's gateway address, then the key. VS Code keeps the key in its secret storage. The address is the gateway itself (Access & requests shows it on the **Posterra Code** tab), not the `…/v1` OpenAI base URL other tools use; Posterra Code removes a trailing `/v1` if you paste one.
+3. When the key is approved, click **Open in VS Code** on Access & requests. VS Code opens, Posterra Code names your organisation's gateway and asks to sign in, and you choose **Sign in**. Nothing to paste: the key goes straight into VS Code's secret storage. This needs Posterra Code 0.6.0 or later.
+
+To sign in by hand instead (for example, if the key was collected with **Show my key**): choose **Sign in**, then **Posterra**. Enter your organisation's gateway address, then the key. VS Code keeps the key in its secret storage. The address is the gateway itself (Access & requests shows it on the **Posterra Code** tab), not the `…/v1` OpenAI base URL other tools use; Posterra Code removes a trailing `/v1` if you paste one.
+
+**Open in VS Code, safely.** The link holds the gateway's address and a one-time code, never the key. Posterra Code swaps the code for the key at that gateway, and the code then stops working. It also stops after 10 minutes or when a newer link is made, and only a hash of it is kept. Because any web page can open a `vscode://` link, Posterra Code always names the gateway and the account and asks first, and says when the link would replace your current sign-in. It refuses the key if the gateway says it belongs to someone other than the account the link named, so a link made with a colleague's code either shows their name or fails. Choose **Sign in** only right after you clicked **Open in VS Code** on your own Access & requests page. With `posterra.mode` set to `organisation`, it refuses links to any gateway but the one in `posterra.gatewayUrl`, so a link to any other gateway can't sign it in.
 
 Using your own key instead: choose **Sign in**, then **Anthropic**, **OpenAI**, **Google Gemini** or **Another OpenAI-compatible service**, and paste the key. See [Personal mode](#personal-mode).
 

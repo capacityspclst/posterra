@@ -2436,9 +2436,20 @@ main {
   background: hsl(var(--accent) / 0.08);
   border-radius: var(--radius);
 }
+.coding-key .vscode-wait {
+  display: grid;
+  gap: 4px;
+  padding-top: 6px;
+  border-top: 1px solid hsl(var(--accent) / 0.3);
+}
+
 .coding-key .secret {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+/* The Coding tools card's long actions go under its title on a phone, not off the screen. */
+.coding-tools > .card-head {
+  flex-wrap: wrap;
 }
 .coding-head {
   display: flex;

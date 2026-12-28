@@ -12,7 +12,7 @@ This is the server side of step 2 in [vscode-extension.md](vscode-extension.md).
 
 ## Where to call it
 
-Both client endpoints are served on the **gateway's address**, the same one the agent already uses for model calls. A client therefore needs only the gateway URL and the key. The gateway's sign-in proxy forwards `/api/ide/` to the Platform API. It lets exactly three routes through without a browser sign-in: `GET /api/ide/config`, `POST /api/ide/actions/check` and `GET /api/ide/skills/{name}`. The Platform API then checks the key on every call.
+The client endpoints are served on the **gateway's address**, the same one the agent already uses for model calls. A client therefore needs only the gateway URL and the key. The gateway's sign-in proxy forwards `/api/ide/` to the Platform API. It lets exactly four routes through without a browser sign-in: `GET /api/ide/config`, `POST /api/ide/actions/check`, `GET /api/ide/skills/{name}` and `POST /api/ide/sign-in`. The Platform API then checks the key on every call, or for sign-in, the one-time code.
 
 Send the key as `Authorization: Bearer sk-…`. Also send `X-Posterra-Client: <name>/<version>` (for example `posterra-vscode/0.1.0` or `claude-code-hook/0.1.0`). The name appears in the agent inventory and on each checked action.
 
@@ -122,6 +122,28 @@ At `guided`, the Connector Hub's MCP server also offers that key only tools that
 
 Posterra keeps each checked action for replay, for `POSTERRA_IDE_ACTION_DAYS` (90 by default). It stores the kind, the command, path, tool or URL (with secrets replaced), `auto`, the level, the decision, the client, the person and the workspace. Policy decisions appear on the Policies page like the others.
 
+## POST /api/ide/sign-in
+
+**Open in VS Code** on Access & requests ([coding-tools.md](coding-tools.md#for-developers)) collects an approved key straight into Posterra Code. The console asks `POST /api/my-ai/coding-tools/requests/{id}/vscode` (the requester only) for a link:
+
+```
+vscode://posterra.posterra-code/sign-in?gateway=https%3A%2F%2Fgateway.example.com&user=dana&code=<one-time code>
+```
+
+Posterra Code names the gateway and the account and asks the developer, then sends the code to that gateway, with no key and no browser session:
+
+```json
+{"code": "<one-time code>"}
+```
+
+and gets the key back, once:
+
+```json
+{"key": "sk-…", "gateway_url": "https://gateway.example.com", "user": "dana"}
+```
+
+Posterra Code refuses the key if `user` isn't the account the link named: a link someone else made with their own code would otherwise sign the developer in under that person's key. This collects the key, as **Show my key** does: Posterra forgets it, and the request shows as collected. The code is 256 random bits, and Posterra keeps only its SHA-256. It works once, for 10 minutes (never past the time to collect the key), and a newer link replaces it. Any other code, or one that's used, expired or replaced, gets `410` with what to do next. The link is audited as `keys.vscode_link`, and the collection as `keys.collect` with `"via": "vscode"` and the client's name.
+
 ## Skills
 
 The organisation's skill library: folders in the [Agent Skills](https://agentskills.io/specification) format, with Posterra's settings in `posterra.yaml` ([posterra-code.md](posterra-code.md#skills)). The console's **Skills** page (under Build, and in My workspace for builders) adds them; reviewers approve them on **Approvals** ([Approvals](approvals.md#skills)).
@@ -165,4 +187,4 @@ Every client that reads its config or checks an action joins the **agent invento
 
 - A Claude Code `PreToolUse` hook that calls `/api/ide/actions/check`. (The Posterra VS Code extension, [Posterra Code](posterra-code.md), is Posterra's own agent harness on this API.)
 - An `ask` decision (confirm with the developer) next to `allow` and `deny`.
-- Sign-in from the IDE without a key (Keycloak device code) and short-lived session keys (`POST /api/ide/session` in the original plan).
+- Sign-in from the IDE without a key (Keycloak device code) and short-lived session keys (`POST /api/ide/session` in the original plan). Open in VS Code (above) hands over the key without pasting it, but it's still a long-lived key.

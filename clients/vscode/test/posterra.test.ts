@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { McpClient, hubToolName } from "../src/mcp";
-import { normalizeUrl, Posterra } from "../src/posterra";
+import { exchangeSignInCode, normalizeUrl, parseSignInLink, Posterra } from "../src/posterra";
 
 type Handler = (url: string, init: RequestInit) => Response | Promise<Response>;
 
@@ -117,4 +117,68 @@ test("the Connector Hub client lists and calls tools, with JSON or SSE answers",
   assert.deepEqual(methods, ["initialize", "notifications/initialized", "tools/list", "tools/call"]);
   assert.equal(hubToolName("crm.find account"), "hub__crm_find_account");
   assert.equal(hubToolName("x".repeat(100)).length, 64);
+});
+
+// ------------------------------------------------------------ Open in VS Code
+
+const CODE = "Abc_def-0123456789xyzABCDEFGHIJKLMNOPQRSTU";
+
+test("an Open in VS Code link gives the gateway, the account and the one-time code", () => {
+  const q = `gateway=${encodeURIComponent("https://gateway.example.com/")}&user=dana&code=${CODE}`;
+  const want = { gateway: "https://gateway.example.com", user: "dana", code: CODE };
+  assert.deepEqual(parseSignInLink("/sign-in", q), want);
+  assert.deepEqual(parseSignInLink("/sign-in/", q), want);
+});
+
+test("links that aren't a whole sign-in link are refused", () => {
+  const bad = (path: string, query: string) => "problem" in parseSignInLink(path, query);
+  assert.ok(bad("/other", `gateway=https://gw.example&user=dana&code=${CODE}`));
+  assert.ok(bad("/sign-in", `user=dana&code=${CODE}`));
+  assert.ok(bad("/sign-in", "gateway=https://gw.example&user=dana"));
+  assert.ok(bad("/sign-in", `gateway=https://gw.example&code=${CODE}`));
+  assert.ok(bad("/sign-in", `gateway=https://gw.example&user=da%0Ana&code=${CODE}`));
+  assert.ok(bad("/sign-in", "gateway=https://gw.example&user=dana&code=short"));
+  assert.ok(bad("/sign-in", `gateway=https://gw.example&user=dana&code=${CODE}%22%3E`));
+  assert.ok(bad("/sign-in", `gateway=${encodeURIComponent("https://user:pw@gw.example")}&user=dana&code=${CODE}`));
+});
+
+test("the code is swapped for the key at the gateway, with nothing else sent", async () => {
+  const calls: { url: string; init: RequestInit }[] = [];
+  const fetcher = (async (u: string, init: RequestInit) => {
+    calls.push({ url: u, init });
+    return json({ key: "sk-dev0abcdefgh", gateway_url: "https://gw.example", user: "dana" });
+  }) as unknown as typeof fetch;
+  const out = await exchangeSignInCode({ gateway: "https://gw.example", user: "Dana", code: CODE }, "0.6.0", fetcher);
+  assert.deepEqual(out, { key: "sk-dev0abcdefgh", user: "dana" });
+  assert.equal(calls[0].url, "https://gw.example/api/ide/sign-in");
+  assert.equal(calls[0].init.method, "POST");
+  assert.deepEqual(JSON.parse(String(calls[0].init.body)), { code: CODE });
+  const headers = calls[0].init.headers as Record<string, string>;
+  assert.equal(headers["X-Posterra-Client"], "posterra-vscode/0.6.0");
+  assert.equal(headers.Authorization, undefined);
+});
+
+test("a used or expired code, an old Posterra and no network each say what to do", async () => {
+  const link = { gateway: "https://gw.example", user: "dana", code: CODE };
+  const answer = (res: Response | Error) =>
+    (async () => {
+      if (res instanceof Error) throw res;
+      return res;
+    }) as unknown as typeof fetch;
+  await assert.rejects(
+    exchangeSignInCode(link, "0.6.0", answer(json({ detail: "This sign-in link has expired or was already used." }, 410))),
+    /expired or was already used/,
+  );
+  await assert.rejects(exchangeSignInCode(link, "0.6.0", answer(json({ detail: "Not Found" }, 404))), /upgrade Posterra/);
+  await assert.rejects(exchangeSignInCode(link, "0.6.0", answer(new TypeError("fetch failed"))), /couldn't be reached/);
+  await assert.rejects(exchangeSignInCode(link, "0.6.0", answer(json({ user: "dana" }))), /didn't include a key/);
+});
+
+test("a link whose key belongs to someone else is refused, whatever name it shows", async () => {
+  // A colleague sends a link with their own code and Dana's name: the gateway says whose key it is.
+  const fetcher = (async () => json({ key: "sk-sam0abcdefgh", user: "sam.rivera" })) as unknown as typeof fetch;
+  await assert.rejects(
+    exchangeSignInCode({ gateway: "https://gw.example", user: "dana", code: CODE }, "0.6.0", fetcher),
+    /signs in as sam\.rivera, not dana/,
+  );
 });

@@ -245,6 +245,10 @@ class KeyRequest(Base):
     sealed_key: Mapped[str] = mapped_column(Text, default="")
     collect_by: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     collected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Open in VS Code: the SHA-256 of a one-time code Posterra Code swaps for the
+    # key at the gateway, and when the code stops working. Never the code itself.
+    signin_hash: Mapped[str] = mapped_column(String(64), default="", server_default="")
+    signin_expires: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 

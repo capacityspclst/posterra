@@ -355,3 +355,115 @@ async def test_blocked_key_cant_request_and_unknown_keys_are_refused(api):
     assert (await api.post("/mcp", json=LIST_TOOLS, headers=blocked)).status_code == 401
     bad = {"Authorization": "Bearer sk-not-a-posterra-key"}
     assert (await api.post("/mcp", json=LIST_TOOLS, headers=bad)).status_code == 401
+
+
+# ------------------------------------------------------------ Open in VS Code
+VSCODE = {"X-Posterra-Client": "posterra-vscode/0.6.0"}
+
+
+async def approved_request(api, who=DEV):
+    req = (await api.post("/api/my-ai/coding-tools/requests", json=ASK, headers=who)).json()
+    assert (await api.post(f"/api/key-requests/{req['id']}/approve", json={}, headers=ADMIN)).status_code == 200
+    return req
+
+
+async def vscode_code(api, req, who=DEV):
+    from urllib.parse import parse_qs, urlsplit
+
+    r = await api.post(f"/api/my-ai/coding-tools/requests/{req['id']}/vscode", headers=who)
+    assert r.status_code == 200, r.text
+    link = urlsplit(r.json()["link"])
+    assert (link.scheme, link.netloc, link.path) == ("vscode", "posterra.posterra-code", "/sign-in")
+    q = parse_qs(link.query)
+    assert q["gateway"] == ["https://gateway.example.com"] and r.json()["gateway_url"] == "https://gateway.example.com"
+    assert q["user"] == ["dana"]  # Posterra Code shows it, and refuses a key that's someone else's
+    return q["code"][0], r.json()
+
+
+async def test_open_in_vscode_signs_posterra_code_in_without_the_key_in_the_link(api):
+    req = await approved_request(api)
+    # Only the requester can make the link
+    assert (await api.post(f"/api/my-ai/coding-tools/requests/{req['id']}/vscode", headers=SAM)).status_code == 404
+
+    first, _ = await vscode_code(api, req)
+    code, out = await vscode_code(api, req)
+    assert len(code) >= 40 and code != first and "sk-" not in out["link"]
+    async with db.sessions()() as s:
+        row = await s.get(db.KeyRequest, req["id"])
+        # Only a hash of the code is kept, and the key still waits to be collected
+        assert row.signin_hash == hashlib.sha256(code.encode()).hexdigest() and code not in row.signin_hash
+        assert row.status == "approved" and row.sealed_key
+        assert timedelta(minutes=9) < coding_keys.aware(row.signin_expires) - db.now() <= timedelta(minutes=10)
+
+    # A newer link replaces the older one
+    assert (await api.post("/api/ide/sign-in", json={"code": first}, headers=VSCODE)).status_code == 410
+
+    # Posterra Code swaps the code for the key at the gateway, with no other credential
+    r = await api.post("/api/ide/sign-in", json={"code": code}, headers=VSCODE)
+    assert r.status_code == 200, r.text
+    assert r.json() == {"key": "sk-dev0abcdefgh", "gateway_url": "https://gateway.example.com", "user": "dana"}
+
+    # That collected the key: once, and Posterra forgets it
+    gone = await api.post("/api/ide/sign-in", json={"code": code}, headers=VSCODE)
+    assert gone.status_code == 410 and "Open in VS Code again" in gone.json()["detail"]
+    assert (await api.post(f"/api/my-ai/coding-tools/requests/{req['id']}/collect", headers=DEV)).status_code == 410
+    assert (await api.post(f"/api/my-ai/coding-tools/requests/{req['id']}/vscode", headers=DEV)).status_code == 410
+    async with db.sessions()() as s:
+        row = await s.get(db.KeyRequest, req["id"])
+        assert (row.status, row.sealed_key, row.signin_hash, row.signin_expires) == ("collected", "", "", None)
+    mine = (await api.get("/api/my-ai/coding-tools", headers=DEV)).json()
+    assert mine["request"] is None and mine["key"]["status"] == "active"
+    r = await api.post("/mcp", json=LIST_TOOLS, headers={"Authorization": "Bearer sk-dev0abcdefgh"})
+    assert r.status_code == 200
+
+    entries = (await api.get("/api/audit?action=keys.", headers=ADMIN)).json()
+    assert [e["action"] for e in entries].count("keys.vscode_link") == 2
+    [collected] = [e for e in entries if e["action"] == "keys.collect"]
+    assert collected["actor"] == "dana" and collected["detail"]["via"] == "vscode"
+    assert collected["detail"]["client"] == "posterra-vscode"
+    assert all(code not in str(e) and "sk-dev0" not in str(e) for e in entries)
+
+
+async def test_open_in_vscode_codes_expire_and_follow_the_request(api):
+    # Nothing to collect yet
+    req = (await api.post("/api/my-ai/coding-tools/requests", json=ASK, headers=DEV)).json()
+    assert (await api.post(f"/api/my-ai/coding-tools/requests/{req['id']}/vscode", headers=DEV)).status_code == 409
+    assert (await api.delete(f"/api/my-ai/coding-tools/requests/{req['id']}", headers=DEV)).status_code == 200
+
+    req = await approved_request(api)
+    code, _ = await vscode_code(api, req)
+    # Not a code at all, or a wrong one
+    assert (await api.post("/api/ide/sign-in", json={"code": "short"})).status_code == 422
+    assert (await api.post("/api/ide/sign-in", json={"code": "x" * 43})).status_code == 410
+
+    # A code stops working after its few minutes
+    async with db.sessions()() as s:
+        row = await s.get(db.KeyRequest, req["id"])
+        row.signin_expires = db.now() - timedelta(seconds=1)
+        await s.commit()
+    assert (await api.post("/api/ide/sign-in", json={"code": code})).status_code == 410
+
+    # ...and never outlives the time to collect the key
+    async with db.sessions()() as s:
+        row = await s.get(db.KeyRequest, req["id"])
+        row.collect_by = db.now() + timedelta(minutes=3)
+        await s.commit()
+    code, out = await vscode_code(api, req)
+    async with db.sessions()() as s:
+        row = await s.get(db.KeyRequest, req["id"])
+        assert coding_keys.aware(row.signin_expires) == coding_keys.aware(row.collect_by)
+
+    # Showing the key in the console instead collects it, and the code with it
+    assert (await api.post(f"/api/my-ai/coding-tools/requests/{req['id']}/collect", headers=DEV)).status_code == 200
+    assert (await api.post("/api/ide/sign-in", json={"code": code})).status_code == 410
+
+    # An approved key that expired uncollected can't be signed in with
+    await api.delete("/api/my-ai/coding-tools/key", headers=DEV)
+    req = await approved_request(api)
+    code, _ = await vscode_code(api, req)
+    async with db.sessions()() as s:
+        row = await s.get(db.KeyRequest, req["id"])
+        row.collect_by = db.now() - timedelta(minutes=1)
+        await s.commit()
+    await coding_keys.poll_once()
+    assert (await api.post("/api/ide/sign-in", json={"code": code})).status_code == 410
