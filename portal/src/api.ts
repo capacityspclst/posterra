@@ -1280,6 +1280,8 @@ export interface KeyRequest {
   ticket_link: string;
   ticket_approval: string;
   decided_by: string;
+  /** The group that approved it automatically, or "" when an admin decided. */
+  auto_group: string;
   decided_at: string | null;
   note: string;
   collect_by: string | null;
@@ -1298,6 +1300,8 @@ export interface CodingTools {
   chat_models: string[];
   offered_models: string[];
   itsm: { kind: "" | "catalog" | "incident"; name: string };
+  /** Whether this person's new-key request is approved at once (group is "" when not), and up to what budget. */
+  auto: { group: string; budget_usd: number; budget_duration: string };
   request: KeyRequest | null;
   key: {
     hint: string;
@@ -1342,6 +1346,8 @@ export interface ItsmSettings {
 }
 /** Key requests waiting and recently decided (GET /api/key-requests). */
 export interface KeyRequestQueue {
+  /** Groups whose new-key requests are approved automatically, and the groups seen on requests and keys. */
+  auto: { groups: string[]; groups_seen: string[] };
   pending: AdminKeyRequest[];
   recent: AdminKeyRequest[];
   itsm: ItsmSettings;

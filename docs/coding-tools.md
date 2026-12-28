@@ -46,6 +46,17 @@ Requests wait on **Governance → Approvals**, under **Coding-tools keys** (the 
 
 Without ServiceNow (ITSM set to *None*), requests wait only for an admin here.
 
+### Automatic approval
+
+**Automatic approval** on the Coding-tools keys card lets chosen groups get a key at once. A request for a **new** key from someone in one of the groups, asking for no more than the **budget per person**, is approved as soon as it's sent: the key gets that budget, the models asked for and the usual lifetime, and the developer can collect it (or click **Open in VS Code**) straight away. Everything else still waits for an admin: a change to an existing key, a request for more than the budget, anyone outside the groups, and any request while the gateway can't create the key.
+
+- **Groups** match the person's Keycloak groups, by name or path without the leading slash (`engineering`, `workspaces/payments`), as guidance levels and skills do. The dialog lists the groups seen on requests and keys, and takes others.
+- **Budget per person** is the budget every new coding-tools key starts with, whoever approves it; the recommended setup sets the same value. Automatic approval needs one above $0, because the chart's default (`codingTools.budgetUsd: 0`) means no limit, and a key with no limit always needs an admin.
+- **With ServiceNow,** the ticket is still opened, then closed as done with the work note *Approved in Posterra automatically for members of …*. It doesn't wait for the catalog item's own approval: choosing a group says that its requests don't need one.
+- The developer sees, before sending, that their request will be approved at once and with what budget. On the card, the decision shows as **Automatic (group)**.
+
+Audited as `keys.auto_approve` (the groups) and `keys.person_budget` (when the budget changes), and each automatic key as `keys.issue` and `keys.request_approve` by `posterra` with `automatic` set to the group.
+
 ### Admin console and My workspace
 
 Admins, compliance officers and reviewers switch between two views at the top of the console: **Admin console** (or *Compliance* or *Reviews*, for their role) and **My workspace**. My workspace is exactly what every other user sees: **My agents**, **Access & requests** (coding-tools key and requests), **My usage & privacy**, **Skills** (builders), **Releases** and **Docs**. The admin console's pages don't include them. The browser remembers the last view. Everyone else only has My workspace, with no switch.
@@ -86,7 +97,7 @@ Builders (`posterra-builders`) can open the console's My workspace and nothing e
 
 ### Audit
 
-Every step is in the audit log: `keys.request`, `keys.request_cancel`, `keys.request_approve`, `keys.issue`, `keys.request_reject`, `keys.vscode_link` (an Open in VS Code link made), `keys.collect` (with `"via": "vscode"` when Posterra Code collected it), `keys.request_expire`, `keys.update` (models or budget changed), `keys.block` and `keys.revoke`. An approval ahead of ServiceNow adds `keys.request_override_itsm` with the reason. Changes to the ITSM setting are `keys.request_itsm`.
+Every step is in the audit log: `keys.request`, `keys.request_cancel`, `keys.request_approve`, `keys.issue`, `keys.request_reject`, `keys.auto_approve`, `keys.person_budget`, `keys.vscode_link` (an Open in VS Code link made), `keys.collect` (with `"via": "vscode"` when Posterra Code collected it), `keys.request_expire`, `keys.update` (models or budget changed), `keys.block` and `keys.revoke`. An approval ahead of ServiceNow adds `keys.request_override_itsm` with the reason. Changes to the ITSM setting are `keys.request_itsm`.
 
 Coding prompts contain source code. They're kept like every other call, under the same retention and legal holds.
 

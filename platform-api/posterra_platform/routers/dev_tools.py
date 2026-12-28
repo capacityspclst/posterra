@@ -3,7 +3,9 @@ Cursor, Claude Code and other coding agents.
 
 Developers don't create keys. They request one here; the request goes to the
 organisation's ITSM (when set) and a platform admin approves or rejects it on
-the Keys page (routers/key_requests.py). An approved key is collected here
+the Keys page (routers/key_requests.py), unless the developer is in a group the
+admin chose for automatic approval and asks for no more than the budget per
+person: then Posterra approves it at once. An approved key is collected here
 once. The key reaches the gateway's aliases with the same policies, budget,
 ledger and prompt record as the rest of Posterra, and it also signs the
 developer in to the Connector Hub's MCP server with their own workspaces.
@@ -72,6 +74,7 @@ def request_view(r: KeyRequest) -> dict[str, Any]:
         "ticket_link": r.ticket_link,
         "ticket_approval": r.ticket_approval,
         "decided_by": r.decided_by,
+        "auto_group": r.auto_group,
         "decided_at": r.decided_at,
         "note": r.note,
         "collect_by": r.collect_by,
@@ -135,7 +138,11 @@ async def coding_tools(
     if req and req.status == "collected" and k is not None:
         req = None
     cfg = await coding_keys.itsm_config(session, settings)
+    budget_usd, budget_duration = await coding_keys.person_budget(session, settings)
+    group = coding_keys.auto_group(who.groups, await coding_keys.auto_groups(session)) if budget_usd > 0 else ""
     return {
+        # Whether a new-key request from this person is approved at once, and up to what budget
+        "auto": {"group": group, "budget_usd": budget_usd, "budget_duration": budget_duration},
         # The key's own aliases once it has one (an admin may have changed them)
         **coding_keys.setup(settings, list(k.models) if k else offered),
         "offered_models": offered,
@@ -210,7 +217,41 @@ async def request_key(
     session.add(r)
     await session.commit()
     await audit.record(who.username, "keys.request", f"user:{r.requester}", coding_keys.detail(r))
+    await _approve_automatically(session, settings, r, body.budget_usd)
     return request_view(r)
+
+
+async def _approve_automatically(session: AsyncSession, settings: Settings, r: KeyRequest, asked_usd: float) -> None:
+    """Approve a new-key request at once when the requester is in a group an admin
+    chose for automatic approval and asks for no more than the budget per person.
+    The key gets that budget. A request for a change to a key, or for more, waits for
+    an admin; so does every request while there's no budget per person, and this one
+    if the gateway can't create the key now.
+    """
+    from .key_requests import issue_key
+
+    group = coding_keys.auto_group(r.groups or [], await coding_keys.auto_groups(session))
+    budget_usd, budget_duration = await coding_keys.person_budget(session, settings)
+    # Never without a budget limit: a key with none always needs an admin.
+    if not group or r.key_id or budget_usd <= 0 or asked_usd > budget_usd:
+        return
+    try:
+        await issue_key(
+            session,
+            settings,
+            r,
+            models=r.models,
+            budget_usd=budget_usd,
+            budget_duration=budget_duration,
+            days=settings.dev_key_days,
+            note=f"Approved automatically for members of {group}.",
+            by="posterra",
+            group=group,
+        )
+    except HTTPException:
+        # Nothing was changed: the request waits for an admin.
+        await session.rollback()
+        await session.refresh(r)
 
 
 async def _own_request(session: AsyncSession, who: Principal, request_id: str) -> KeyRequest:

@@ -249,6 +249,8 @@ class KeyRequest(Base):
     # key at the gateway, and when the code stops working. Never the code itself.
     signin_hash: Mapped[str] = mapped_column(String(64), default="", server_default="")
     signin_expires: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Automatic approval: the group that approved it, when no admin had to
+    auto_group: Mapped[str] = mapped_column(String(200), default="", server_default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 

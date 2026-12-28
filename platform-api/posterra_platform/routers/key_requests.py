@@ -1,9 +1,12 @@
 """Key requests (Keys page): developers' requests for a coding-tools key, for a
 platform admin to approve or reject, and where those requests go in ITSM.
 
-Only an admin issues a key. Approving can narrow or widen the models and set
-the budget and lifetime; afterwards the admin changes them on the key itself
-(PATCH /api/keys/{id}) and the developer keeps the same key.
+An admin issues a key, or Posterra does for groups an admin chose for automatic
+approval: a new-key request from someone in one of them, asking for no more than
+the budget per person, is approved at once with that budget. Approving can
+narrow or widen the models and set the budget and lifetime; afterwards the admin
+changes them on the key itself (PATCH /api/keys/{id}) and the developer keeps
+the same key.
 """
 
 from __future__ import annotations
@@ -16,7 +19,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import audit, coding_keys
+from .. import audit, coding_keys, skills
 from ..adapters.litellm import GatewayError
 from ..auth import Principal, require_admin
 from ..coding_keys import KEY_NAME
@@ -48,6 +51,15 @@ class ApproveIn(BaseModel):
 
 
 OVERRIDE_MIN = 10
+
+
+class AutoIn(BaseModel):
+    """Automatic approval: the groups (none turns it off) and the budget per person
+    each new key starts with (left out, it stays as it is)."""
+
+    groups: list[str] = Field(default_factory=list, max_length=50)
+    budget_usd: float | None = Field(default=None, gt=0, le=100000)
+    budget_duration: str | None = Field(default=None, pattern=DURATION)
 
 
 class RejectIn(BaseModel):
@@ -152,6 +164,7 @@ async def list_requests(
 
     budget_usd, budget_duration = await coding_keys.person_budget(session, settings)
     return {
+        "auto": await _auto_view(session),
         "pending": [_admin_view(r, cfg, await current(r)) for r in pending if r.status == "pending"],
         "recent": [_admin_view(r, cfg, None) for r in recent],
         "itsm": _itsm_view(cfg, await _servicenow(session)),
@@ -188,6 +201,52 @@ async def set_itsm(
         {"connection": ref, "catalog_item": cfg["catalog_item"], "wait_for_approval": body.wait_for_approval},
     )
     return _itsm_view(cfg, await _servicenow(session))
+
+
+async def _auto_view(session: AsyncSession) -> dict[str, Any]:
+    """The automatic-approval groups, with the groups seen on key requests and
+    coding-tools keys to choose from."""
+    seen: set[str] = set()
+    for groups in (
+        await session.scalars(select(KeyRequest.groups).order_by(KeyRequest.created_at.desc()).limit(500))
+    ).all():
+        seen.update(str(g).lstrip("/") for g in groups or [])
+    for groups in (await session.scalars(select(ApiKey.groups).where(ApiKey.name == KEY_NAME))).all():
+        seen.update(str(g).lstrip("/") for g in groups or [])
+    return {"groups": await coding_keys.auto_groups(session), "groups_seen": sorted(g for g in seen if g)}
+
+
+@router.put("/auto")
+async def set_auto(
+    body: AutoIn,
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+    who: Principal = Depends(require_admin),
+) -> dict[str, Any]:
+    """Choose the groups whose new-key requests are approved automatically, and the
+    budget per person their keys start with. Audited."""
+    groups = sorted({g.strip().lstrip("/") for g in body.groups if g and g.strip()})
+    bad = [g for g in groups if len(g) > 200 or not skills.GROUP_RE.match(g)]
+    if bad:
+        raise HTTPException(400, f"'{bad[0][:60]}' isn't a group name. Use the name or path shown in Keycloak.")
+    usd, duration = await coding_keys.person_budget(session, settings)
+    usd = usd if body.budget_usd is None else body.budget_usd
+    duration = body.budget_duration or duration
+    if groups and usd <= 0:
+        # Keys with no budget limit always need an admin.
+        raise HTTPException(400, "Automatic approval needs a budget per person. Set one above $0.")
+    await coding_keys.save_auto_groups(session, groups)
+    budget_changed = False
+    if body.budget_usd is not None or body.budget_duration is not None:
+        budget_changed = await coding_keys.save_person_budget(session, usd, duration)
+    await session.commit()
+    await audit.record(who.username, "keys.auto_approve", "keys", {"groups": groups})
+    usd, duration = await coding_keys.person_budget(session, settings)
+    if budget_changed:
+        await audit.record(
+            who.username, "keys.person_budget", "keys", {"budget_usd": usd, "budget_duration": duration, "via": "keys"}
+        )
+    return {**await _auto_view(session), "budget_usd": usd, "budget_duration": duration}
 
 
 async def _pending(session: AsyncSession, request_id: str) -> KeyRequest:
@@ -263,18 +322,55 @@ async def approve(
         )
         return _admin_view(r, cfg, target)
     budget_usd, budget_duration = await coding_keys.person_budget(session, settings)
+    k = await issue_key(
+        session,
+        settings,
+        r,
+        models=models,
+        budget_usd=budget_usd if body.budget_usd is None else body.budget_usd,
+        budget_duration=body.budget_duration or budget_duration,
+        days=days,
+        note=body.note.strip(),
+        by=who.username,
+        ahead=ahead,
+    )
+    await _record_override(who.username, r, override)
+    return _admin_view(r, cfg, k)
+
+
+async def issue_key(
+    session: AsyncSession,
+    settings: Settings,
+    r: KeyRequest,
+    *,
+    models: list[str],
+    budget_usd: float,
+    budget_duration: str,
+    days: int,
+    note: str,
+    by: str,
+    ahead: str = "",
+    group: str = "",
+) -> ApiKey:
+    """Issue a new key for an approved request, by an admin or automatically: create it
+    at the gateway, revoke the requester's old ones, seal it for them to collect, close
+    the ticket and audit. Raises (and changes nothing) if the gateway doesn't create it.
+    group is the automatic-approval group, when no admin approved it.
+    """
+    approver = f"automatically for members of {group}" if group else by
     k = ApiKey(
         id=new_id(),
         name=KEY_NAME,
-        description=f"Coding tools. Approved by {who.username}" + (f" ({r.ticket})" if r.ticket else ""),
+        description=f"Coding tools. Approved {'' if group else 'by '}{approver}"
+        + (f" ({r.ticket})" if r.ticket else ""),
         owner_type="user",
         owner=r.requester,
         workspace="",
         models=models,
-        budget_usd=budget_usd if body.budget_usd is None else body.budget_usd,
-        budget_duration=body.budget_duration or budget_duration,
+        budget_usd=budget_usd,
+        budget_duration=budget_duration,
         expires_at=now() + timedelta(days=days) if days else None,
-        created_by=who.username,
+        created_by=by,
         groups=list(r.groups or []),
     )
     k.lineage_id = k.id
@@ -282,7 +378,7 @@ async def approve(
     try:
         key = await _issue(adapters().gateway, k)
     except GatewayError as exc:
-        await audit.record(who.username, "keys.issue", f"user:{k.owner}", _detail(k, coding_tools=True), "failed")
+        await audit.record(by, "keys.issue", f"user:{k.owner}", _detail(k, coding_tools=True), "failed")
         raise HTTPException(502, f"The gateway did not create the key: {exc}") from exc
     try:
         await coding_keys.revoke([x for x in old if x.status != "blocked"])
@@ -290,7 +386,7 @@ async def approve(
         # The new key exists; leave the old one for the admin to revoke on the Keys page.
         r.ticket_error = f"The old key wasn't revoked: {exc}"
     session.add(k)
-    r.status, r.decided_by, r.decided_at, r.note = "approved", who.username, now(), body.note.strip()
+    r.status, r.decided_by, r.decided_at, r.note, r.auto_group = "approved", by, now(), note, group
     r.key_id, r.sealed_key, r.collect_by = k.id, coding_keys.seal(settings, key), coding_keys.collect_window(settings)
     budget = f"${k.budget_usd:g} every {k.budget_duration}" if k.budget_usd else "no budget limit"
     await coding_keys.note_ticket(
@@ -298,20 +394,20 @@ async def approve(
         settings,
         comment="Approved. Collect your key in Posterra under My workspace, Access & requests, within "
         f"{settings.dev_key_collect_days} days." + (f" Note: {r.note}" if r.note else ""),
-        work_note=f"Approved in Posterra by {who.username}. Key {k.key_hint} issued for {', '.join(models)}, "
-        f"{budget}. The key itself is never put in this ticket.{ahead}",
+        work_note=f"Approved in Posterra {'' if group else 'by '}{approver}. Key {k.key_hint} issued for "
+        f"{', '.join(models)}, {budget}. The key itself is never put in this ticket.{ahead}",
         close="done",
     )
     await session.commit()
-    await _record_override(who.username, r, override)
+    extra = {"automatic": group} if group else {}
     await audit.record(
-        who.username,
+        by,
         "keys.issue",
         f"user:{k.owner}",
-        _detail(k, coding_tools=True, request_id=r.id, ticket=r.ticket, replaced=[x.id for x in old]),
+        _detail(k, coding_tools=True, request_id=r.id, ticket=r.ticket, replaced=[x.id for x in old], **extra),
     )
-    await audit.record(who.username, "keys.request_approve", f"user:{r.requester}", coding_keys.detail(r, key_id=k.id))
-    return _admin_view(r, cfg, k)
+    await audit.record(by, "keys.request_approve", f"user:{r.requester}", coding_keys.detail(r, key_id=k.id, **extra))
+    return k
 
 
 async def _record_override(username: str, r: KeyRequest, reason: str) -> None:
