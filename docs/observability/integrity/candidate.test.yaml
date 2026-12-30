@@ -1,0 +1,82 @@
+rule_files: [candidate.yaml]
+evaluation_interval: 1m
+tests:
+  - name: first positive observation then stable
+    interval: 30s
+    input_series:
+      - series: 'otelcol_exporter_send_failed_metric_points{job="otel-collector",instance="a",exporter="sink"}'
+        values: '_ _ 1+0x14'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: PosterraExportFailureObserved
+        exp_alerts:
+          - exp_labels: {job: otel-collector, instance: a, exporter: sink}
+      - eval_time: 6m
+        alertname: PosterraExportFailureObserved
+        exp_alerts: []
+  - name: reset to zero then increment after a gap
+    interval: 30s
+    input_series:
+      - series: 'otelcol_exporter_send_failed_metric_points{job="otel-collector",instance="a",exporter="sink"}'
+        values: '3+0x11 0 _ 0 _ 1 1'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: PosterraExportFailureObserved
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: PosterraExportFailureObserved
+        exp_alerts:
+          - exp_labels: {job: otel-collector, instance: a, exporter: sink}
+  - name: brief scrape failure followed by sustained failure and recovery
+    interval: 30s
+    input_series:
+      - series: 'up{job="otel-collector",instance="a"}'
+        values: '1 0 0 1 1 1 0 0 0 0 0 0 1'
+      - series: 'up{job="otel-collector",instance="b"}'
+        values: '1+0x12'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: PosterraCollectorUnavailable
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: PosterraCollectorUnavailable
+        exp_alerts:
+          - exp_labels: {job: otel-collector}
+      - eval_time: 6m
+        alertname: PosterraCollectorUnavailable
+        exp_alerts: []
+  - name: one replica disappears despite another staying healthy
+    interval: 30s
+    input_series:
+      - series: 'posterra_expected_collector_target{job="otel-collector",instance="a"}'
+        values: '1+0x10'
+      - series: 'posterra_expected_collector_target{job="otel-collector",instance="b"}'
+        values: '1+0x10'
+      - series: 'up{job="otel-collector",instance="a"}'
+        values: '1+0x10'
+      - series: 'up{job="otel-collector",instance="b"}'
+        values: '1 1 stale _ _ _ _ _ 1 1 1'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: PosterraCollectorInventoryGap
+        exp_alerts:
+          - exp_labels: {job: otel-collector, instance: b}
+      - eval_time: 3m
+        alertname: PosterraCollectorUnavailable
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: PosterraCollectorInventoryGap
+        exp_alerts: []
+  - name: entire scrape job disappears
+    interval: 30s
+    input_series:
+      - series: 'up{job="otel-collector",instance="a"}'
+        values: '1 1 stale _ _ _ _ _ 1'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: PosterraCollectorUnavailable
+        exp_alerts:
+          - exp_labels: {job: otel-collector}
+      - eval_time: 4m
+        alertname: PosterraCollectorUnavailable
+        exp_alerts: []

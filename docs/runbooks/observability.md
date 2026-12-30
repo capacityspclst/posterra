@@ -20,6 +20,15 @@ How to look at Posterra's telemetry and what to do when an alert fires. Design: 
 
 `observability.enabled: false` removes everything, including the gateway's OTel callback.
 
+## Verify telemetry delivery
+
+1. Check the collector target in Prometheus and its last successful scrape. If the target is missing, confirm discovery before interpreting counters.
+2. Compare receiver refusals and exporter failures by destination. A newly observed positive counter can give a zero rate. An absent series leaves the failure count unknown.
+3. Check collector logs for rejected batches and dropped points. A permanent rejection can discard a batch even after the sender received success. A queue cannot recover permanently rejected points.
+4. Check stored samples by final series labels and timestamp. Concurrent writers need different service instance IDs. Record affected intervals and reconcile before replaying ambiguous writes.
+
+See the [alert proposal and test cases](../observability/integrity/README.md) for behavior under review.
+
 ## Alerts
 
 | Alert | First checks |
@@ -30,7 +39,7 @@ How to look at Posterra's telemetry and what to do when an alert fires. Design: 
 | `PosterraConnectorFailing` | Console → Connections → the connection → Test connection. Expired credentials are the usual cause. |
 | `PosterraBudgetNearlySpent`, `PosterraSpendSpike` | Console → Keys. A spike on one agent key often means an agent looping on a tool; check its recent traces. |
 | `PosterraCollectorDown` | `kubectl -n posterra get pods -l app.kubernetes.io/component=otel-collector`, then its logs. A bad destination overlay is the usual cause: fix or disable the destination on the console (the API rewrites the overlay). To start from scratch: `kubectl -n posterra patch configmap posterra-otel-collector-destinations --type merge -p '{"data":{"destinations.yaml":"{}"}}'` and restart the collector. |
-| `PosterraTelemetryExportFailing` | Console → Observability: the destination shows *Failing*. Use **Test**. Check network egress from the cluster to the vendor. Data waits in the collector's queue (1 GiB per pod) while the destination is down. |
+| `PosterraTelemetryExportFailing` | Console → Observability: the destination shows *Failing*. Use **Test**. Check network egress from the cluster to the vendor. Check queue capacity and retry limits for temporary outages. Check permanent rejections separately. |
 
 Thresholds are Helm values under `observability.alerts`.
 

@@ -1,0 +1,25 @@
+# Evaluation fixture only. The chart does not load this file.
+groups:
+  - name: posterra-integrity-review
+    interval: 1m
+    rules:
+      - alert: PosterraExportFailureObserved
+        expr: |
+          (
+            otelcol_exporter_send_failed_metric_points{job="otel-collector"} > 0
+            unless otelcol_exporter_send_failed_metric_points{job="otel-collector"} offset 5m
+          )
+          or (
+            increase(otelcol_exporter_send_failed_metric_points{job="otel-collector"}[5m]) > 0
+          )
+      - alert: PosterraCollectorUnavailable
+        expr: |
+          (min by (job) (up{job="otel-collector"}) == 0)
+          or absent(up{job="otel-collector"})
+        for: 2m
+      # Synthetic inventory for a deployment with individually scraped targets.
+      - alert: PosterraCollectorInventoryGap
+        expr: |
+          (posterra_expected_collector_target == 1)
+          unless on (job, instance) up{job="otel-collector"}
+        for: 2m
