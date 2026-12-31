@@ -1,5 +1,9 @@
 # Project status
 
+## December 30, 2026 · Telemetry review
+
+[Proposed delivery checks](observability/integrity/README.md) add test fixtures and operator guidance against main at 70151fb. The chart and public demo are unchanged. The release guide remains pinned to 0.7.2. Validate routing and target inventory before adoption. Earlier dated entries record historical status.
+
 **December 3, 2026 · Phase 0 baseline recorded. Phase 1 in progress.**
 
 - Local scope: `codex/security-hardening` from `main` at `5eefe5c`. Source version 0.7.0. Latest observed release tag v0.4.0.

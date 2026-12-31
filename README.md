@@ -95,7 +95,7 @@ Most organisations already use AI in dozens of places: sanctioned chatbots, shad
 
 **[Budgets](docs/budgets.md)**: monthly budgets, forecasts to month end and spend alerts.
 
-**[Observability](docs/observability.md)**: OpenTelemetry traces, Grafana, Langfuse and alerts.
+**[Observability](docs/observability.md)** covers OpenTelemetry traces, Grafana, Langfuse and alerts. See [how to verify telemetry delivery](docs/runbooks/observability.md#verify-telemetry-delivery) when measurements are missing.
 
 </td>
 <td width="33%" valign="top">
@@ -193,6 +193,8 @@ flowchart LR
 Studio can only reach Posterra's own services (a NetworkPolicy), and only the gateway can reach the models. Everything above is one Helm chart. The same chart runs on a laptop (k3d), an NVIDIA DGX Spark, or AKS and any other cluster. More in [docs/architecture.md](docs/architecture.md).
 
 ## 🚀 Quick start
+
+**Installing the published 0.7.2 release?** Follow its [versioned installation guide](https://github.com/capacityspclst/posterra/blob/v0.7.2/docs/install/README.md). The one-command installer below requires 0.8.0 or later. The demo follows development and can show features ahead of the latest release.
 
 For **Azure Kubernetes Service (AKS)**, **Amazon Elastic Kubernetes Service (EKS)**, or **one Linux VM**, use the [guided installer](docs/install/guided.md). Choose a target and set your admin password during setup.
 
